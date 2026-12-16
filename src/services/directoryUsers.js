@@ -80,35 +80,6 @@ export class LocalDirectoryUserService {
     await this.storage.remove(directoryStorageKey);
   }
 }
-export class SupabaseDirectoryUserService {
-  async listUsers() {
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("id, display_name, tag, phone_number, avatar_url, created_at")
-      .order("created_at", { ascending: true });
-    if (error) {
-      throw error;
-    }
-    return (data ?? []).map(mapProfileToDirectoryUser);
-  }
-  async upsertLocalUser(user) {
-    const { supabase } = await import("./supabaseClient.js");
-    const { error } = await supabase.from("profiles").upsert({
-      id: user.id,
-      display_name: user.displayName,
-      tag: user.tag,
-      phone_number: user.phoneNumber,
-      avatar_url: user.avatarUrl ?? "",
-    });
-    if (error) {
-      throw error;
-    }
-  }
-  async resetLocalData() {
-    // This service is cloud-backed. Local-data clearing must not delete cloud identity data.
-  }
-}
 export function findDirectoryUser(users, identifier) {
   const rawIdentifier = identifier.trim().toLocaleLowerCase();
   const normalizedIdentifier = normalizeIdentifier(identifier);
@@ -163,16 +134,6 @@ export function userToConnection(user) {
     avatarUrl: user.avatarUrl,
   };
 }
-function mapProfileToDirectoryUser(value) {
-  return {
-    id: value.id,
-    displayName: value.display_name ?? "",
-    tag: value.tag ?? "",
-    phoneNumber: value.phone_number ?? "",
-    createdAt: value.created_at,
-    avatarUrl: value.avatar_url ?? undefined,
-  };
-}
 function localUserToDirectoryUser(user, id = user.id) {
   return {
     id,
@@ -197,4 +158,4 @@ function usersIdentifySamePerson(left, right) {
   );
 }
 export const localDirectoryUserService = new LocalDirectoryUserService();
-export const directoryUserService = new SupabaseDirectoryUserService();
+export const directoryUserService = localDirectoryUserService;

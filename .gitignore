@@ -7,3 +7,9 @@ npm-debug.log*
 .prototype-backup/
 output/playwright/
 .playwright-cli/
+backend/pb_data/
+backend/pocketbase
+backend/pocketbase.exe
+backend/*.zip
+backend/*.tmp/
+backend/pb_public/

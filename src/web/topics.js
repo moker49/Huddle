@@ -1,3 +1,4 @@
+import { connectionService } from "../services/connectionService.js";
 import { topicService as topics } from "../services/topicService.js";
 import { getConnectionDisplayName, connectionMatchesText } from "../models/connectionDisplay.js";
 import {
@@ -59,7 +60,7 @@ function topicRow(topic, open, connections) {
   return row;
 }
 
-export async function home({ go, connections, filters, signal }) {
+export async function home({ go, user, connections, filters, signal }) {
   const search = input("Search huddles and members", filters.query, "search");
   const list = el("div", "list");
   const create = button("Create huddle", () => go("/topics/new"), "plus", "primary fab");
@@ -125,6 +126,16 @@ export async function home({ go, connections, filters, signal }) {
     const request = ++version;
     const data = await topics.listTopics();
     if (signal.aborted || request !== version) return;
+    if (
+      data.some((t) =>
+        t.memberIds.some((id) => id !== user.id && !connections.some((c) => c.id === id)),
+      )
+    ) {
+      const updated = await connectionService.listConnections();
+      if (signal.aborted || request !== version) return;
+      connections = updated;
+      if (connections.length && !create.isConnected) app.append(create);
+    }
     all = data;
     draw();
   }

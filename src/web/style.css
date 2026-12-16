@@ -342,3 +342,21 @@ article {
   width: 40px;
   height: 40px;
 }
+.signin form {
+  width: 100%;
+  margin: 8px 0 0;
+  text-align: left;
+}
+.signin .brand {
+  width: 56px;
+  height: 56px;
+  margin: auto;
+}
+.signin {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 24px 0;
+}
+.signin > button:last-child {
+  color: var(--muted);
+  font-weight: 400;
+}

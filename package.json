@@ -4,14 +4,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "vite --port 8081 --strictPort",
+    "start": "node tools/start.js",
     "web": "npm start",
     "build": "vite build",
-    "test": "node --test"
+    "test": "node --test",
+    "test:integration": "node tools/integration.js",
+    "backend": "backend/pocketbase serve --http=127.0.0.1:8090 --dev=false",
+    "preview": "backend/pocketbase serve --http=127.0.0.1:8090 --publicDir=dist"
   },
   "dependencies": {
     "@mdi/font": "7.4.47",
-    "@supabase/supabase-js": "2.110.7"
+    "pocketbase": "0.29.0"
   },
   "devDependencies": {
     "vite": "^8.0.0"

@@ -34,11 +34,11 @@ A complete identity requires:
 
 Network actions should stay hidden or unavailable until identity is complete, because adding someone is reciprocal: if another user becomes part of your network, you also become visible as an identity in theirs.
 
-Huddle visibility must be identity-scoped. A huddle should appear only when the current user is its starter or can be resolved as one of its members through the user's local ID, tag, phone number, or a phone placeholder that later resolves to that user. Local persistence should not behave like a global huddle list.
+Huddle visibility follows active membership in a registered account. A tag or phone number helps locate an existing profile. Changing an identifier never transfers membership or conversation history.
 
 The huddle starter is also a huddle member behind the scenes. Creator metadata can support host behavior, but it must not replace membership because membership drives visibility, network discovery, and member summaries.
 
-Member identity stored on a huddle should be resolvable by other users. As soon as a user saves a tag or phone number, they become part of the user directory. Huddle membership should store stable directory user IDs whenever possible, not device-local placeholders.
+Store stable account IDs for huddle members. Add people after they register and save their profile. Pending invitations by unverified phone number are deferred.
 
 ### Network
 

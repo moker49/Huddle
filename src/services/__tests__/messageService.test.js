@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LocalMessageService, messagePageSize, SupabaseMessageService } from "../messageService.js";
+import {
+  LocalMessageService,
+  messagePageSize,
+  PocketBaseMessageService,
+} from "../messageService.js";
 class MemoryJsonStorage {
   values = new Map();
   async read(key) {
@@ -136,7 +140,7 @@ test("resetting local message data clears messages", async () => {
   assert.equal(await messages.getDraft("topic-1"), "");
 });
 test("cloud messages retain backend ordering and system activity data", async () => {
-  const repository = new MemorySupabaseMessageRepository([
+  const repository = new MemoryPocketBaseMessageRepository([
     messageRow({
       id: "message-1",
       kind: "system",
@@ -153,7 +157,7 @@ test("cloud messages retain backend ordering and system activity data", async ()
       author_avatar_url: "https://example.com/andre.jpg",
     }),
   ]);
-  const messages = new SupabaseMessageService(repository);
+  const messages = new PocketBaseMessageService(repository);
   const result = await messages.listMessages("topic-1");
   assert.deepEqual(
     result.map((message) => message.id),
@@ -167,8 +171,8 @@ test("cloud messages retain backend ordering and system activity data", async ()
   assert.equal(result[1].isUnread, false);
 });
 test("cloud message creation trims text and uses the backend-resolved author", async () => {
-  const repository = new MemorySupabaseMessageRepository();
-  const messages = new SupabaseMessageService(repository);
+  const repository = new MemoryPocketBaseMessageRepository();
+  const messages = new PocketBaseMessageService(repository);
   const created = await messages.createMessage({
     topicId: "topic-1",
     body: "  Ready when you are.  ",
@@ -182,7 +186,7 @@ test("cloud message creation trims text and uses the backend-resolved author", a
   assert.equal(created.authorName, "Server profile");
 });
 test("cloud messages reject blank text and client-created activities", async () => {
-  const messages = new SupabaseMessageService(new MemorySupabaseMessageRepository());
+  const messages = new PocketBaseMessageService(new MemoryPocketBaseMessageRepository());
   await assert.rejects(
     messages.createMessage({
       topicId: "topic-1",
@@ -225,8 +229,8 @@ test("local messages preserve edits outside their original minute and leave tomb
   assert.equal(deleted.editedAt, undefined);
 });
 test("cloud message mutations map edited and deleted state", async () => {
-  const repository = new MemorySupabaseMessageRepository();
-  const messages = new SupabaseMessageService(repository);
+  const repository = new MemoryPocketBaseMessageRepository();
+  const messages = new PocketBaseMessageService(repository);
   const edited = await messages.updateMessage("message-1", "Updated message");
   const deleted = await messages.deleteMessage("message-1");
   assert.equal(repository.updatedBodies[0], "Updated message");
@@ -242,7 +246,7 @@ test("cloud message pages retain the newest 100 rows and expose older history", 
       created_at: `2026-07-21T12:${String(index).padStart(2, "0")}:00.000Z`,
     }),
   );
-  const messages = new SupabaseMessageService(new MemorySupabaseMessageRepository(rows));
+  const messages = new PocketBaseMessageService(new MemoryPocketBaseMessageRepository(rows));
   const newestPage = await messages.listMessagePage("topic-1");
   const olderPage = await messages.listMessagePage("topic-1", {
     before: {
@@ -265,7 +269,7 @@ test("targeted cloud message segments use the same newest-first 100-message boun
       created_at: new Date(Date.UTC(2026, 6, 21, 12, 0, index)).toISOString(),
     }),
   );
-  const messages = new SupabaseMessageService(new MemorySupabaseMessageRepository(rows));
+  const messages = new PocketBaseMessageService(new MemoryPocketBaseMessageRepository(rows));
   const segment = await messages.listMessageSegment("topic-1", "message-050");
   const newerSegment = await messages.listMessageSegment(
     "topic-1",
@@ -294,7 +298,7 @@ test("local message subscriptions are safe no-ops", async () => {
   });
   unsubscribe();
 });
-class MemorySupabaseMessageRepository {
+class MemoryPocketBaseMessageRepository {
   rows;
   createdBodies = [];
   createdReplyTargets = [];

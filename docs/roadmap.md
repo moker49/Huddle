@@ -12,7 +12,7 @@ Features should generally be implemented as complete vertical slices rather than
 - Create-huddle flow.
 - Huddle detail screen.
 - Local huddle service for development and tests.
-- Supabase-backed in-huddle messages and system activities through a service interface.
+- PocketBase-backed in-huddle messages and system activities through a service interface.
 - Chat-style message list and Material-aligned composer.
 - Shared Material top app bar pattern.
 - Direct route-load back navigation fallback.
@@ -26,13 +26,12 @@ Features should generally be implemented as complete vertical slices rather than
 - Huddle list subtitles showing members.
 - Member-based huddle filtering.
 - Focused service tests for identity, directory, huddle visibility, and network resolution.
-- Google authentication and authenticated local account scoping.
-- Google profile photo synchronization for member and message avatars.
-- Supabase-backed profile identity and direct-network persistence.
-- Supabase-backed huddle persistence and identity-scoped visibility.
+- Email and password authentication and authenticated local account scoping.
+- PocketBase-backed profile identity and direct-network persistence.
+- PocketBase-backed huddle persistence and identity-scoped visibility.
 - Realtime synchronization for huddle lists and open message feeds.
 - Derived auto-archive classification with active and archived huddle lists.
-- Private Supabase-backed huddle unread counts.
+- Private PocketBase-backed huddle unread counts.
 - Private in-feed unread boundary and initial unread-message positioning.
 - Member profile card from message authors, with shared-huddle navigation.
 - Optional Material icon selection for huddles, with title-initial fallback.
@@ -43,7 +42,7 @@ Features should generally be implemented as complete vertical slices rather than
 
 - Continue aligning existing screens with Material Design 3 guidance.
 - Keep documentation current as UI and service patterns stabilize.
-- Keep Google authentication stable while the core huddle product is completed.
+- Keep email and password authentication stable while the core huddle product is completed.
 
 ## Next
 
@@ -51,7 +50,7 @@ Features should generally be implemented as complete vertical slices rather than
 - Validate compact mobile-web layouts.
 - Complete the remaining core huddle workflows before expanding authentication.
 - Validate profile and network sync across browsers and devices.
-- Validate huddle creation and phone-claimed visibility across browsers and devices.
+- Validate huddle creation and account-scoped visibility across browsers and devices.
 - Validate realtime behavior across browsers and devices, including member removal.
 
 ## Future

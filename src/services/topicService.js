@@ -1,16 +1,15 @@
+import { request, subscribe } from "./pocketbase.js";
 import { formatPublicIdentifier } from "../models/identifierDisplay.js";
 import {
   directoryUserService,
-  findDirectoryUser,
   getDirectoryConnectionForMemberId,
   getDirectoryUserIdForIdentifier,
-  normalizeIdentifier,
 } from "./directoryUsers.js";
 import { getVisibleInboundHuddleTopics } from "./inboundHuddleFixtures.js";
 import { localJsonStorage } from "./localJsonStorage.js";
-import { messageService } from "./messageService.js";
+import { localMessageService as messageService } from "./messageService.js";
 import { topicIsVisibleToUser } from "./topicVisibility.js";
-import { userService } from "./userService.js";
+import { localUserService as userService } from "./userService.js";
 import { createId } from "../utils/createId.js";
 const initialTopics = [];
 const topicStorageKey = "huddle:topics:v2";
@@ -335,187 +334,6 @@ function formatAutoArchiveActivityDate(value) {
     year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
   }).format(date);
 }
-export class SupabaseTopicService {
-  users;
-  directoryUsers;
-  accountScope = null;
-  constructor(users = userService, directoryUsers = directoryUserService) {
-    this.users = users;
-    this.directoryUsers = directoryUsers;
-  }
-  setAccountScope(accountId) {
-    this.accountScope = accountId;
-  }
-  async listTopics() {
-    this.requireAccountScope();
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error } = await supabase.rpc("list_visible_huddles");
-    if (error) {
-      throw error;
-    }
-    return (data ?? []).map(mapSupabaseHuddle).sort(compareTopics);
-  }
-  async listAbandonedTopics() {
-    this.requireAccountScope();
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error } = await supabase.rpc("list_abandoned_huddles");
-    if (error) {
-      throw error;
-    }
-    return (data ?? []).map(mapSupabaseHuddle).sort(compareTopics);
-  }
-  async getTopic(id) {
-    const topics = await this.listTopics();
-    return topics.find((topic) => topic.id === id) ?? null;
-  }
-  async createTopic(input) {
-    const title = input.title.trim();
-    const ownerId = this.requireAccountScope();
-    const localUser = await this.users.getUser();
-    const directoryUsers = await this.directoryUsers.listUsers();
-    if (!title) {
-      throw new Error("Huddle title is required.");
-    }
-    if (!input.memberIds || input.memberIds.length === 0) {
-      throw new Error("At least one member is required.");
-    }
-    const memberInputs = getCloudMemberInputs(input.memberIds, directoryUsers);
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error: huddleError } = await supabase.rpc("create_huddle", {
-      p_title: title,
-      p_icon: normalizeTopicIcon(input.icon) ?? null,
-      p_auto_archive_at: input.autoArchiveAt ?? null,
-      p_members: memberInputs,
-    });
-    const huddle = Array.isArray(data) ? data[0] : null;
-    if (huddleError || !huddle) {
-      throw huddleError ?? new Error("Huddle could not be created.");
-    }
-    return {
-      id: huddle.id,
-      title: huddle.title,
-      icon: huddle.icon ?? undefined,
-      memberIds: Array.from(new Set([ownerId, ...memberInputs.map(getCloudMemberReference)])),
-      ownerId: huddle.owner_id,
-      ownerTag: localUser.tag,
-      ownerPhoneNumber: localUser.phoneNumber,
-      createdAt: huddle.created_at,
-      autoArchiveAt: huddle.auto_archive_at ?? undefined,
-    };
-  }
-  async updateTopic(id, input) {
-    const title = input.title.trim();
-    if (!title) {
-      throw new Error("Huddle title is required.");
-    }
-    if (!input.memberIds || input.memberIds.length === 0) {
-      throw new Error("At least one member is required.");
-    }
-    const currentTopic = await this.getTopic(id);
-    if (!currentTopic) {
-      throw new Error("Huddle could not be found.");
-    }
-    const directoryUsers = await this.directoryUsers.listUsers();
-    const memberInputs = getCloudMemberInputs(input.memberIds, directoryUsers);
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error: huddleError } = await supabase.rpc("update_huddle", {
-      p_huddle_id: id,
-      p_title: title,
-      p_icon: normalizeTopicIcon(input.icon) ?? null,
-      p_auto_archive_at: input.autoArchiveAt ?? null,
-      p_members: memberInputs,
-    });
-    const huddle = Array.isArray(data) ? data[0] : null;
-    if (huddleError || !huddle) {
-      throw huddleError ?? new Error("Huddle could not be saved.");
-    }
-    return {
-      ...currentTopic,
-      title: huddle.title,
-      icon: huddle.icon ?? undefined,
-      memberIds: memberInputs.map(getCloudMemberReference),
-      autoArchiveAt: huddle.auto_archive_at ?? undefined,
-    };
-  }
-  async deleteTopic(id) {
-    this.requireAccountScope();
-    const { supabase } = await import("./supabaseClient.js");
-    const { error } = await supabase.from("huddles").delete().eq("id", id);
-    if (error) {
-      throw error;
-    }
-  }
-  async setTopicPinned(id, isPinned) {
-    this.requireAccountScope();
-    const { supabase } = await import("./supabaseClient.js");
-    const { error } = await supabase.rpc("set_huddle_pin", {
-      p_huddle_id: id,
-      p_is_pinned: isPinned,
-    });
-    if (error) {
-      throw error;
-    }
-  }
-  async setPinnedMessage(topicId, messageId) {
-    this.requireAccountScope();
-    const { supabase } = await import("./supabaseClient.js");
-    const { error } = await supabase.rpc("set_huddle_pinned_message", {
-      p_huddle_id: topicId,
-      p_message_id: messageId ?? null,
-    });
-    if (error) {
-      throw error;
-    }
-  }
-  async leaveTopic(id) {
-    this.requireAccountScope();
-    const { supabase } = await import("./supabaseClient.js");
-    const { error } = await supabase.rpc("leave_huddle", { p_huddle_id: id });
-    if (error) {
-      throw error;
-    }
-  }
-  async rejoinTopic(id) {
-    this.requireAccountScope();
-    const { supabase } = await import("./supabaseClient.js");
-    const { error } = await supabase.rpc("rejoin_huddle", { p_huddle_id: id });
-    if (error) {
-      throw error;
-    }
-  }
-  async markTopicRead(id) {
-    this.requireAccountScope();
-    const { supabase } = await import("./supabaseClient.js");
-    const { error } = await supabase.rpc("mark_huddle_read", { p_huddle_id: id });
-    if (error) {
-      throw error;
-    }
-  }
-  async subscribeToTopicChanges(onChange) {
-    const { supabase } = await import("./supabaseClient.js");
-    const channel = supabase
-      .channel("huddle-topic-changes")
-      .on("postgres_changes", { event: "*", schema: "public", table: "huddles" }, onChange)
-      .on("postgres_changes", { event: "*", schema: "public", table: "huddle_pins" }, onChange)
-      .on("postgres_changes", { event: "*", schema: "public", table: "huddle_members" }, onChange)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "huddle_messages" },
-        onChange,
-      )
-      .subscribe();
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }
-  async resetLocalData() {}
-  requireAccountScope() {
-    if (!this.accountScope) {
-      throw new Error("An authenticated account is required.");
-    }
-    return this.accountScope;
-  }
-}
 function getMemberDisplayName(memberId, directoryUsers) {
   const connection = getDirectoryConnectionForMemberId(directoryUsers, memberId);
   return (
@@ -526,23 +344,26 @@ function getMemberDisplayName(memberId, directoryUsers) {
   );
 }
 export const localTopicService = new LocalTopicService();
-export const topicService = new SupabaseTopicService();
-function mapSupabaseHuddle(row) {
-  return {
-    id: row.id,
-    title: row.title,
-    icon: row.icon ?? undefined,
-    memberIds: row.member_ids ?? [],
-    ownerId: row.owner_id,
-    ownerTag: row.owner_tag ?? undefined,
-    ownerPhoneNumber: row.owner_phone_number ?? undefined,
-    createdAt: row.created_at,
-    autoArchiveAt: row.auto_archive_at ?? undefined,
-    isPinned: row.is_pinned === true,
-    pinnedMessageId: row.pinned_message_id ?? undefined,
-    unreadCount: row.unread_count ?? 0,
-  };
-}
+export const topicService = {
+  async listTopics() {
+    return (await request("topics")).sort(compareTopics);
+  },
+  async listAbandonedTopics() {
+    return (await request("abandoned")).sort(compareTopics);
+  },
+  async getTopic(id) {
+    return (await request("topic", { topicId: id })).topic;
+  },
+  createTopic: (data) => request("create-topic", data),
+  updateTopic: (topicId, data) => request("update-topic", { ...data, topicId }),
+  setTopicPinned: (topicId, pinned) => request("pin-topic", { topicId, pinned }),
+  setPinnedMessage: (topicId, messageId) => request("pin-message", { topicId, messageId }),
+  markTopicRead: (topicId, messageId) => request("read", { topicId, messageId }),
+  leaveTopic: (topicId) => request("leave", { topicId }),
+  rejoinTopic: (topicId) => request("rejoin", { topicId }),
+  subscribeToTopicChanges: (onChange) => subscribe(onChange),
+  async resetLocalData() {},
+};
 function compareTopics(first, second) {
   return (
     Number(Boolean(second.isPinned)) - Number(Boolean(first.isPinned)) ||
@@ -552,38 +373,4 @@ function compareTopics(first, second) {
 function normalizeTopicIcon(icon) {
   const normalizedIcon = icon?.trim();
   return normalizedIcon || undefined;
-}
-function getCloudMemberInputs(inputMemberIds, directoryUsers) {
-  const inputs = inputMemberIds.map((memberId) => {
-    const directoryUser = getDirectoryUserForMemberId(memberId, directoryUsers);
-    if (directoryUser) {
-      return { member_id: directoryUser.id, member_tag: null, member_phone_number: null };
-    }
-    const normalizedMemberId = normalizeIdentifier(memberId);
-    if (normalizedMemberId.startsWith("#") || /^\d/.test(normalizedMemberId)) {
-      const phoneNumber = normalizedMemberId.startsWith("#")
-        ? normalizedMemberId
-        : `#${normalizedMemberId}`;
-      return { member_id: null, member_tag: null, member_phone_number: phoneNumber };
-    }
-    throw new Error("Every huddle member must be in your network.");
-  });
-  return deduplicateCloudMembers(inputs);
-}
-function getDirectoryUserForMemberId(memberId, directoryUsers) {
-  return findDirectoryUser(directoryUsers, memberId);
-}
-function deduplicateCloudMembers(members) {
-  const seen = new Set();
-  return members.filter((member) => {
-    const reference = getCloudMemberReference(member);
-    if (seen.has(reference)) {
-      return false;
-    }
-    seen.add(reference);
-    return true;
-  });
-}
-function getCloudMemberReference(member) {
-  return member.member_id ?? member.member_tag ?? member.member_phone_number ?? "";
 }

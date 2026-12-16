@@ -1,36 +1,46 @@
 # Huddle
 
-A web prototype for finding and creating conversations with people in your network. The interface uses HTML, JavaScript modules and CSS. Vite runs the development server and builds static assets. Supabase handles Google sign-in, profiles, membership, messages and realtime changes.
+A web messenger built with HTML, CSS, JavaScript modules and PocketBase. Vite serves the browser app locally and builds static assets. PocketBase handles email/password accounts, the SQLite database, server-side rules and realtime events.
 
-## Run locally
+## Start on Windows x64
 
-Use Node.js 22.13 or a newer supported 22.x release and npm.
+Install Node 22.13 or a newer supported 22.x release, then run these commands from the project root in PowerShell.
 
-```sh
+```powershell
 npm ci
+.\backend\install.ps1
 npm start
 ```
 
-Open [localhost on port 8081](http://localhost:8081). The existing project `.env` still works. For a new installation, copy `.env.example` to `.env` and set the project URL and **publishable** key. Both values are public in the browser build. Never include a service role key.
+Run the installer only once per checkout. It downloads PocketBase 0.40.6 and checks the release archive SHA-256 before extracting the executable. On other platforms, place the matching [PocketBase release](https://github.com/pocketbase/pocketbase/releases/tag/v0.40.6) executable at `backend/pocketbase`.
 
-Use the existing Supabase project or provision a development project with [the schema](supabase/schema.sql). Enable the Google provider in Supabase Auth and allow the callback URL `http://localhost:8081/auth` or the matching deployed origin plus `/auth`. Restart after changing configuration.
+Open [Huddle](http://127.0.0.1:8081) and select **Create an account**. Use an email address and a password of at least eight characters. Choose a display name and a unique tag or ten-digit phone number. Use another browser profile to create a second account and add it to your network by tag or phone.
 
-## Check and deploy
+This is a fresh local installation. Previous accounts and conversations are separate. Phone numbers are unverified directory identifiers. Membership is tied to registered accounts. The prototype does not require email verification or provide a password reset screen.
 
-- `npm test` runs the local JavaScript and schema tests without contacting Supabase.
-- `npm run build` produces `dist/`. Serve only this directory over HTTPS. Rewrite unknown application paths to `index.html` so direct links and authentication callbacks work. An IIS rewrite configuration is included.
-- `npm run web` remains an alias for the development server. The optional `hot/` scripts are for the existing IIS development setup.
+## Runtime and data
+
+- `npm start` runs PocketBase on loopback port 8090 and Vite on port 8081. Vite proxies `/api`, including realtime requests. No credentials or environment file are needed.
+- PocketBase applies [migrations](backend/pb_migrations) on startup. Restart after changes to [server hooks](backend/pb_hooks).
+- `backend/pb_data/` contains the local database and private application data. It is excluded from Git. Back it up before upgrades. Keep the executable and data directory outside the public web root.
+- The local [PocketBase dashboard](http://127.0.0.1:8090/_/) uses a separate superuser account. To administer the instance, use the first-run setup link printed in your terminal. Regular Huddle accounts require no admin privileges.
+
+## Verification and deployment
+
+- `npm test` runs JavaScript unit tests.
+- `npm run test:integration` runs a separate PocketBase process on loopback port 18091, creates temporary accounts, tests access and messaging, and discards the test database.
+- `npm run build` writes the browser app to `dist/`. The backend must run separately. For a local production-build preview, stop the development servers and run `npm run preview` at [port 8090](http://127.0.0.1:8090). This uses the same local database.
+- For a separate web host, serve only `dist/` over HTTPS. Proxy `/api/*` to PocketBase before applying SPA rewrites and allow streaming for `/api/realtime`. Alternatively set `VITE_POCKETBASE_URL` to the public backend origin at build time. Configure the server's allowed origins accordingly. Keep the admin dashboard private.
+- Before public use, review registration, verification, rate limits, backups, and email delivery. This checkout is configured for local prototyping.
 
 ## Project map
 
 | Location | Responsibility |
 | --- | --- |
-| [index.html](index.html) and [src/web](src/web) | Browser entry point, navigation, screens and CSS |
-| [src/features](src/features) | Identity, membership presentation, duplicate detection, archive rules, message grouping and dates |
-| [src/models](src/models) | Identifier and connection helpers |
-| [src/services](src/services) | Supabase operations, local implementations, persistence and fixtures |
-| [supabase](supabase) | Database schema, policies and operations |
+| [src/web](src/web) | Browser navigation, sign-in, screens and CSS |
+| [src/features](src/features) and [src/models](src/models) | Shared identity, membership, topic and message logic |
+| [src/services](src/services) | PocketBase adapter, domain operations, browser drafts and local test implementations |
+| [backend](backend) | Database schema, request validation, authorization and transactions |
+| [tools](tools) | Development startup and integration checks |
 
-See the [architecture](docs/architecture.md), [product](docs/product.md), [design system](docs/design-system.md), [coding standards](docs/coding-standards.md) and [roadmap](docs/roadmap.md). The original prompt and idea files are historical references.
-
-The current target is the browser. A future client can reuse the service operations and feature logic. The choice of native framework remains open.
+See [architecture](docs/architecture.md), [product](docs/product.md), [design system](docs/design-system.md), [coding standards](docs/coding-standards.md) and [roadmap](docs/roadmap.md).

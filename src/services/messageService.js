@@ -1,3 +1,4 @@
+import { request, subscribe } from "./pocketbase.js";
 import { localJsonStorage } from "./localJsonStorage.js";
 import { createId } from "../utils/createId.js";
 const initialMessages = [];
@@ -267,82 +268,30 @@ export class LocalMessageService {
     await this.storage.write(messageStorageKey, this.messages);
   }
 }
-class SupabaseMessageRepositoryClient {
-  async listMessages(topicId) {
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error } = await supabase.rpc("list_huddle_messages", { p_huddle_id: topicId });
-    if (error) {
-      throw error;
-    }
-    return data ?? [];
+class PocketBaseMessageRepositoryClient {
+  listMessages(topicId) {
+    return request("messages", { topicId });
   }
-  async listMessagePage(topicId, { before, limit }) {
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error } = await supabase.rpc("list_huddle_messages", {
-      p_huddle_id: topicId,
-      p_before_created_at: before?.createdAt ?? null,
-      p_before_id: before?.id ?? null,
-      p_limit: limit + 1,
-    });
-    if (error) {
-      throw error;
-    }
-    return data ?? [];
+  listMessagePage(topicId, { before, limit }) {
+    return request("messages", { topicId, beforeId: before?.id, limit: limit + 1 });
   }
-  async listMessageSegment(topicId, messageId, limit, relativeSegment) {
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error } = await supabase.rpc("list_huddle_message_segment", {
-      p_huddle_id: topicId,
-      p_message_id: messageId,
-      p_limit: limit,
-      p_segment_delta: relativeSegment,
-    });
-    if (error) {
-      throw error;
-    }
-    return data ?? [];
+  listMessageSegment(topicId, messageId, limit, relativeSegment) {
+    return request("messages", { topicId, messageId, limit, relativeSegment });
   }
-  async createMessage(topicId, body, replyToMessageId) {
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error } = await supabase.rpc("create_huddle_message", {
-      p_huddle_id: topicId,
-      p_body: body,
-      p_reply_to_message_id: replyToMessageId ?? null,
-    });
-    const message = Array.isArray(data) ? data[0] : null;
-    if (error || !message) {
-      throw error ?? new Error("Message could not be sent.");
-    }
-    return message;
+  createMessage(topicId, body, replyToMessageId) {
+    return request("send", { topicId, body, replyToMessageId });
   }
-  async updateMessage(messageId, body) {
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error } = await supabase.rpc("update_huddle_message", {
-      p_message_id: messageId,
-      p_body: body,
-    });
-    const message = Array.isArray(data) ? data[0] : null;
-    if (error || !message) {
-      throw error ?? new Error("Message could not be updated.");
-    }
-    return message;
+  updateMessage(messageId, body, topicId) {
+    return request("edit", { topicId, messageId, body });
   }
-  async deleteMessage(messageId) {
-    const { supabase } = await import("./supabaseClient.js");
-    const { data, error } = await supabase.rpc("delete_huddle_message", {
-      p_message_id: messageId,
-    });
-    const message = Array.isArray(data) ? data[0] : null;
-    if (error || !message) {
-      throw error ?? new Error("Message could not be deleted.");
-    }
-    return message;
+  deleteMessage(messageId, topicId) {
+    return request("delete-message", { topicId, messageId });
   }
 }
-export class SupabaseMessageService {
+export class PocketBaseMessageService {
   repository;
   drafts;
-  constructor(repository = new SupabaseMessageRepositoryClient(), storage = localJsonStorage) {
+  constructor(repository = new PocketBaseMessageRepositoryClient(), storage = localJsonStorage) {
     this.repository = repository;
     this.drafts = new MessageDraftStore(storage);
   }
@@ -350,7 +299,7 @@ export class SupabaseMessageService {
     this.drafts.setAccountScope(accountId);
   }
   async listMessages(topicId) {
-    return (await this.repository.listMessages(topicId)).map(mapSupabaseMessage);
+    return (await this.repository.listMessages(topicId)).map(mapPocketBaseMessage);
   }
   async listMessagePage(topicId, options = {}) {
     const limit = options.limit ?? messagePageSize;
@@ -358,7 +307,7 @@ export class SupabaseMessageService {
       before: options.before,
       limit,
     });
-    const messages = rows.map(mapSupabaseMessage);
+    const messages = rows.map(mapPocketBaseMessage);
     const hasOlderMessages = messages.length > limit;
     return {
       messages: hasOlderMessages ? messages.slice(1) : messages,
@@ -368,26 +317,26 @@ export class SupabaseMessageService {
   async listMessageSegment(topicId, messageId, limit = messagePageSize, relativeSegment = 0) {
     return (
       await this.repository.listMessageSegment(topicId, messageId, limit, relativeSegment)
-    ).map(mapSupabaseMessage);
+    ).map(mapPocketBaseMessage);
   }
   async createMessage(input) {
     const body = input.body.trim();
     if (!body) {
       throw new Error("Message is required.");
     }
-    return mapSupabaseMessage(
+    return mapPocketBaseMessage(
       await this.repository.createMessage(input.topicId, body, input.replyToMessageId),
     );
   }
-  async updateMessage(messageId, body) {
+  async updateMessage(messageId, body, topicId) {
     const nextBody = body.trim();
     if (!nextBody) {
       throw new Error("Message is required.");
     }
-    return mapSupabaseMessage(await this.repository.updateMessage(messageId, nextBody));
+    return mapPocketBaseMessage(await this.repository.updateMessage(messageId, nextBody, topicId));
   }
-  async deleteMessage(messageId) {
-    return mapSupabaseMessage(await this.repository.deleteMessage(messageId));
+  async deleteMessage(messageId, topicId) {
+    return mapPocketBaseMessage(await this.repository.deleteMessage(messageId, topicId));
   }
   async createActivity(_input) {
     throw new Error("Huddle activities are created with huddle changes.");
@@ -402,39 +351,13 @@ export class SupabaseMessageService {
     await this.drafts.clearDraft(topicId);
   }
   async subscribeToMessages(topicId, onChange) {
-    const { supabase } = await import("./supabaseClient.js");
-    const channel = supabase
-      .channel(`huddle-messages:${topicId}:${createId()}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "huddle_messages",
-          filter: `huddle_id=eq.${topicId}`,
-        },
-        onChange,
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "huddle_messages",
-          filter: `huddle_id=eq.${topicId}`,
-        },
-        onChange,
-      )
-      .subscribe();
-    return () => {
-      void supabase.removeChannel(channel);
-    };
+    return subscribe(onChange, topicId);
   }
   async resetLocalData() {
     await this.drafts.reset();
   }
 }
-export function mapSupabaseMessage(row) {
+export function mapPocketBaseMessage(row) {
   return {
     id: row.id,
     topicId: row.huddle_id,
@@ -461,4 +384,4 @@ function isDifferentMinute(first, second) {
     : Math.floor(firstTime / 60_000) !== Math.floor(secondTime / 60_000);
 }
 export const localMessageService = new LocalMessageService();
-export const messageService = new SupabaseMessageService();
+export const messageService = new PocketBaseMessageService();

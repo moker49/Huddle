@@ -8,7 +8,7 @@ Huddle is a network-first messenger. The [product notes](product.md) describe id
 
 | Path | Module | Purpose |
 | --- | --- | --- |
-| /auth | main.js | Google sign-in and callback |
+| /auth | auth.js | Email registration and password sign-in |
 | /profile | profile.js | Identity, network and sign-out |
 | / | topics.js | Search, filter, pin and browse active or archived huddles |
 | /topics/new | topics.js | Create from a search and selected members |
@@ -16,7 +16,7 @@ Huddle is a network-first messenger. The [product notes](product.md) describe id
 | /topics/:id/settings | topics.js | Edit membership and metadata or leave |
 | /abandoned-huddles | topics.js | Rejoin retained memberships |
 
-A display name and a tag or phone number are required before entering the main experience. Phone numbers identify members. Google authenticates accounts.
+A display name and a tag or phone number are required before entering the main experience. PocketBase authenticates email and password credentials. Profile lookup uses exact tags or phone numbers. Only stable account IDs grant membership.
 
 ## Shared code
 
@@ -24,11 +24,13 @@ Use ordinary ES modules for business rules. Keep the DOM, keyboard handling, bro
 
 The services expose operations for profiles, network connections, directory resolution, topics and messages. Each service has a cloud implementation and a local implementation for focused tests. The web runtime uses the cloud implementations. Tests use memory storage and fixtures. Browser drafts use account-scoped keys via `localJsonStorage.js`.
 
-The integration points for a future client are the Supabase client configuration, OAuth redirect, JSON storage adapter and presentation layer. Keep the shared rules independent of any choice of client framework.
+A future client supplies its PocketBase URL, token persistence, JSON storage adapter and presentation layer. Keep the shared rules independent of any choice of client framework.
 
 ## Data boundaries
 
-The [schema](../supabase/schema.sql) defines the tables, access policies, RPCs and realtime publication. The authenticated profile determines authorship. Membership controls visibility. Realtime notifications trigger reads of the canonical service data.
+The [migration](../backend/pb_migrations) creates private profiles, reciprocal contacts, huddles, memberships and messages. The [API](../backend/pb_hooks/main.pb.js) requires a users token. Each operation runs in a transaction. The [handler](../backend/pb_hooks/huddle.js) derives the actor from the token, verifies membership and validates writes. Collection writes are locked to server code except for account registration.
+
+Clients subscribe to their own membership records. Changes to a huddle increment a revision for its active members. The client then reloads authorized data. A membership may be active, left voluntarily or removed by another member. Only voluntary departures support self-rejoining. Private topic pins and the last read sequence live on the membership. The shared pinned message lives on the huddle.
 
 - Read status is private to a member. Load the visible feed before marking it read.
 - Auto-archive changes list placement. Members retain access and editing rights.
@@ -37,4 +39,4 @@ The [schema](../supabase/schema.sql) defines the tables, access policies, RPCs a
 
 ## Verification
 
-Run the service tests and production build. Check direct route loads, history navigation, session changes, drafts and error states in a browser. Live integration testing requires a configured Supabase project and separate test accounts.
+Run the service tests and production build. Check direct route loads, history navigation, session changes, drafts and error states in a browser. Run `npm run test:integration` to exercise a temporary PocketBase database with three accounts.

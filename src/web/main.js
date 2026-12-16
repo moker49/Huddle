@@ -2,8 +2,8 @@ import { userService } from "../services/userService.js";
 import { topicService } from "../services/topicService.js";
 import { messageService } from "../services/messageService.js";
 import { connectionService } from "../services/connectionService.js";
-import { clearLocalAppData } from "../services/localDataService.js";
-import { getGoogleAvatarUrl } from "../features/users/googleAvatar.js";
+import { pb } from "../services/pocketbase.js";
+import { signIn } from "./auth.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import {
   getReloadRouteRecovery,
@@ -14,7 +14,6 @@ import { profile } from "./profile.js";
 import { home, abandoned, topicForm } from "./topics.js";
 import { chat } from "./chat.js";
 
-const { supabase } = await import("../services/supabaseClient.js");
 let session;
 let route;
 let filters = { query: "", selected: [] };
@@ -22,33 +21,6 @@ let filters = { query: "", selected: [] };
 function go(path, replace = false) {
   history[replace ? "replaceState" : "pushState"]({}, "", path);
   render();
-}
-
-function signIn() {
-  const google = button(
-    "Continue with Google",
-    async () => {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: location.origin + "/auth",
-          queryParams: { prompt: "select_account" },
-        },
-      });
-      if (error) throw error;
-    },
-    "google",
-    "primary",
-  );
-  const clear = button("Clear local storage", async () => {
-    if (confirm("Clear Huddle data and drafts from this browser?")) {
-      await clearLocalAppData();
-      report();
-    }
-  });
-  app.replaceChildren(
-    el("section", "signin stack", el("h1", "", "Sign in to Huddle"), google, clear),
-  );
 }
 
 async function render() {
@@ -59,10 +31,7 @@ async function render() {
   app.replaceChildren(el("p", "center", "Loading…"));
   try {
     if (!session) return signIn();
-    let user = await userService.getUser();
-    if (signal.aborted) return;
-    const photo = getGoogleAvatarUrl(session);
-    if (photo && photo !== user.avatarUrl) user = await userService.updateAvatarUrl(photo);
+    const user = await userService.getUser();
     if (signal.aborted) return;
     const path = location.pathname;
     if (!hasCompleteLocalIdentity(user) && path !== "/profile") return go("/profile", true);
@@ -100,38 +69,37 @@ async function render() {
   }
 }
 
-async function signOut() {
-  const { error } = await supabase.auth.signOut();
-  if (error) throw error;
+function signOut() {
+  pb.authStore.clear();
 }
 
-async function setSession(next) {
-  const id = next?.user.id ?? null;
-  if (session !== undefined && (session?.user.id ?? null) === id) return;
+function setSession() {
+  const next = pb.authStore.isValid ? pb.authStore.record : null;
+  if (session !== undefined && session?.id === next?.id) return;
   session = next;
   filters = { query: "", selected: [] };
-  for (const service of [userService, topicService, messageService, connectionService])
-    service.setAccountScope(id);
-  if (!id) {
+  messageService.setAccountScope(next?.id ?? null);
+  if (!next) {
     sessionStorage.removeItem(lastHuddleRouteStorageKey);
     if (location.pathname !== "/auth") return go("/auth", true);
   }
-  await render();
+  render();
 }
 
-if (!supabase) {
-  app.textContent = "Set the Supabase URL and publishable key in .env, then restart Huddle.";
-} else {
-  if (performance.getEntriesByType("navigation")[0]?.type === "reload") {
-    const saved = getReloadRouteRecovery({
-      currentPath: location.pathname,
-      lastHuddleRoute: sessionStorage.getItem(lastHuddleRouteStorageKey),
-    });
-    if (saved) history.replaceState({}, "", saved);
-  }
-  window.onpopstate = render;
-  supabase.auth.onAuthStateChange((event, next) => {
-    // Leave the auth callback before making further Supabase requests.
-    setTimeout(() => setSession(next).catch(report), 0);
+if (performance.getEntriesByType("navigation")[0]?.type === "reload") {
+  const saved = getReloadRouteRecovery({
+    currentPath: location.pathname,
+    lastHuddleRoute: sessionStorage.getItem(lastHuddleRouteStorageKey),
   });
+  if (saved) history.replaceState({}, "", saved);
 }
+window.onpopstate = render;
+pb.authStore.onChange(setSession);
+if (pb.authStore.isValid) {
+  try {
+    await pb.collection("users").authRefresh();
+  } catch (error) {
+    if (error.status === 401 || error.status === 403) pb.authStore.clear();
+  }
+}
+setSession();

@@ -1,3 +1,4 @@
+import { connectionService } from "../services/connectionService.js";
 import { messageService as messages } from "../services/messageService.js";
 import { topicService as topics } from "../services/topicService.js";
 import {
@@ -109,12 +110,12 @@ export async function chat({ user, go, signal, connections }, topic) {
       action("Edit", "pencil", async () => {
         const body = prompt("Edit message", m.body);
         if (body == null || body === m.body) return;
-        await messages.updateMessage(m.id, body);
+        await messages.updateMessage(m.id, body, id);
         await load();
       });
       action("Delete", "delete", async () => {
         if (!confirm("Delete this message?")) return;
-        await messages.deleteMessage(m.id);
+        await messages.deleteMessage(m.id, id);
         await load();
       });
     }
@@ -217,7 +218,7 @@ export async function chat({ user, go, signal, connections }, topic) {
     else if (older) thread.scrollTop = thread.scrollHeight - gap;
     else if (bottom || follow) thread.scrollTop = thread.scrollHeight;
     if (!document.hidden && (boundary || topic.unreadCount)) {
-      await topics.markTopicRead(id);
+      if (page.messages.length) await topics.markTopicRead(id, page.messages.at(-1).id);
       topic.unreadCount = 0;
     }
   }
@@ -238,7 +239,27 @@ export async function chat({ user, go, signal, connections }, topic) {
       el("div", "row composer", text, send),
     ),
   );
-  const stop = await messages.subscribeToMessages(id, () => load().catch(report));
+  let lastRevision;
+  const stop = await messages.subscribeToMessages(id, async (membership) => {
+    if (signal.aborted) return;
+    if (membership.status !== "active") return go("/", true);
+    try {
+      if (lastRevision !== undefined && membership.revision <= lastRevision) return;
+      lastRevision = membership.revision;
+      const current = await topics.getTopic(id);
+      if (signal.aborted) return;
+      if (!current) return go("/", true);
+      if (current.memberIds.some((key) => !topic.memberIds.includes(key)))
+        connections = await connectionService.listConnections();
+      if (signal.aborted || membership.revision !== lastRevision) return;
+      pinned = current.pinnedMessageId;
+      Object.assign(topic, current);
+      app.querySelector("h1").textContent = topic.title;
+      await load();
+    } catch (error) {
+      if (!signal.aborted) report(error);
+    }
+  });
   if (signal.aborted) return stop();
   signal.addEventListener("abort", stop);
   document.addEventListener(
