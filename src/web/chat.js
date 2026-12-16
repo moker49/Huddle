@@ -1,0 +1,252 @@
+import { messageService as messages } from "../services/messageService.js";
+import { topicService as topics } from "../services/topicService.js";
+import {
+  formatMessageDay,
+  formatMessageTimestamp,
+  getMessageDayKey,
+} from "../features/messages/messageDates.js";
+import { groupMessages } from "../features/messages/messageGrouping.js";
+import { getConnectionIdsForTopicMemberIds } from "../features/topics/topicForm.js";
+import { getConnectionDisplayName } from "../models/connectionDisplay.js";
+import { app, avatar, button, el, header, personCard, report, showDialog, tool } from "./ui.js";
+
+export async function chat({ user, go, signal, connections }, topic) {
+  const id = topic.id;
+  const thread = el("div", "thread");
+  const text = el("textarea", "");
+  text.rows = 1;
+  text.placeholder = text.ariaLabel = "Message";
+  text.value = await messages.getDraft(id);
+  if (signal.aborted) return;
+  const context = el("div", "row");
+  const pin = el("div", "pin");
+  let reply,
+    pinned = topic.pinnedMessageId,
+    version = 0,
+    limit = 50;
+  const send = tool("Send", "send", async () => {
+    if (!text.value.trim()) return;
+    text.disabled = true;
+    try {
+      await messages.createMessage({
+        topicId: id,
+        body: text.value,
+        authorId: user.id,
+        authorName: user.displayName,
+        authorAvatarUrl: user.avatarUrl,
+        replyToMessageId: reply,
+      });
+      if (signal.aborted) return;
+      text.value = "";
+      reply = undefined;
+      context.replaceChildren();
+      await messages.clearDraft(id);
+      await load(true);
+    } finally {
+      text.disabled = false;
+      text.focus();
+    }
+  });
+  send.classList.add("primary");
+  text.oninput = () => messages.saveDraft(id, text.value).catch(report);
+  text.onkeydown = (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      send.click();
+    }
+  };
+
+  function showMembers() {
+    const ids = getConnectionIdsForTopicMemberIds(topic.memberIds, connections);
+    const people = connections.filter((person) => ids.includes(person.id));
+    showDialog(
+      "Members",
+      ...[user, ...people].map((person) => {
+        const row = button(
+          getConnectionDisplayName(person),
+          () => personCard(person, go),
+          null,
+          "item",
+        );
+        row.prepend(avatar(person));
+        return row;
+      }),
+    );
+  }
+
+  function actions(m) {
+    const dialog = showDialog(m.authorName, el("p", "body", m.body));
+    const action = (label, glyph, fn) =>
+      dialog.append(
+        button(
+          label,
+          async () => {
+            dialog.close();
+            await fn();
+          },
+          glyph,
+        ),
+      );
+    action("Reply", "reply", () => {
+      reply = m.id;
+      context.replaceChildren(
+        el("small", "grow", m.authorName + " · " + m.body),
+        tool("Cancel reply", "close", () => {
+          reply = undefined;
+          context.replaceChildren();
+        }),
+      );
+      text.focus();
+    });
+    action("Copy", "content-copy", () => navigator.clipboard.writeText(m.body));
+    action(pinned === m.id ? "Unpin" : "Pin", "pin", async () => {
+      const next = pinned === m.id ? undefined : m.id;
+      await topics.setPinnedMessage(id, next);
+      pinned = next;
+      await load();
+    });
+    if (m.authorId === user.id) {
+      action("Edit", "pencil", async () => {
+        const body = prompt("Edit message", m.body);
+        if (body == null || body === m.body) return;
+        await messages.updateMessage(m.id, body);
+        await load();
+      });
+      action("Delete", "delete", async () => {
+        if (!confirm("Delete this message?")) return;
+        await messages.deleteMessage(m.id);
+        await load();
+      });
+    }
+  }
+
+  async function jump(target) {
+    const node = document.getElementById("msg-" + target);
+    if (node) {
+      node.scrollIntoView({ block: "center" });
+      node.focus();
+      return;
+    }
+    const segment = await messages.listMessageSegment(id, target);
+    if (signal.aborted) return;
+    const m = segment.find((item) => item.id === target);
+    if (!m || m.isDeleted) throw Error("Message no longer available.");
+    showDialog(
+      m.authorName,
+      el("p", "body", m.body),
+      el("small", "", formatMessageTimestamp(m.createdAt)),
+    );
+  }
+
+  async function load(bottom = false, older = false) {
+    const request = ++version;
+    const page = await messages.listMessagePage(id, { limit });
+    if (signal.aborted || request !== version) return;
+    const byId = new Map(page.messages.map((m) => [m.id, m]));
+    const gap = thread.scrollHeight - thread.scrollTop;
+    const follow = gap - thread.clientHeight < 48;
+    pin.replaceChildren();
+    if (pinned)
+      pin.append(button(byId.get(pinned)?.body || "Pinned message", () => jump(pinned), "pin"));
+    thread.replaceChildren();
+    if (page.hasOlderMessages)
+      thread.append(
+        button(
+          "Older messages",
+          () => {
+            limit += 50;
+            return load(false, true);
+          },
+          "chevron-up",
+        ),
+      );
+    if (!page.messages.length) thread.append(el("p", "center", "Start the conversation"));
+    let day, boundary;
+    for (const group of groupMessages(page.messages)) {
+      const first = group.messages[0];
+      if (day !== getMessageDayKey(first.createdAt)) {
+        day = getMessageDayKey(first.createdAt);
+        thread.append(el("small", "center", formatMessageDay(first.createdAt)));
+      }
+      if (!boundary && first.isUnread) {
+        boundary = el("small", "center", "Unread messages");
+        thread.append(boundary);
+      }
+      if (first.kind === "system") {
+        thread.append(el("small", "center", first.body));
+        continue;
+      }
+      const own = first.authorId === user.id;
+      const block = el("article", own ? "mine" : "");
+      const person = own
+        ? user
+        : (connections.find((c) => c.id === first.authorId) ?? {
+            id: first.authorId,
+            displayName: first.authorName,
+            tag: "",
+            phoneNumber: "",
+            avatarUrl: first.authorAvatarUrl,
+          });
+      const author = button(first.authorName, () => personCard(person, go), null, "author");
+      author.prepend(avatar(person));
+      block.append(
+        el("div", "row", author, el("small", "", formatMessageTimestamp(first.createdAt))),
+      );
+      for (const m of group.messages) {
+        const bubble = button("", () => actions(m), null, "bubble");
+        bubble.id = "msg-" + m.id;
+        bubble.disabled = m.isDeleted;
+        if (m.replyToMessageId && !m.isDeleted) {
+          const original = byId.get(m.replyToMessageId);
+          block.append(
+            button(
+              original?.body || "Original message",
+              () => jump(m.replyToMessageId),
+              "reply",
+              "quote",
+            ),
+          );
+        }
+        bubble.append(m.isDeleted ? "Message deleted" : m.body);
+        if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
+        block.append(bubble);
+      }
+      thread.append(block);
+    }
+    if (bottom && boundary) boundary.scrollIntoView({ block: "center" });
+    else if (older) thread.scrollTop = thread.scrollHeight - gap;
+    else if (bottom || follow) thread.scrollTop = thread.scrollHeight;
+    if (!document.hidden && (boundary || topic.unreadCount)) {
+      await topics.markTopicRead(id);
+      topic.unreadCount = 0;
+    }
+  }
+
+  app.replaceChildren(
+    el(
+      "section",
+      "chat",
+      header(
+        topic.title,
+        () => go("/"),
+        tool("Members", "account-multiple", showMembers),
+        tool("Settings", "cog", () => go("/topics/" + id + "/settings")),
+      ),
+      pin,
+      thread,
+      context,
+      el("div", "row composer", text, send),
+    ),
+  );
+  const stop = await messages.subscribeToMessages(id, () => load().catch(report));
+  if (signal.aborted) return stop();
+  signal.addEventListener("abort", stop);
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden) load().catch(report);
+    },
+    { signal },
+  );
+  await load(true);
+}

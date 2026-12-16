@@ -1,79 +1,36 @@
 # Huddle
 
-Huddle is a lightweight, mobile-first group discussion prototype built with Expo, Expo Router, React Native, TypeScript, and React Native Paper. Material Design 3 is the authoritative design system.
+A web prototype for finding and creating conversations with people in your network. The interface uses HTML, JavaScript modules and CSS. Vite runs the development server and builds static assets. Supabase handles Google sign-in, profiles, membership, messages and realtime changes.
 
-## Current Scope
+## Run locally
 
-The app includes Google authentication, Supabase-backed huddle search, visibility, messaging, activity history, and private unread counts; network search with member chips; member-based huddle filtering; contextual huddle creation; huddle details; and profile setup.
-
-Not implemented yet: backend APIs, phone verification, real-time messaging, push notifications, polls or voting, host permissions, contacts, file uploads, analytics, and complex animation.
-
-## Project Documentation
-
-Long-term project guidance lives in `docs/`:
-
-- [Architecture](docs/architecture.md)
-- [Product](docs/product.md)
-- [Coding Standards](docs/coding-standards.md)
-- [Design System](docs/design-system.md)
-- [Roadmap](docs/roadmap.md)
-- [Architecture Decisions](docs/decisions/README.md)
-
-Before introducing a new measurement, color, typography style, component pattern, or interaction, first check whether Material Design 3 already defines it.
-
-## Prerequisites
-
-- Node.js 22.13.x or newer for Expo SDK 57
-- npm
-- Expo Go for Android or iOS when testing on devices
-
-## Install
+Use Node.js 22.13 or a newer supported 22.x release and npm.
 
 ```sh
-npm install
+npm ci
+npm start
 ```
 
-## Supabase Setup
+Open [localhost on port 8081](http://localhost:8081). The existing project `.env` still works. For a new installation, copy `.env.example` to `.env` and set the project URL and **publishable** key. Both values are public in the browser build. Never include a service role key.
 
-The current runtime uses Google authentication plus Supabase-backed profiles, direct network relationships, huddles, messages, and activities. Run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL editor before testing cloud sync or after schema changes. Phone verification remains deferred until the core app is substantially complete.
+Use the existing Supabase project or provision a development project with [the schema](supabase/schema.sql). Enable the Google provider in Supabase Auth and allow the callback URL `http://localhost:8081/auth` or the matching deployed origin plus `/auth`. Restart after changing configuration.
 
-## Run
+## Check and deploy
 
-```sh
-npx expo start
-npx expo start --web
-npx expo start --android
-npx expo start --ios
-```
+- `npm test` runs the local JavaScript and schema tests without contacting Supabase.
+- `npm run build` produces `dist/`. Serve only this directory over HTTPS. Rewrite unknown application paths to `index.html` so direct links and authentication callbacks work. An IIS rewrite configuration is included.
+- `npm run web` remains an alias for the development server. The optional `hot/` scripts are for the existing IIS development setup.
 
-On Windows Server, configure `.env` and run [`setup-and-start.bat`](C:\Dev\Huddle\setup-and-start.bat). It installs the required Node.js version and dependencies when missing, then starts Expo for LAN access on port `8081`.
+## Project map
 
-## Quality Checks
+| Location | Responsibility |
+| --- | --- |
+| [index.html](index.html) and [src/web](src/web) | Browser entry point, navigation, screens and CSS |
+| [src/features](src/features) | Identity, membership presentation, duplicate detection, archive rules, message grouping and dates |
+| [src/models](src/models) | Identifier and connection helpers |
+| [src/services](src/services) | Supabase operations, local implementations, persistence and fixtures |
+| [supabase](supabase) | Database schema, policies and operations |
 
-```sh
-npm run lint
-npm run typecheck
-```
+See the [architecture](docs/architecture.md), [product](docs/product.md), [design system](docs/design-system.md), [coding standards](docs/coding-standards.md) and [roadmap](docs/roadmap.md). The original prompt and idea files are historical references.
 
-## Versions
-
-- Expo SDK: 57.0.4
-- React Native: 0.86.0
-- React Native Paper: 5.15.3
-- Expo Router: 57.0.4
-
-## Project Shape
-
-- `app/`: Expo Router route files
-- `src/components/`: reusable presentation components
-- `src/features/`: feature-level screens, providers, and components
-- `src/models/`: shared domain types
-- `src/services/`: replaceable data-access implementations
-- `src/theme/`: Material theme configuration and shared tokens
-- `docs/`: source-of-truth project documentation
-
-Route files should stay thin. Feature screens should use typed services through feature providers instead of directly owning persistence or API details.
-
-## Limitations
-
-The prototype is local-first and intentionally small. Messaging has no delivery states, edits, deletes, reactions, attachments, or realtime sync. Broad automated UI tests are deferred; focused service tests are the recommended next testing step.
+The current target is the browser. A future client can reuse the service operations and feature logic. The choice of native framework remains open.

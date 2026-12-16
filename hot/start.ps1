@@ -14,4 +14,4 @@ if ($currentPath.TrimEnd('\') -ne $targetPath.TrimEnd('\')) {
   & $appcmd start site /site.name:"$siteName"
 }
 $env:BROWSER = "none"
-npx expo start --web --host lan
+npm start -- --host 127.0.0.1

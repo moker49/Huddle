@@ -2,51 +2,18 @@
   "name": "huddle",
   "version": "0.1.0",
   "private": true,
-  "main": "expo-router/entry",
-  "engines": {
-    "node": "22.13.x"
-  },
+  "type": "module",
   "scripts": {
-    "start": "expo start",
-    "web": "expo start --web",
-    "android": "expo run:android",
-    "ios": "expo run:ios",
-    "build:android:apk": "powershell -ExecutionPolicy Bypass -File tools/build-android-apk.ps1",
-    "lint": "expo lint",
-    "test": "node tools/run-service-tests.cjs",
-    "typecheck": "tsc --noEmit",
-    "generate:mdi-search-index": "node tools/generate-material-community-icon-search-index.cjs"
+    "start": "vite --port 8081 --strictPort",
+    "web": "npm start",
+    "build": "vite build",
+    "test": "node --test"
   },
   "dependencies": {
-    "@expo/metro-runtime": "~57.0.8",
-    "@expo/vector-icons": "^15.0.3",
-    "@shopify/flash-list": "2.0.2",
-    "@supabase/supabase-js": "^2.110.7",
-    "expo": "~57.0.9",
-    "expo-auth-session": "~57.0.5",
-    "expo-constants": "~57.0.8",
-    "expo-dev-client": "~57.0.10",
-    "expo-file-system": "~57.0.0",
-    "expo-font": "~57.0.1",
-    "expo-linking": "~57.0.4",
-    "expo-router": "~57.0.9",
-    "expo-sqlite": "~57.0.1",
-    "expo-status-bar": "~57.0.1",
-    "expo-web-browser": "~57.0.2",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "react-native": "0.86.2",
-    "react-native-paper": "5.15.3",
-    "react-native-safe-area-context": "~5.7.0",
-    "react-native-screens": "^4.25.2",
-    "react-native-url-polyfill": "^4.0.0",
-    "react-native-web": "~0.21.0"
+    "@mdi/font": "7.4.47",
+    "@supabase/supabase-js": "2.110.7"
   },
   "devDependencies": {
-    "@types/node": "^26.1.2",
-    "@types/react": "~19.2.0",
-    "eslint": "^9.39.1",
-    "eslint-config-expo": "~57.0.1",
-    "typescript": "~6.0.3"
+    "vite": "^8.0.0"
   }
 }

@@ -6,12 +6,12 @@ Features should generally be implemented as complete vertical slices rather than
 
 ## Completed
 
-- Expo, Expo Router, React Native, TypeScript, and React Native Paper foundation.
+- Browser interface built with HTML, JavaScript modules and CSS.
 - Centralized Material theme and shared visual tokens.
 - Huddle list.
 - Create-huddle flow.
 - Huddle detail screen.
-- Session-local huddles through a service interface.
+- Local huddle service for development and tests.
 - Supabase-backed in-huddle messages and system activities through a service interface.
 - Chat-style message list and Material-aligned composer.
 - Shared Material top app bar pattern.
@@ -19,7 +19,7 @@ Features should generally be implemented as complete vertical slices rather than
 - Huddle search mode in the main app bar.
 - Filtered huddle list by title.
 - Contextual huddle creation from huddle search.
-- Local network service and provider.
+- Local network service and test fixtures.
 - Single search field for huddles and network members.
 - Horizontal network member rail.
 - Prefix-filtered network member rail by name or handle.
@@ -47,7 +47,7 @@ Features should generally be implemented as complete vertical slices rather than
 
 ## Next
 
-- Validate keyboard and safe-area behavior on physical Android and iOS devices.
+- Verify touch and keyboard interactions in mobile browsers.
 - Validate compact mobile-web layouts.
 - Complete the remaining core huddle workflows before expanding authentication.
 - Validate profile and network sync across browsers and devices.
