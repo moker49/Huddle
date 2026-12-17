@@ -40,7 +40,7 @@ module.exports = function handle(db, me, action, input) {
     check(displayName && displayName.length <= 80, "Enter a display name up to 80 characters.");
     check(tag || phone, "Add a tag or phone number.");
     check(!tag || /^@[^@#\s]{1,40}$/.test(tag), "Enter a tag without spaces.");
-    check(!phone || /^#\d{10}$/.test(phone), "Enter a ten-digit phone number.");
+    check(!phone || /^#\d$/.test(phone), "Enter a digit phone number.");
     if (tag)
       check(
         !one("profiles", "tag={:tag} && account!={:me}", { tag, me }),
@@ -101,13 +101,13 @@ module.exports = function handle(db, me, action, input) {
     const topic = h.id;
     const unreadCount = active
       ? db.countRecords(
-          "messages",
-          $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:me}", {
-            topic,
-            read: m.getInt("readThrough"),
-            me,
-          }),
-        )
+        "messages",
+        $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:me}", {
+          topic,
+          read: m.getInt("readThrough"),
+          me,
+        }),
+      )
       : 0;
     return {
       id: topic,
