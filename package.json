@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node tools/start.js",
-    "web": "npm start",
-    "build": "vite build",
-    "test": "node --test",
-    "test:integration": "node tools/integration.js",
+    "start": "cd . && \"tools/run-node\" tools/start.js",
+    "web": "cd . && \"tools/run-node\" tools/start.js",
+    "build": "cd . && \"tools/run-node\" node_modules/vite/bin/vite.js build",
+    "test": "cd . && \"tools/run-node\" --test",
+    "test:integration": "cd . && \"tools/run-node\" tools/integration.js",
     "backend": "backend/pocketbase serve --http=127.0.0.1:8090 --dev=false",
     "preview": "backend/pocketbase serve --http=127.0.0.1:8090 --publicDir=dist"
   },

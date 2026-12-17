@@ -18,6 +18,19 @@ Open [Huddle](http://127.0.0.1:8081) and select **Create an account**. Use an em
 
 This is a fresh local installation. Previous accounts and conversations are separate. Phone numbers are unverified directory identifiers. Membership is tied to registered accounts. The prototype does not require email verification or provide a password reset screen.
 
+## LAN and Tailscale
+
+Running `npm start` also serves a built copy of Huddle on these IPv4 addresses.
+
+| Network | App URL | Allowed sources |
+| --- | --- | --- |
+| Ethernet LAN | http://192.168.1.2:8081 | 192.168.1.0/24 |
+| Tailscale | http://home:8081 or http://100.124.203.76:8081 | 100.64.0.0/10, subject to tailnet access rules |
+
+The listeners serve the frontend and proxy the app's sign-in, registration, session, messaging and realtime requests. The dashboard and PocketBase port 8090 stay on loopback. Anyone with network access to Huddle can register. Use the LAN address only on a trusted network because it uses plain HTTP. Prefer the Tailscale address for encrypted transport between devices.
+
+Restart after frontend changes to refresh the network build. The local Vite address still supports live development. If a listed address is unavailable at startup, its listener is skipped. Update [the network settings](tools/network.js) if the host address or subnet changes.
+
 ## Runtime and data
 
 - `npm start` runs PocketBase on loopback port 8090 and Vite on port 8081. Vite proxies `/api`, including realtime requests. No credentials or environment file are needed.
