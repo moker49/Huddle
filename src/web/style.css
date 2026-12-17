@@ -267,8 +267,13 @@ main:has(.chat) {
   display: flex;
   flex-direction: column;
 }
+.chat > header,
+.chat > .composer {
+  flex-shrink: 0;
+}
 .thread {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 4px;
   overflow-anchor: none;

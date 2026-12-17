@@ -240,6 +240,30 @@ export async function chat({ user, go, signal, connections }, topic) {
       el("div", "row composer", text, send),
     ),
   );
+  const chatWindow = app.querySelector(".chat");
+  const viewport = window.visualViewport;
+  if (viewport) {
+    const resizeChat = () => {
+      const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+      if (viewport.scale === 1) {
+        chatWindow.style.position = "fixed";
+        chatWindow.style.top = `${viewport.offsetTop}px`;
+        chatWindow.style.height = `${viewport.height}px`;
+        const padding = getComputedStyle(app);
+        chatWindow.style.width = `${app.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight)}px`;
+      } else {
+        chatWindow.style.position = "";
+        chatWindow.style.top = "";
+        chatWindow.style.height = "";
+        chatWindow.style.width = "";
+      }
+      if (nearBottom) thread.scrollTop = thread.scrollHeight;
+    };
+    viewport.addEventListener("resize", resizeChat, { signal });
+    viewport.addEventListener("scroll", resizeChat, { signal });
+    window.addEventListener("resize", resizeChat, { signal });
+    resizeChat();
+  }
   let lastRevision;
   const stop = await messages.subscribeToMessages(id, async (membership) => {
     if (signal.aborted) return;
