@@ -27,28 +27,29 @@ export async function chat({ user, go, signal, connections }, topic) {
     limit = 50;
   const send = tool("Send", "send", async () => {
     if (!text.value.trim()) return;
-    text.disabled = true;
-    try {
+    const body = text.value;
       await messages.createMessage({
         topicId: id,
-        body: text.value,
+        body,
         authorId: user.id,
         authorName: user.displayName,
         authorAvatarUrl: user.avatarUrl,
         replyToMessageId: reply,
       });
       if (signal.aborted) return;
-      text.value = "";
+      if (text.value === body) {
+        text.value = "";
+        await messages.clearDraft(id);
+      }
       reply = undefined;
       context.replaceChildren();
-      await messages.clearDraft(id);
       await load(true);
-    } finally {
-      text.disabled = false;
-      text.focus();
-    }
   });
   send.classList.add("primary");
+  // Keep the focused composer active during a touch or mouse press.
+  send.addEventListener("pointerdown", (event) => {
+    if (document.activeElement === text) event.preventDefault();
+  });
   text.oninput = () => messages.saveDraft(id, text.value).catch(report);
   text.onkeydown = (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
