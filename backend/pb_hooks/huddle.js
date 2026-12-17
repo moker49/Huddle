@@ -101,7 +101,7 @@ module.exports = function handle(db, me, action, input) {
     let other = one("profiles", "tag={:key} || phone={:key}", { key });
     if (!other && /^#\d+$/.test(key)) {
       other = new Record(db.findCollectionByNameOrId("profiles"));
-      other.set("account", "ghost:" + other.id);
+      other.set("account", "ghost:" + key);
       other.set("phone", key);
       other.set("stamp", now());
       db.save(other);

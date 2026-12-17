@@ -113,6 +113,8 @@ try {
   );
   const ghost = await a.call("add-contact", { identifier: "#12345678901234" });
   assert.ok(ghost.id.startsWith("ghost:"));
+  const anotherGhost = await a.call("add-contact", { identifier: "#987654321" });
+  assert.notEqual(ghost.id, anotherGhost.id);
   const ghostTopic = await a.call("create-topic", { title: "Ghost", memberIds: [ghost.id] });
   await a.call("send", { topicId: ghostTopic.id, body: "Welcome" });
   await b.call("save-profile", { displayName: "Cam", tag: "@cam", phoneNumber: "#12345678901234" });
