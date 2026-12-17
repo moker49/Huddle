@@ -15,14 +15,18 @@ const request = (pb, action, body = {}) =>
   pb.send("/api/huddle/" + action, { method: "POST", body });
 async function register(name) {
   const pb = new PocketBase(url);
-  const email = name + "@example.com",
+  const tag = "@" + name,
     password = randomUUID();
-  await pb.collection("users").create({ email, password, passwordConfirm: password });
-  await pb.collection("users").authWithPassword(email, password);
+  await pb.collection("users").create({ tag, password, passwordConfirm: password });
+  await pb.collection("users").authWithPassword(tag, password);
+  await assert.rejects(pb.collection("users").authWithPassword(name + "@example.com", password), {
+    status: 400,
+  });
+  await pb.collection("users").authWithPassword(tag, password);
   await pb.collection("users").authRefresh();
   const profile = await request(pb, "save-profile", { displayName: name, tag: "@" + name });
   assert.equal(profile.id, pb.authStore.record.id);
-  return { pb, id: profile.id, call: (action, data) => request(pb, action, data) };
+  return { pb, password, id: profile.id, call: (action, data) => request(pb, action, data) };
 }
 try {
   const a = await register("alex"),
@@ -105,6 +109,7 @@ try {
     { status: 400 },
   );
   await c.call("save-profile", { displayName: "Lee", tag: "@newlee", phoneNumber: "#5550000021" });
+  await c.pb.collection("users").authWithPassword("@newlee", c.password);
   assert.equal((await c.call("topics"))[0].id, topicId);
   assert.equal((await a.call("add-contact", { identifier: "#5550000021" })).id, c.id);
   await assert.rejects(
@@ -118,15 +123,17 @@ try {
   const ghostTopic = await a.call("create-topic", { title: "Ghost", memberIds: [ghost.id] });
   await a.call("send", { topicId: ghostTopic.id, body: "Welcome" });
   await b.call("save-profile", { displayName: "Cam", tag: "@cam", phoneNumber: "#12345678901234" });
-  assert.ok((await b.call("topics")).some(t => t.id === ghostTopic.id));
-  assert.ok((await b.call("messages", { topicId: ghostTopic.id })).some(m => m.body === "Welcome"));
-  assert.ok((await a.call("contacts")).some(p => p.id === b.id));
-  assert.ok(!(await a.call("contacts")).some(p => p.id === ghost.id));
+  assert.ok((await b.call("topics")).some((t) => t.id === ghostTopic.id));
+  assert.ok(
+    (await b.call("messages", { topicId: ghostTopic.id })).some((m) => m.body === "Welcome"),
+  );
+  assert.ok((await a.call("contacts")).some((p) => p.id === b.id));
+  assert.ok(!(await a.call("contacts")).some((p) => p.id === ghost.id));
   console.log("PocketBase integration checks passed with three independent accounts.");
 } catch (error) {
   console.error(
     error.status,
-    error.response?.message ?? error.message,
+    JSON.stringify(error.response) ?? error.message,
     error.url,
     error.stack?.split("\n").slice(-3),
   );

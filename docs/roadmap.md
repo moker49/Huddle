@@ -26,7 +26,7 @@ Features should generally be implemented as complete vertical slices rather than
 - Huddle list subtitles showing members.
 - Member-based huddle filtering.
 - Focused service tests for identity, directory, huddle visibility, and network resolution.
-- Email and password authentication and authenticated local account scoping.
+- Tag and password authentication and authenticated local account scoping.
 - PocketBase-backed profile identity and direct-network persistence.
 - PocketBase-backed huddle persistence and identity-scoped visibility.
 - Realtime synchronization for huddle lists and open message feeds.
@@ -42,7 +42,7 @@ Features should generally be implemented as complete vertical slices rather than
 
 - Continue aligning existing screens with Material Design 3 guidance.
 - Keep documentation current as UI and service patterns stabilize.
-- Keep email and password authentication stable while the core huddle product is completed.
+- Keep tag and password authentication stable while the core huddle product is completed.
 
 ## Next
 

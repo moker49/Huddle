@@ -1,6 +1,6 @@
 # Huddle
 
-A web messenger built with HTML, CSS, JavaScript modules and PocketBase. Vite serves the browser app locally and builds static assets. PocketBase handles email/password accounts, the SQLite database, server-side rules and realtime events.
+A web messenger built with HTML, CSS, JavaScript modules and PocketBase. Vite serves the browser app locally and builds static assets. PocketBase handles tag/password accounts, the SQLite database, server-side rules and realtime events.
 
 ## Start on Windows x64
 
@@ -14,7 +14,7 @@ npm start
 
 Run the installer only once per checkout. It downloads PocketBase 0.40.6 and checks the release archive SHA-256 before extracting the executable. On other platforms, place the matching [PocketBase release](https://github.com/pocketbase/pocketbase/releases/tag/v0.40.6) executable at `backend/pocketbase`.
 
-Open [Huddle](http://127.0.0.1:8081) and select **Create an account**. Use an email address and a password of at least eight characters. Choose a display name and a unique tag or phone number. Use another browser profile to create a second account and add it to your network by tag or phone.
+Open [Huddle](http://127.0.0.1:8081) and select **Create an account**. Choose a unique tag and a password of at least eight characters. Choose a display name and a unique tag or phone number. Use another browser profile to create a second account and add it to your network by tag or phone.
 
 This is a fresh local installation. Previous accounts and conversations are separate. Phone numbers are unverified directory identifiers. Unknown phone numbers create placeholder members. Saving a matching phone number claims their relationships and huddle history without phone verification. The prototype does not require email verification or provide a password reset screen.
 

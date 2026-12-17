@@ -32,13 +32,20 @@ module.exports = function handle(db, me, action, input) {
   }
   const self = profile(me);
   if (action === "profile")
-    return self ? person(self) : { id: me, displayName: "", tag: "", phoneNumber: "" };
+    return self
+      ? person(self)
+      : {
+          id: me,
+          displayName: "",
+          tag: db.findRecordById("users", me).getString("tag"),
+          phoneNumber: "",
+        };
   if (action === "save-profile") {
     const displayName = text(input.displayName).replace(/[@#]/g, "").trim();
     const tag = text(input.tag).toLowerCase();
     const phone = text(input.phoneNumber);
     check(displayName && displayName.length <= 80, "Enter a display name up to 80 characters.");
-    check(tag || phone, "Add a tag or phone number.");
+    check(tag, "A tag is required.");
     check(!tag || /^@[^@#\s]{1,40}$/.test(tag), "Enter a tag without spaces.");
     check(!phone || /^#\d+$/.test(phone), "Enter a numeric phone number.");
     if (tag)
@@ -46,12 +53,20 @@ module.exports = function handle(db, me, action, input) {
         !one("profiles", "tag={:tag} && account!={:me}", { tag, me }),
         "Tag is already in use.",
       );
+    const account = db.findRecordById("users", me);
+    const tagOwner = one("users", "tag={:tag} && id!={:me}", { tag, me });
+    check(!tagOwner, "Tag is already in use.");
+    account.set("tag", tag);
+    db.save(account);
     const existing = phone && one("profiles", "phone={:phone} && account!={:me}", { phone, me });
     if (existing) {
       const ghost = existing.getString("account");
       check(ghost.startsWith("ghost:"), "Phone number is already in use.");
       for (const contact of rows("contacts", "person={:ghost} || friend={:ghost}", { ghost })) {
-        const other = contact.getString("person") === ghost ? contact.getString("friend") : contact.getString("person");
+        const other =
+          contact.getString("person") === ghost
+            ? contact.getString("friend")
+            : contact.getString("person");
         db.delete(contact);
         if (other !== me && !one("contacts", "person={:me} && friend={:other}", { me, other }))
           save("contacts", null, { person: me, friend: other });
@@ -62,8 +77,13 @@ module.exports = function handle(db, me, action, input) {
         const topic = member.getString("topic");
         const prior = one("memberships", "person={:me} && topic={:topic}", { me, topic });
         if (prior) db.delete(member);
-        else { member.set("person", me); db.save(member); }
-        for (const participant of rows("memberships", "topic={:topic} && status='active'", { topic })) {
+        else {
+          member.set("person", me);
+          db.save(member);
+        }
+        for (const participant of rows("memberships", "topic={:topic} && status='active'", {
+          topic,
+        })) {
           participant.set("revision", participant.getInt("revision") + 1);
           db.save(participant);
         }
@@ -127,13 +147,13 @@ module.exports = function handle(db, me, action, input) {
     const topic = h.id;
     const unreadCount = active
       ? db.countRecords(
-        "messages",
-        $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:me}", {
-          topic,
-          read: m.getInt("readThrough"),
-          me,
-        }),
-      )
+          "messages",
+          $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:me}", {
+            topic,
+            read: m.getInt("readThrough"),
+            me,
+          }),
+        )
       : 0;
     return {
       id: topic,

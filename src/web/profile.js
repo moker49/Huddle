@@ -9,6 +9,7 @@ export async function profile({ user, go, signal, refresh, signOut }) {
   const name = input("Display name", user.displayName);
   name.required = true;
   const tag = input("@tag", user.tag);
+  tag.required = true;
   const phone = input("Phone number", user.phoneNumber.replace(/^#/, ""), "tel");
   phone.pattern = "[0-9]+";
   phone.title = "Enter number";
@@ -23,7 +24,7 @@ export async function profile({ user, go, signal, refresh, signOut }) {
       if (!signal.aborted) go("/", true);
     },
     el("label", "", "Display name", name),
-    el("p", "", "Add a tag or phone number so friends can find you."),
+    el("p", "", "Your tag is used to sign in and helps friends find you."),
     el("label", "", "Tag", tag),
     el("label", "", "Phone number", phone),
   );
