@@ -55,7 +55,6 @@ function topicRow(topic, open, connections) {
     el("span", "badge", topic.icon ? icon(topic.icon) : topic.title[0].toUpperCase()),
     el("span", "grow", el("strong", "", topic.title), el("small", "", names.join(", "))),
   );
-  if (topic.isPinned) row.append(icon("pin"));
   if (topic.unreadCount) row.append(el("span", "count", String(topic.unreadCount)));
   return row;
 }
@@ -72,17 +71,6 @@ export async function home({ go, user, connections, filters, signal }) {
     filters.query = search.value;
     const query = search.value.trim().toLocaleLowerCase();
     list.replaceChildren(members(connections, selected, query, draw));
-    if (selected.length)
-      list.append(
-        button(
-          "Clear selected members",
-          () => {
-            selected.length = 0;
-            draw();
-          },
-          "close",
-        ),
-      );
     if (!connections.length)
       list.append(
         button("Add people to your network", () => go("/profile"), "account-plus", "primary"),
@@ -105,15 +93,14 @@ export async function home({ go, user, connections, filters, signal }) {
             "div",
             "row",
             topicRow(t, () => go(path), connections),
-            tool(
+            Object.assign(tool(
               t.isPinned ? "Unpin huddle" : "Pin huddle",
-              t.isPinned ? "pin-off" : "pin",
+              "pin",
               async () => {
                 await topics.setTopicPinned(t.id, !t.isPinned);
                 await load();
               },
-            ),
-            tool("Huddle settings", "cog", () => go(path + "/settings")),
+            ), { className: "tool huddle-pin", ariaPressed: String(Boolean(t.isPinned)) }),
           ),
         );
       }

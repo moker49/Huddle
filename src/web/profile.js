@@ -42,11 +42,7 @@ export async function profile({ user, go, signal, refresh, signOut }) {
     },
     identifier,
   );
-  app.append(
-    el("h2", "", "My network"),
-    add,
-    button("Abandoned huddles", () => go("/abandoned-huddles"), "history"),
-  );
+  app.append(el("h2", "", "My network"), add);
   const connections = await connectionService.listConnections();
   if (signal.aborted) return;
   for (const person of connections) {

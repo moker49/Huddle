@@ -134,6 +134,9 @@ textarea {
   font-size: 24px;
   line-height: 1;
 }
+.huddle-pin[aria-pressed="false"] {
+  color: var(--muted);
+}
 .tool,
 .avatar,
 .badge {
