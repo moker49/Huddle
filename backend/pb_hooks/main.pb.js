@@ -7,7 +7,7 @@ routerAdd(
     const handle = require(__hooks + "/huddle.js");
     let result;
     e.app.runInTransaction((tx) => {
-      result = handle(tx, e.auth.id, action, input);
+      result = handle(tx, e.auth.getString("principal"), action, input);
     });
     return e.json(200, result ?? {});
   },

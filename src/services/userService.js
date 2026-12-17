@@ -151,11 +151,9 @@ function normalizeAvatarUrl(value) {
 export const localUserService = new LocalUserService();
 export const userService = {
   getUser: () => request("profile"),
-  updateProfile: ({ displayName, tag, phoneNumber }) =>
+  updateProfile: ({ displayName }) =>
     request("save-profile", {
       displayName: normalizeDisplayName(displayName),
-      tag: normalizeTag(tag),
-      phoneNumber: normalizePhoneNumber(phoneNumber),
     }),
   async resetLocalData() {},
 };

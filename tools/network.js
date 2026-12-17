@@ -28,11 +28,12 @@ const types = {
 };
 
 function allowedApi(method, path) {
+  if (path === "/api/register") return method === "POST";
   if (path === "/api/realtime") return method === "GET" || method === "POST";
   return (
     method === "POST" &&
     (/^\/api\/huddle\/[a-z-]+$/.test(path) ||
-      /^\/api\/collections\/users\/(records|auth-with-password|auth-refresh)$/.test(path))
+      /^\/api\/collections\/users\/(auth-with-password|auth-refresh)$/.test(path))
   );
 }
 

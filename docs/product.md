@@ -30,15 +30,15 @@ The app is identity-first. There are no global huddles to browse before the app 
 A complete identity requires:
 
 - Display name
-- Tag or phone number
+- Phone number
 
 Network actions should stay hidden or unavailable until identity is complete, because adding someone is reciprocal: if another user becomes part of your network, you also become visible as an identity in theirs.
 
-Huddle visibility follows active membership in a registered account. A tag or phone number helps locate an existing profile. Changing an identifier never transfers membership or conversation history.
+Huddle visibility follows active membership in a registered account. A phone number helps locate an existing profile. Phone-number changes await verification.
 
 The huddle starter is also a huddle member behind the scenes. Creator metadata can support host behavior, but it must not replace membership because membership drives visibility, network discovery, and member summaries.
 
-Unknown phone numbers create placeholder members. Their contacts and memberships transfer to the account that claims the matching number. Phone ownership is not yet verified.
+Unknown phone numbers create placeholder members. A matching registration upgrades the existing identity and retains its contacts and memberships. Phone ownership is not yet verified.
 
 ### Network
 

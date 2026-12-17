@@ -1,6 +1,6 @@
 # Huddle
 
-A web messenger built with HTML, CSS, JavaScript modules and PocketBase. Vite serves the browser app locally and builds static assets. PocketBase handles tag/password accounts, the SQLite database, server-side rules and realtime events.
+A web messenger built with HTML, CSS, JavaScript modules and PocketBase. Vite serves the browser app locally and builds static assets. PocketBase handles phone/password accounts, the SQLite database, server-side rules and realtime events.
 
 ## Start on Windows x64
 
@@ -14,9 +14,15 @@ npm start
 
 Run the installer only once per checkout. It downloads PocketBase 0.40.6 and checks the release archive SHA-256 before extracting the executable. On other platforms, place the matching [PocketBase release](https://github.com/pocketbase/pocketbase/releases/tag/v0.40.6) executable at `backend/pocketbase`.
 
-Open [Huddle](http://127.0.0.1:8081) and select **Create an account**. Choose a unique tag and a password of at least eight characters. Choose a display name and a unique tag or phone number. Use another browser profile to create a second account and add it to your network by tag or phone.
+Open the local [PocketBase dashboard](http://127.0.0.1:8090/_/) as a superuser, then open the `registration_settings` collection. The first migration creates one enabled record with a random secret. Share a link in this form, substituting that secret and your accessible app URL.
 
-This is a fresh local installation. Previous accounts and conversations are separate. Phone numbers are unverified directory identifiers. Unknown phone numbers create placeholder members. Saving a matching phone number claims their relationships and huddle history without phone verification. The prototype does not require email verification or provide a password reset screen.
+`http://home:8081/#invite=SECRET`
+
+A friend opens the link, chooses **Create an account**, and supplies a display name, phone number and password. The registration link can be reused. To rotate it, replace the secret in the dashboard with a new long random value. To disable registration, turn off `enabled` on the record. Existing accounts can still sign in.
+
+Unknown phone numbers create ghost members. Registration with a matching number upgrades that identity and grants its huddle history. Numbers are not verified yet. Keep the link within the trusted group. The prototype has no password recovery or signed-in phone-number changes.
+
+Existing accounts with a phone number can sign in using that number and their existing password. If an old account has no phone number, a superuser must assign the same unique `#digits` value to its user and profile records in the dashboard before it can sign in. Back up the database first.
 
 ## LAN and Tailscale
 
@@ -27,7 +33,7 @@ Running `npm start` also serves a built copy of Huddle on these IPv4 addresses.
 | Ethernet LAN | http://192.168.1.2:8081 | 192.168.1.0/24 |
 | Tailscale | http://home:8081 or http://100.124.203.76:8081 | 100.64.0.0/10, subject to tailnet access rules |
 
-The listeners serve the frontend and proxy the app's sign-in, registration, session, messaging and realtime requests. The dashboard and PocketBase port 8090 stay on loopback. Anyone with network access to Huddle can register. Use the LAN address only on a trusted network because it uses plain HTTP. Prefer the Tailscale address for encrypted transport between devices.
+The listeners serve the frontend and proxy the app's sign-in, registration, session, messaging and realtime requests. The dashboard and PocketBase port 8090 stay on loopback. Registration requires the active link. Use the LAN address only on a trusted network because it uses plain HTTP. Prefer the Tailscale address for encrypted transport between devices.
 
 Restart after frontend changes to refresh the network build. The local Vite address still supports live development. If a listed address is unavailable at startup, its listener is skipped. Update [the network settings](tools/network.js) if the host address or subnet changes.
 

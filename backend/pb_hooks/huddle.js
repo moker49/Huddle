@@ -32,73 +32,14 @@ module.exports = function handle(db, me, action, input) {
   }
   const self = profile(me);
   if (action === "profile")
-    return self
-      ? person(self)
-      : {
-          id: me,
-          displayName: "",
-          tag: db.findRecordById("users", me).getString("tag"),
-          phoneNumber: "",
-        };
+    return self ? person(self) : { id: me, displayName: "", phoneNumber: "" };
   if (action === "save-profile") {
+    check(self, "Complete registration first.");
     const displayName = text(input.displayName).replace(/[@#]/g, "").trim();
-    const tag = text(input.tag).toLowerCase();
-    const phone = text(input.phoneNumber);
     check(displayName && displayName.length <= 80, "Enter a display name up to 80 characters.");
-    check(tag, "A tag is required.");
-    check(!tag || /^@[^@#\s]{1,40}$/.test(tag), "Enter a tag without spaces.");
-    check(!phone || /^#\d+$/.test(phone), "Enter a numeric phone number.");
-    if (tag)
-      check(
-        !one("profiles", "tag={:tag} && account!={:me}", { tag, me }),
-        "Tag is already in use.",
-      );
-    const account = db.findRecordById("users", me);
-    const tagOwner = one("users", "tag={:tag} && id!={:me}", { tag, me });
-    check(!tagOwner, "Tag is already in use.");
-    account.set("tag", tag);
-    db.save(account);
-    const existing = phone && one("profiles", "phone={:phone} && account!={:me}", { phone, me });
-    if (existing) {
-      const ghost = existing.getString("account");
-      check(ghost.startsWith("ghost:"), "Phone number is already in use.");
-      for (const contact of rows("contacts", "person={:ghost} || friend={:ghost}", { ghost })) {
-        const other =
-          contact.getString("person") === ghost
-            ? contact.getString("friend")
-            : contact.getString("person");
-        db.delete(contact);
-        if (other !== me && !one("contacts", "person={:me} && friend={:other}", { me, other }))
-          save("contacts", null, { person: me, friend: other });
-        if (other !== me && !one("contacts", "person={:other} && friend={:me}", { me, other }))
-          save("contacts", null, { person: other, friend: me });
-      }
-      for (const member of rows("memberships", "person={:ghost}", { ghost })) {
-        const topic = member.getString("topic");
-        const prior = one("memberships", "person={:me} && topic={:topic}", { me, topic });
-        if (prior) db.delete(member);
-        else {
-          member.set("person", me);
-          db.save(member);
-        }
-        for (const participant of rows("memberships", "topic={:topic} && status='active'", {
-          topic,
-        })) {
-          participant.set("revision", participant.getInt("revision") + 1);
-          db.save(participant);
-        }
-      }
-      db.delete(existing);
-    }
-    return person(
-      save("profiles", self, {
-        account: me,
-        displayName,
-        tag,
-        phone,
-        stamp: self ? self.getString("stamp") : now(),
-      }),
-    );
+    self.set("displayName", displayName);
+    db.save(self);
+    return person(self);
   }
   check(self, "Complete your profile first.");
   function linked(person, friend) {
@@ -118,7 +59,8 @@ module.exports = function handle(db, me, action, input) {
   if (action === "add-contact") {
     const key = text(input.identifier).toLowerCase();
     check(key, "Enter a tag or phone number.");
-    let other = one("profiles", "tag={:key} || phone={:key}", { key });
+    check(/^#\d+$/.test(key), "Enter a phone number.");
+    let other = one("profiles", "phone={:key}", { key });
     if (!other && /^#\d+$/.test(key)) {
       other = new Record(db.findCollectionByNameOrId("profiles"));
       other.set("account", "ghost:" + key);
@@ -126,7 +68,7 @@ module.exports = function handle(db, me, action, input) {
       other.set("stamp", now());
       db.save(other);
     }
-    check(other, "No account found for this tag.");
+    check(other, "No account found for this number.");
     check(other.getString("account") !== me, "You cannot add yourself.");
     connect(me, other.getString("account"));
     return person(other);

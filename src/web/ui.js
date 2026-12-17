@@ -113,7 +113,7 @@ export function showDialog(title, ...children) {
 export async function personCard(person, go) {
   const card = showDialog(
     getConnectionDisplayName(person),
-    el("p", "row", avatar(person), [person.tag, person.phoneNumber].filter(Boolean).join(" · ")),
+    el("p", "row", avatar(person), person.phoneNumber || ""),
   );
   const aliases = getConnectionMemberAliases(person);
   const shared = (await topicService.listTopics()).filter((t) =>

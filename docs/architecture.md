@@ -8,7 +8,7 @@ Huddle is a network-first messenger. The [product notes](product.md) describe id
 
 | Path | Module | Purpose |
 | --- | --- | --- |
-| /auth | auth.js | Email registration and password sign-in |
+| /auth | auth.js | Phone registration and password sign-in |
 | /profile | profile.js | Identity, network and sign-out |
 | / | topics.js | Search, filter, pin and browse active or archived huddles |
 | /topics/new | topics.js | Create from a search and selected members |
@@ -16,7 +16,7 @@ Huddle is a network-first messenger. The [product notes](product.md) describe id
 | /topics/:id/settings | topics.js | Edit membership and metadata or leave |
 | /abandoned-huddles | topics.js | Rejoin retained memberships |
 
-A display name and a tag or phone number are required before entering the main experience. PocketBase authenticates tag and password credentials. Profile lookup uses exact tags or phone numbers. Unknown phone numbers create placeholder identities whose relationships transfer when a profile claims the number. Phone numbers are not verified.
+A display name and phone number identify each person. PocketBase authenticates phone and password credentials. Registration upgrades an existing ghost identity in place. Phone numbers are not verified.
 
 ## Shared code
 
@@ -28,7 +28,7 @@ A future client supplies its PocketBase URL, token persistence, JSON storage ada
 
 ## Data boundaries
 
-The [migration](../backend/pb_migrations) creates private profiles, reciprocal contacts, huddles, memberships and messages. The [API](../backend/pb_hooks/main.pb.js) requires a users token. Each operation runs in a transaction. The [handler](../backend/pb_hooks/huddle.js) derives the actor from the token, verifies membership and validates writes. Collection writes are locked to server code except for account registration.
+The [migration](../backend/pb_migrations) creates private profiles, reciprocal contacts, huddles, memberships and messages. The [API](../backend/pb_hooks/main.pb.js) requires a users token. Each operation runs in a transaction. The [handler](../backend/pb_hooks/huddle.js) derives the actor from the token, verifies membership and validates writes. Collection writes are locked to server code including account creation, which is handled by the invitation-protected registration endpoint.
 
 Clients subscribe to their own membership records. Changes to a huddle increment a revision for its active members. The client then reloads authorized data. A membership may be active, left voluntarily or removed by another member. Only voluntary departures support self-rejoining. Private topic pins and the last read sequence live on the membership. The shared pinned message lives on the huddle.
 

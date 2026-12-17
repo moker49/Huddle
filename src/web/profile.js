@@ -8,33 +8,26 @@ export async function profile({ user, go, signal, refresh, signOut }) {
   const complete = hasCompleteLocalIdentity(user);
   const name = input("Display name", user.displayName);
   name.required = true;
-  const tag = input("@tag", user.tag);
-  tag.required = true;
-  const phone = input("Phone number", user.phoneNumber.replace(/^#/, ""), "tel");
-  phone.pattern = "[0-9]+";
-  phone.title = "Enter number";
   const edit = form(
     "Save profile",
     async () => {
       await userService.updateProfile({
         displayName: name.value,
-        tag: tag.value,
-        phoneNumber: phone.value,
       });
       if (!signal.aborted) go("/", true);
     },
     el("label", "", "Display name", name),
-    el("p", "", "Your tag is used to sign in and helps friends find you."),
-    el("label", "", "Tag", tag),
-    el("label", "", "Phone number", phone),
+    el("p", "", "Phone number: " + user.phoneNumber),
   );
   app.replaceChildren(
     header("Profile", complete ? () => go("/") : null, button("Sign out", signOut, "logout")),
     edit,
   );
   if (!complete) return;
-  const identifier = input("@tag or #phone");
+  const identifier = input("Phone number", "", "tel");
   identifier.required = true;
+  identifier.inputMode = "numeric";
+  identifier.pattern = "[0-9]+";
   const add = form(
     "Add member",
     async () => {
