@@ -111,6 +111,15 @@ try {
     b.call("save-profile", { displayName: "Cam", tag: "@cam", phoneNumber: "#5550000021" }),
     { status: 400 },
   );
+  const ghost = await a.call("add-contact", { identifier: "#12345678901234" });
+  assert.ok(ghost.id.startsWith("ghost:"));
+  const ghostTopic = await a.call("create-topic", { title: "Ghost", memberIds: [ghost.id] });
+  await a.call("send", { topicId: ghostTopic.id, body: "Welcome" });
+  await b.call("save-profile", { displayName: "Cam", tag: "@cam", phoneNumber: "#12345678901234" });
+  assert.ok((await b.call("topics")).some(t => t.id === ghostTopic.id));
+  assert.ok((await b.call("messages", { topicId: ghostTopic.id })).some(m => m.body === "Welcome"));
+  assert.ok((await a.call("contacts")).some(p => p.id === b.id));
+  assert.ok(!(await a.call("contacts")).some(p => p.id === ghost.id));
   console.log("PocketBase integration checks passed with three independent accounts.");
 } catch (error) {
   console.error(

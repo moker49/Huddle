@@ -141,7 +141,7 @@ function normalizeDisplayName(value) {
   return value.replace(/[#@]/g, "").trim();
 }
 function normalizePhoneNumber(value) {
-  const digits = value.replace(/\D/g, "").slice(0, 10);
+  const digits = value.replace(/\D/g, "");
   return digits ? `#${digits}` : "";
 }
 function normalizeAvatarUrl(value) {

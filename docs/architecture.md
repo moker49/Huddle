@@ -16,7 +16,7 @@ Huddle is a network-first messenger. The [product notes](product.md) describe id
 | /topics/:id/settings | topics.js | Edit membership and metadata or leave |
 | /abandoned-huddles | topics.js | Rejoin retained memberships |
 
-A display name and a tag or phone number are required before entering the main experience. PocketBase authenticates email and password credentials. Profile lookup uses exact tags or phone numbers. Only stable account IDs grant membership.
+A display name and a tag or phone number are required before entering the main experience. PocketBase authenticates email and password credentials. Profile lookup uses exact tags or phone numbers. Unknown phone numbers create placeholder identities whose relationships transfer when a profile claims the number. Phone numbers are not verified.
 
 ## Shared code
 

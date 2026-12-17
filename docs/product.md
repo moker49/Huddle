@@ -38,7 +38,7 @@ Huddle visibility follows active membership in a registered account. A tag or ph
 
 The huddle starter is also a huddle member behind the scenes. Creator metadata can support host behavior, but it must not replace membership because membership drives visibility, network discovery, and member summaries.
 
-Store stable account IDs for huddle members. Add people after they register and save their profile. Pending invitations by unverified phone number are deferred.
+Unknown phone numbers create placeholder members. Their contacts and memberships transfer to the account that claims the matching number. Phone ownership is not yet verified.
 
 ### Network
 

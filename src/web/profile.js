@@ -10,7 +10,7 @@ export async function profile({ user, go, signal, refresh, signOut }) {
   name.required = true;
   const tag = input("@tag", user.tag);
   const phone = input("Phone number", user.phoneNumber.replace(/^#/, ""), "tel");
-  phone.pattern = "[0-9]";
+  phone.pattern = "[0-9]+";
   phone.title = "Enter number";
   const edit = form(
     "Save profile",
