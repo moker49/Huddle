@@ -2,15 +2,15 @@
   box-sizing: border-box;
 }
 :root {
-  color-scheme: light dark;
-  --surface: light-dark(#f8fbfa, #101514);
-  --panel: light-dark(#e9f1ef, #202b29);
-  --ink: light-dark(#182321, #e0e9e6);
-  --muted: light-dark(#465552, #bccbc7);
-  --primary: light-dark(#006a60, #82d5c7);
-  --accent: light-dark(#9ef2e3, #005048);
-  --on-accent: light-dark(#00201c, #9ef2e3);
-  --danger: light-dark(#ba1a1a, #ffb4ab);
+  color-scheme: dark;
+  --surface: #101514;
+  --panel: #202b29;
+  --ink: #e0e9e6;
+  --muted: #bccbc7;
+  --primary: #82d5c7;
+  --accent: #005048;
+  --on-accent: #9ef2e3;
+  --danger: #ffb4ab;
   font:
     16px/1.5 system-ui,
     sans-serif;
