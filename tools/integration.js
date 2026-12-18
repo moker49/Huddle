@@ -64,24 +64,31 @@ try {
   const call = (pb, action, data = {}) =>
     pb.send("/api/huddle/" + action, { method: "POST", body: data });
   const ghost = await call(a, "add-contact", { identifier: "#2" });
-  const topic = await call(a, "create-topic", { title: "Plans", memberIds: [ghost.id] });
+  const otherGhost = await call(a, "add-contact", { identifier: "#50" });
+  const topic = await call(a, "create-topic", { title: "Plans", memberIds: [ghost.id, otherGhost.id] });
   await call(a, "send", { topicId: topic.id, body: "Hello" });
   await create(anon, "#2", "Cam");
   const b = new PocketBase(url);
   await b.collection("users").authWithPassword("#2", "password123");
+  await create(anon, "#50", "Lee");
+  const c = new PocketBase(url);
+  // The default PocketBase auth burst limit allows two sign-ins per three seconds.
+  await new Promise((resolve) => setTimeout(resolve, 3100));
+  await c.collection("users").authWithPassword("#50", "password123");
   const subscription = { endpoint: "https://fcm.googleapis.com/fcm/send/test", keys: { p256dh: "A".repeat(87), auth: "B".repeat(22) } };
   assert.equal((await b.send("/api/push/key")).publicKey, "test-key");
   await b.send("/api/push/subscribe", { method: "POST", body: subscription });
   await assert.rejects(a.send("/api/push/subscribe", { method: "POST", body: subscription }), { status: 403 });
   const sent = await call(a, "send", { topicId: topic.id, body: "Private text" });
-  assert.deepEqual(queuedPushes, [{ notifications: [{ subscription, payload: { topicId: topic.id, body: "Plans · Alex, Alex" } }] }]);
+  assert.deepEqual(queuedPushes, [{ notifications: [{ subscription, payload: { topicId: topic.id, body: "Plans · Alex" } }] }]);
   await call(a, "save-profile", { displayName: "Alex renamed" });
   await call(a, "send", { topicId: topic.id, body: "Third" });
   await call(a, "send", { topicId: topic.id, body: "Fourth" });
-  assert.equal(queuedPushes.at(-1).notifications[0].payload.body, "Plans · Alex, Alex, Alex renamed");
+  await call(c, "send", { topicId: topic.id, body: "From Lee" });
+  assert.equal(queuedPushes.at(-1).notifications[0].payload.body, "Plans · Alex, Lee");
   await call(b, "read", { topicId: topic.id, messageId: sent.id });
   await call(a, "send", { topicId: topic.id, body: "Fifth" });
-  assert.equal(queuedPushes.at(-1).notifications[0].payload.body, "Plans · Alex renamed, Alex renamed, Alex renamed");
+  assert.equal(queuedPushes.at(-1).notifications[0].payload.body, "Plans · Alex renamed, Lee");
   const pushCount = queuedPushes.length;
   await b.send("/api/push/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });
   await call(a, "send", { topicId: topic.id, body: "Another message" });
