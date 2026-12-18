@@ -8,6 +8,7 @@ import {
   maxTopicTitleLength,
 } from "../features/topics/topicForm.js";
 import { isTopicArchived, getNextTopicArchiveTime } from "../features/topics/topicArchive.js";
+import { searchIcons } from "../features/topics/iconSearch.js";
 import { findDuplicateTopicMatch } from "../features/topics/duplicateTopics.js";
 import {
   app,
@@ -161,29 +162,47 @@ export async function abandoned({ go, signal }) {
 }
 
 async function pickIcon(select, signal) {
-  const { materialCommunityIconSearchTerms } =
-    await import("../features/topics/data/materialCommunityIconSearchTerms.js");
+  const [{ materialCommunityIconSearchTerms }, { materialCommunityIconNames }] = await Promise.all([
+    import("../features/topics/data/materialCommunityIconSearchTerms.js"),
+    import("../features/topics/data/materialCommunityIconNames.js"),
+  ]);
   if (signal.aborted) return;
   const search = input("Search icons", "", "search");
   const grid = el("div", "grid");
+  const more = button("Show more icons", () => appendIcons());
+  const status = el("small", "");
+  status.setAttribute("aria-live", "polite");
   const dialog = showDialog(
     "Huddle icon",
     search,
     button("Remove icon", () => choose("")),
     grid,
+    status,
+    more,
   );
+  let matches = [], rendered = 0;
   function choose(name) {
     select(name);
     dialog.close();
   }
-  search.oninput = () => {
-    const query = search.value.trim().toLowerCase();
-    grid.replaceChildren();
-    for (const [name, terms] of Object.entries(materialCommunityIconSearchTerms)) {
-      if (![name, ...terms].some((term) => term.includes(query))) continue;
+  function appendIcons() {
+    const end = Math.min(rendered + 120, matches.length);
+    for (; rendered < end; rendered++) {
+      const name = matches[rendered];
       grid.append(tool(name, name, () => choose(name)));
-      if (grid.childElementCount >= 120) break;
     }
+    more.style.display = rendered >= matches.length ? "none" : "";
+    status.textContent = matches.length ? `Showing ${rendered} of ${matches.length} icons` : "No matching icons";
+  }
+  grid.onscroll = () => {
+    if (grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 120 && rendered < matches.length) appendIcons();
+  };
+  search.oninput = () => {
+    matches = searchIcons(materialCommunityIconNames, materialCommunityIconSearchTerms, search.value);
+    rendered = 0;
+    grid.replaceChildren();
+    grid.scrollTop = 0;
+    appendIcons();
   };
   search.oninput();
   search.focus();
