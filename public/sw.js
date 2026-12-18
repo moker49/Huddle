@@ -1,14 +1,29 @@
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('push', event => {
-  event.waitUntil(self.registration.showNotification('Huddle', {
-    body: 'New messages.', icon: '/icon-192.png', tag: 'huddle-messages',
-  }));
+  event.waitUntil((async () => {
+    let payload;
+    try { payload = event.data?.json(); } catch { /* Ignore malformed payloads. */ }
+    const id = typeof payload?.topicId === 'string' && /^[a-z0-9]+$/.test(payload.topicId) ? payload.topicId : '';
+    const path = id ? `/topics/${id}` : '/';
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (id && windows.some(client => client.visibilityState === 'visible' && new URL(client.url).pathname === path)) return;
+    await self.registration.showNotification('Huddle', {
+      body: typeof payload?.body === 'string' ? payload.body : 'New messages.',
+      icon: '/icon-192.png', tag: id ? `huddle-${id}` : 'huddle-messages', data: { path },
+    });
+  })());
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
+    const path = /^\/topics\/[a-z0-9]+$/.test(event.notification.data?.path || '') ? event.notification.data.path : '/';
     const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     const existing = windows.find(client => new URL(client.url).origin === self.location.origin);
-    if (existing) return existing.focus();
-    return clients.openWindow('/');
+    if (existing) {
+      const navigated = await existing.navigate(path);
+      return (navigated || existing).focus();
+    }
+    return clients.openWindow(path);
   })());
 });

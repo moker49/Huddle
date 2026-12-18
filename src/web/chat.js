@@ -14,6 +14,12 @@ import { app, avatar, button, el, header, personCard, report, showDialog, tool }
 
 export async function chat({ user, go, signal, connections }, topic) {
   const id = topic.id;
+  async function clearNotification() {
+    if (document.hidden || !("serviceWorker" in navigator)) return;
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    for (const notification of (await registration?.getNotifications({ tag: `huddle-${id}` })) || []) notification.close();
+  }
+  clearNotification().catch(() => {});
   const thread = el("div", "thread");
   const text = el("textarea", "");
   text.rows = 1;
@@ -301,7 +307,10 @@ export async function chat({ user, go, signal, connections }, topic) {
   document.addEventListener(
     "visibilitychange",
     () => {
-      if (!document.hidden) load().catch(report);
+      if (!document.hidden) {
+        clearNotification().catch(() => {});
+        load().catch(report);
+      }
     },
     { signal },
   );

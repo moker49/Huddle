@@ -26,12 +26,13 @@ const server = http.createServer((req, res) => {
   let body = '';
   req.on('data', chunk => { body += chunk; if (body.length > 1024 * 1024) req.destroy(); });
   req.on('end', () => {
-    let subscriptions;
-    try { subscriptions = JSON.parse(body).subscriptions; } catch { res.writeHead(400); return res.end(); }
-    if (!Array.isArray(subscriptions) || subscriptions.length > 1000) { res.writeHead(400); return res.end(); }
+    let notifications;
+    try { notifications = JSON.parse(body).notifications; } catch { res.writeHead(400); return res.end(); }
+    if (!Array.isArray(notifications) || notifications.length > 1000) { res.writeHead(400); return res.end(); }
     res.writeHead(202); res.end();
-    for (const subscription of subscriptions.filter(valid)) {
-      webpush.sendNotification(subscription, null, { TTL: 60, timeout: 10000 })
+    for (const { subscription, payload } of notifications) {
+      if (!valid(subscription) || !payload || typeof payload.topicId !== 'string' || typeof payload.body !== 'string') continue;
+      webpush.sendNotification(subscription, JSON.stringify(payload), { TTL: 60, timeout: 10000 })
         .catch(error => console.error('Push delivery failed:', error.statusCode || 'network error'));
     }
   });

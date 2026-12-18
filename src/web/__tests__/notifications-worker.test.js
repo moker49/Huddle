@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+function worker(windows = []) {
+  const handlers = {};
+  const displayed = [];
+  const clients = {
+    matchAll: async () => windows,
+    openWindow: async (path) => { clients.opened = path; },
+  };
+  const self = {
+    addEventListener: (name, fn) => { handlers[name] = fn; },
+    clients, location: { origin: "https://chat.example" },
+    registration: { showNotification: async (title, options) => displayed.push({ title, options }) },
+  };
+  runInNewContext(readFileSync("public/sw.js", "utf8"), { self, clients, URL });
+  return { handlers, displayed, clients };
+}
+
+async function fire(handler, data) {
+  let pending;
+  handler({ ...data, waitUntil: (promise) => { pending = promise; } });
+  await pending;
+}
+
+test("push notifications group by huddle and suppress the visible huddle", async () => {
+  const w = worker([{ visibilityState: "visible", url: "https://chat.example/topics/one" }]);
+  await fire(w.handlers.push, { data: { json: () => ({ topicId: "one", body: "Plans · Alex" }) } });
+  assert.equal(w.displayed.length, 0);
+  await fire(w.handlers.push, { data: { json: () => ({ topicId: "two", body: "Dinner · Cam" }) } });
+  assert.equal(w.displayed[0].options.tag, "huddle-two");
+  assert.equal(w.displayed[0].options.body, "Dinner · Cam");
+  assert.equal(w.displayed[0].options.data.path, "/topics/two");
+});
+
+test("notification click opens the huddle and does not navigate to an external path", async () => {
+  const w = worker();
+  await fire(w.handlers.notificationclick, { notification: { close() {}, data: { path: "/topics/abc123" } } });
+  assert.equal(w.clients.opened, "/topics/abc123");
+  await fire(w.handlers.notificationclick, { notification: { close() {}, data: { path: "//evil.example" } } });
+  assert.equal(w.clients.opened, "/");
+});

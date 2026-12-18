@@ -31,7 +31,7 @@ export async function profile({ user, go, signal, refresh, signOut }) {
     const state = await notificationState();
     if (signal.aborted) return;
     if (state.supported) {
-      notifications.append(el("p", "", "Get a generic notification when a new message arrives."));
+      notifications.append(el("p", "", "Notifications show the huddle name and unread message authors."));
       notifications.append(button(state.subscription ? "Disable notifications" : "Enable notifications", async () => {
         if (state.subscription) await disableNotifications();
         else await enableNotifications(state);
