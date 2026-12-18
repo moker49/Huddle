@@ -32,7 +32,13 @@ routerAdd(
             after = unread[unread.length - 1].getInt("seq");
           }
           if (!authors.length) continue;
-          const payload = { topicId: result.huddle_id, title: huddle.getString("title"), body: authors.join(", ") };
+          const owner = member.getString("person");
+          const active = e.app.findRecordsByFilter("memberships", "person={:owner} && status='active'", "", 0, 0, { owner });
+          let unreadCount = 0;
+          for (const membership of active) {
+            unreadCount += e.app.countRecords("messages", $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:owner}", { topic: membership.getString("topic"), read: membership.getInt("readThrough"), owner }));
+          }
+          const payload = { topicId: result.huddle_id, title: huddle.getString("title"), body: authors.join(", "), unreadCount };
           const records = e.app.findRecordsByFilter("push_subscriptions", "owner={:owner}", "", 0, 0, { owner: member.getString("person") });
           for (const record of records) notifications.push({ subscription: { endpoint: record.getString("endpoint"), keys: { p256dh: record.getString("p256dh"), auth: record.getString("auth") } }, payload });
         }

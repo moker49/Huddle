@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 function worker(windows = []) {
   const handlers = {};
   const displayed = [];
+  const badges = [];
   const clients = {
     matchAll: async () => windows,
     openWindow: async (path) => { clients.opened = path; },
@@ -13,10 +14,11 @@ function worker(windows = []) {
   const self = {
     addEventListener: (name, fn) => { handlers[name] = fn; },
     clients, location: { origin: "https://chat.example" },
+    navigator: { setAppBadge: async (count) => badges.push(count) },
     registration: { showNotification: async (title, options) => displayed.push({ title, options }) },
   };
   runInNewContext(readFileSync("public/sw.js", "utf8"), { self, clients, URL });
-  return { handlers, displayed, clients };
+  return { handlers, displayed, clients, badges };
 }
 
 async function fire(handler, data) {
@@ -27,8 +29,9 @@ async function fire(handler, data) {
 
 test("push notifications group by huddle and suppress the visible huddle", async () => {
   const w = worker([{ visibilityState: "visible", url: "https://chat.example/topics/one" }]);
-  await fire(w.handlers.push, { data: { json: () => ({ topicId: "one", body: "Plans · Alex" }) } });
+  await fire(w.handlers.push, { data: { json: () => ({ topicId: "one", body: "Plans · Alex", unreadCount: 5 }) } });
   assert.equal(w.displayed.length, 0);
+  assert.deepEqual(w.badges, [5]);
   await fire(w.handlers.push, { data: { json: () => ({ topicId: "two", title: "Dinner", body: "Cam" }) } });
   assert.equal(w.displayed[0].options.tag, "huddle-two");
   assert.equal(w.displayed[0].title, "Dinner");

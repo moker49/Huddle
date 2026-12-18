@@ -10,6 +10,7 @@ import { groupMessages } from "../features/messages/messageGrouping.js";
 import { getConnectionIdsForTopicMemberIds } from "../features/topics/topicForm.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
+import { refreshUnreadBadge } from "../services/unreadBadge.js";
 import { app, avatar, button, el, header, personCard, report, showDialog, tool } from "./ui.js";
 
 export async function chat({ user, go, signal, connections }, topic) {
@@ -238,6 +239,7 @@ export async function chat({ user, go, signal, connections }, topic) {
     if (!document.hidden && (boundary || topic.unreadCount)) {
       if (page.messages.length) await topics.markTopicRead(id, page.messages.at(-1).id);
       topic.unreadCount = 0;
+      refreshUnreadBadge();
     }
   }
 

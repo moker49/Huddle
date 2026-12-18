@@ -14,6 +14,7 @@ import { profile } from "./profile.js";
 import { home, abandoned, topicForm } from "./topics.js";
 import { chat } from "./chat.js";
 import { disableNotifications } from "../services/notifications.js";
+import { startUnreadBadge, stopUnreadBadge } from "../services/unreadBadge.js";
 
 let session;
 let route;
@@ -80,6 +81,8 @@ function setSession() {
   const next = pb.authStore.isValid ? pb.authStore.record : null;
   if (session !== undefined && session?.id === next?.id) return;
   session = next;
+  if (next) startUnreadBadge();
+  else stopUnreadBadge();
   if (next) clearInvitation();
   filters = { query: "", selected: [] };
   messageService.setAccountScope(next?.id ?? null);

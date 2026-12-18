@@ -4,6 +4,9 @@ self.addEventListener('push', event => {
   event.waitUntil((async () => {
     let payload;
     try { payload = event.data?.json(); } catch { /* Ignore malformed payloads. */ }
+    if (Number.isSafeInteger(payload?.unreadCount) && payload.unreadCount >= 0 && self.navigator?.setAppBadge) {
+      try { await self.navigator.setAppBadge(payload.unreadCount); } catch { /* Badging is optional. */ }
+    }
     const id = typeof payload?.topicId === 'string' && /^[a-z0-9]+$/.test(payload.topicId) ? payload.topicId : '';
     const path = id ? `/topics/${id}` : '/';
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
