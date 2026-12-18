@@ -8,7 +8,11 @@ if (fragment.has("invite")) {
   history.replaceState(history.state, "", location.pathname + location.search);
 }
 
-export function signIn(register = false, initialPhone = "") {
+export function clearInvitation() {
+  sessionStorage.removeItem(inviteKey);
+}
+
+export function signIn(register = Boolean(sessionStorage.getItem(inviteKey)), initialPhone = "") {
   const phone = input("Phone number", initialPhone, "tel");
   phone.ariaLabel = "Phone number";
   phone.autocomplete = "tel";
@@ -62,10 +66,13 @@ export function signIn(register = false, initialPhone = "") {
     el("label", "", "Password", password),
     register ? el("label", "", "Confirm password", repeat) : null,
   );
-  const toggle = button(register ? "Already have an account? Sign in" : "Create an account", () => {
-    report();
-    signIn(!register, phone.value);
-  });
+  const toggle = register
+    ? button("Already have an account? Sign in", () => {
+        clearInvitation();
+        report();
+        signIn(false, phone.value);
+      })
+    : null;
   const logo = el("img", "brand");
   logo.src = "/huddle.svg";
   logo.alt = "";

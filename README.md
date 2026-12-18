@@ -18,7 +18,7 @@ Open the local [PocketBase dashboard](http://127.0.0.1:8090/_/) as a superuser, 
 
 `http://home:8081/#invite=SECRET`
 
-A friend opens the link, chooses **Create an account**, and supplies a display name, phone number and password. The registration link can be reused. To rotate it, replace the secret in the dashboard with a new long random value. To disable registration, turn off `enabled` on the record. Existing accounts can still sign in.
+A friend opens the link and supplies a display name, phone number and password on the registration page. Ordinary app visits show sign-in. The registration link can be reused. To rotate it, replace the secret in the dashboard with a new long random value. To disable registration, turn off `enabled` on the record. Existing accounts can still sign in.
 
 Unknown phone numbers create ghost members. Registration with a matching number upgrades that identity and grants its huddle history. Numbers are not verified yet. Keep the link within the trusted group. The prototype has no password recovery or signed-in phone-number changes.
 

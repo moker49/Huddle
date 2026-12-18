@@ -3,7 +3,7 @@ import { topicService } from "../services/topicService.js";
 import { messageService } from "../services/messageService.js";
 import { connectionService } from "../services/connectionService.js";
 import { pb } from "../services/pocketbase.js";
-import { signIn } from "./auth.js";
+import { clearInvitation, signIn } from "./auth.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import {
   getReloadRouteRecovery,
@@ -77,6 +77,7 @@ function setSession() {
   const next = pb.authStore.isValid ? pb.authStore.record : null;
   if (session !== undefined && session?.id === next?.id) return;
   session = next;
+  if (next) clearInvitation();
   filters = { query: "", selected: [] };
   messageService.setAccountScope(next?.id ?? null);
   if (!next) {
