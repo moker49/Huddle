@@ -39,7 +39,7 @@ try {
         token,
       },
     });
-  await assert.rejects(create(anon, "#1", "Wrong", "bad"), { status: 403 });
+  await assert.rejects(create(anon, "#1", "Wrong", "bad"), { status: 400 });
   await assert.rejects(
     anon
       .collection("users")
@@ -63,15 +63,30 @@ try {
   assert.ok((await call(b, "messages", { topicId: topic.id })).some((m) => m.body === "Hello"));
   const memberships = await b.collection("memberships").getFullList();
   assert.equal(memberships[0].person, ghost.id);
-  await assert.rejects(create(anon, "#2", "Duplicate"), { status: 400 });
+  let duplicateError;
+  try { await create(anon, "#2", "Duplicate"); } catch (error) { duplicateError = error; }
+  let inviteError;
+  try { await create(anon, "#9", "Invalid", "bad"); } catch (error) { inviteError = error; }
+  assert.equal(duplicateError.status, 400);
+  assert.deepEqual(duplicateError.response, inviteError.response);
   await assert.rejects(call(b, "add-contact", { identifier: "@alex" }), { status: 400 });
   await call(b, "save-profile", { displayName: "Cam updated", phoneNumber: "#99" });
   assert.equal((await call(b, "profile")).phoneNumber, "#2");
   await admin.collection("registration_settings").update(setting.id, { secret: "new-secret" });
-  await assert.rejects(create(anon, "#3", "Lee"), { status: 403 });
+  await assert.rejects(create(anon, "#3", "Lee"), { status: 400 });
   await create(anon, "#3", "Lee", "new-secret");
   await admin.collection("registration_settings").update(setting.id, { enabled: false });
-  await assert.rejects(create(anon, "#4", "Disabled", "new-secret"), { status: 403 });
+  await assert.rejects(create(anon, "#4", "Disabled", "new-secret"), { status: 400 });
+  for (let i = 0; i < 12; i++) {
+    try { await create(anon, "#5", "Limited", "bad"); }
+    catch (error) { if (error.status === 429) break; if (i === 11) throw error; }
+  }
+  await assert.rejects(create(anon, "#5", "Limited", "bad"), { status: 429 });
+  for (let i = 0; i < 21; i++) {
+    try { await anon.collection("users").authWithPassword("#1", "wrong-password"); }
+    catch (error) { if (error.status === 429) break; if (i === 20) throw error; }
+  }
+  await assert.rejects(anon.collection("users").authWithPassword("#1", "wrong-password"), { status: 429 });
   console.log("PocketBase registration, ghost upgrade, access and rotation checks passed.");
 } catch (error) {
   console.error(error.status, JSON.stringify(error.response) ?? error.message, error.stack);

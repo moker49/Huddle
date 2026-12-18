@@ -39,6 +39,7 @@ Restart after frontend changes to refresh the network build. The local Vite addr
 
 ## Runtime and data
 
+- PocketBase limits password sign-in to 20 requests per minute and registration to 10 per minute per observed IP. Behind IIS, without trusted proxy configuration, requests share the proxy's IP and therefore share these limits. Do not trust forwarded IP headers until IIS is configured to replace client-supplied values and the full proxy chain is verified. The limits are adjustable in PocketBase settings and reset on backend restart; they are not account-based limits. The sign-in screen reports HTTP 429 as too many attempts. PocketBase's dashboard logs show failed requests and rate-limit responses when activity logging is enabled; review them periodically. Request URLs are logged, so never put passwords or invitation secrets in query strings.
 - `npm start` runs PocketBase on loopback port 8090 and Vite on port 8081. Vite proxies `/api`, including realtime requests. No credentials or environment file are needed.
 - PocketBase applies [migrations](backend/pb_migrations) on startup. Restart after changes to [server hooks](backend/pb_hooks).
 - `backend/pb_data/` contains the local database and private application data. It is excluded from Git. Back it up before upgrades. Keep the executable and data directory outside the public web root.

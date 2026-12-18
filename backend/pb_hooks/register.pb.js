@@ -11,14 +11,16 @@ routerAdd("POST", "/api/register", (e) => {
     password.length < 8 ||
     password !== data.passwordConfirm
   )
-    throw new BadRequestError("Check the registration details.");
+      throw new BadRequestError("Could not register. Check your details and registration link.");
   e.app.runInTransaction((tx) => {
     const settings = tx.findRecordsByFilter("registration_settings", "enabled=true", "", 1, 0)[0];
     if (!settings || !token || settings.getString("secret") !== token)
-      throw new ForbiddenError("Registration link is invalid or disabled.");
+      throw new BadRequestError("Could not register. Check your details and registration link.");
+    if (tx.findRecordsByFilter("users", "phone={:phone}", "", 1, 0, { phone }).length)
+      throw new BadRequestError("Could not register. Check your details and registration link.");
     const existing = tx.findRecordsByFilter("profiles", "phone={:phone}", "", 1, 0, { phone })[0];
     if (existing && !existing.getString("account").startsWith("ghost:"))
-      throw new BadRequestError("Account could not be created.");
+      throw new BadRequestError("Could not register. Check your details and registration link.");
     const collection = tx.findCollectionByNameOrId("users");
     const user = new Record(collection);
     const principal = existing
