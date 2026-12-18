@@ -29,9 +29,11 @@ test("push notifications group by huddle and suppress the visible huddle", async
   const w = worker([{ visibilityState: "visible", url: "https://chat.example/topics/one" }]);
   await fire(w.handlers.push, { data: { json: () => ({ topicId: "one", body: "Plans · Alex" }) } });
   assert.equal(w.displayed.length, 0);
-  await fire(w.handlers.push, { data: { json: () => ({ topicId: "two", body: "Dinner · Cam" }) } });
+  await fire(w.handlers.push, { data: { json: () => ({ topicId: "two", title: "Dinner", body: "Cam" }) } });
   assert.equal(w.displayed[0].options.tag, "huddle-two");
-  assert.equal(w.displayed[0].options.body, "Dinner · Cam");
+  assert.equal(w.displayed[0].title, "Dinner");
+  assert.equal(w.displayed[0].options.body, "Cam");
+  assert.equal(w.displayed[0].options.icon, undefined);
   assert.equal(w.displayed[0].options.data.path, "/topics/two");
 });
 

@@ -31,7 +31,7 @@ const server = http.createServer((req, res) => {
     if (!Array.isArray(notifications) || notifications.length > 1000) { res.writeHead(400); return res.end(); }
     res.writeHead(202); res.end();
     for (const { subscription, payload } of notifications) {
-      if (!valid(subscription) || !payload || typeof payload.topicId !== 'string' || typeof payload.body !== 'string') continue;
+      if (!valid(subscription) || !payload || typeof payload.topicId !== 'string' || typeof payload.title !== 'string' || typeof payload.body !== 'string') continue;
       webpush.sendNotification(subscription, JSON.stringify(payload), { TTL: 60, timeout: 10000 })
         .catch(error => console.error('Push delivery failed:', error.statusCode || 'network error'));
     }

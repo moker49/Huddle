@@ -8,9 +8,9 @@ self.addEventListener('push', event => {
     const path = id ? `/topics/${id}` : '/';
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (id && windows.some(client => client.visibilityState === 'visible' && new URL(client.url).pathname === path)) return;
-    await self.registration.showNotification('Huddle', {
+    await self.registration.showNotification(typeof payload?.title === 'string' ? payload.title : 'Huddle', {
       body: typeof payload?.body === 'string' ? payload.body : 'New messages.',
-      icon: '/icon-192.png', tag: id ? `huddle-${id}` : 'huddle-messages', data: { path },
+      tag: id ? `huddle-${id}` : 'huddle-messages', data: { path },
     });
   })());
 });

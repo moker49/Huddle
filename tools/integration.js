@@ -80,15 +80,15 @@ try {
   await b.send("/api/push/subscribe", { method: "POST", body: subscription });
   await assert.rejects(a.send("/api/push/subscribe", { method: "POST", body: subscription }), { status: 403 });
   const sent = await call(a, "send", { topicId: topic.id, body: "Private text" });
-  assert.deepEqual(queuedPushes, [{ notifications: [{ subscription, payload: { topicId: topic.id, body: "Plans · Alex" } }] }]);
+  assert.deepEqual(queuedPushes, [{ notifications: [{ subscription, payload: { topicId: topic.id, title: "Plans", body: "Alex" } }] }]);
   await call(a, "save-profile", { displayName: "Alex renamed" });
   await call(a, "send", { topicId: topic.id, body: "Third" });
   await call(a, "send", { topicId: topic.id, body: "Fourth" });
   await call(c, "send", { topicId: topic.id, body: "From Lee" });
-  assert.equal(queuedPushes.at(-1).notifications[0].payload.body, "Plans · Alex, Lee");
+  assert.equal(queuedPushes.at(-1).notifications[0].payload.body, "Alex, Lee");
   await call(b, "read", { topicId: topic.id, messageId: sent.id });
   await call(a, "send", { topicId: topic.id, body: "Fifth" });
-  assert.equal(queuedPushes.at(-1).notifications[0].payload.body, "Plans · Alex renamed, Lee");
+  assert.equal(queuedPushes.at(-1).notifications[0].payload.body, "Alex renamed, Lee");
   const pushCount = queuedPushes.length;
   await b.send("/api/push/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });
   await call(a, "send", { topicId: topic.id, body: "Another message" });

@@ -18,21 +18,21 @@ routerAdd(
           const authors = [];
           const seen = new Set();
           let after = member.getInt("readThrough");
-          while (authors.length < 3) {
+          while (authors.length < 4) {
             const unread = e.app.findRecordsByFilter("messages", "topic={:topic} && seq>{:after} && author!={:owner} && activity='' && deleted=''", "seq", 100, 0, { topic: result.huddle_id, after, owner: member.getString("person") });
             for (const message of unread) {
               const author = message.getString("author");
               if (!seen.has(author)) {
                 seen.add(author);
                 authors.push(message.getString("authorName"));
-                if (authors.length === 3) break;
+                if (authors.length === 4) break;
               }
             }
             if (unread.length < 100) break;
             after = unread[unread.length - 1].getInt("seq");
           }
           if (!authors.length) continue;
-          const payload = { topicId: result.huddle_id, body: huddle.getString("title") + " · " + authors.join(", ") };
+          const payload = { topicId: result.huddle_id, title: huddle.getString("title"), body: authors.join(", ") };
           const records = e.app.findRecordsByFilter("push_subscriptions", "owner={:owner}", "", 0, 0, { owner: member.getString("person") });
           for (const record of records) notifications.push({ subscription: { endpoint: record.getString("endpoint"), keys: { p256dh: record.getString("p256dh"), auth: record.getString("auth") } }, payload });
         }
