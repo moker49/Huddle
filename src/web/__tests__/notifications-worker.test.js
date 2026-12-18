@@ -33,7 +33,7 @@ test("push notifications group by huddle and suppress the visible huddle", async
   assert.equal(w.displayed[0].options.tag, "huddle-two");
   assert.equal(w.displayed[0].title, "Dinner");
   assert.equal(w.displayed[0].options.body, "Cam");
-  assert.equal(w.displayed[0].options.icon, undefined);
+  assert.equal(w.displayed[0].options.icon, "/notification-transparent.png");
   assert.equal(w.displayed[0].options.data.path, "/topics/two");
 });
 

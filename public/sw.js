@@ -10,7 +10,7 @@ self.addEventListener('push', event => {
     if (id && windows.some(client => client.visibilityState === 'visible' && new URL(client.url).pathname === path)) return;
     await self.registration.showNotification(typeof payload?.title === 'string' ? payload.title : 'Huddle', {
       body: typeof payload?.body === 'string' ? payload.body : 'New messages.',
-      tag: id ? `huddle-${id}` : 'huddle-messages', data: { path },
+      icon: '/notification-transparent.png', tag: id ? `huddle-${id}` : 'huddle-messages', data: { path },
     });
   })());
 });
