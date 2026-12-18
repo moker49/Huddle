@@ -13,6 +13,7 @@ import { app, button, el, report } from "./ui.js";
 import { profile } from "./profile.js";
 import { home, abandoned, topicForm } from "./topics.js";
 import { chat } from "./chat.js";
+import { disableNotifications } from "../services/notifications.js";
 
 let session;
 let route;
@@ -69,7 +70,9 @@ async function render() {
   }
 }
 
-function signOut() {
+async function signOut() {
+  try { if ('serviceWorker' in navigator) await disableNotifications(); }
+  catch { report(Error("Could not disable notifications. Try again before signing out.")); return; }
   pb.authStore.clear();
 }
 

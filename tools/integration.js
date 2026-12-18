@@ -4,10 +4,22 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
 import PocketBase from "pocketbase";
 import { startBackend } from "./server.js";
 const dir = await mkdtemp(join(tmpdir(), "huddle-test-"));
 const server = await startBackend(18091, dir);
+const queuedPushes = [];
+const push = createServer((req, res) => {
+  let body = "";
+  req.on("data", (chunk) => { body += chunk; });
+  req.on("end", () => {
+    if (req.url === "/send") queuedPushes.push(JSON.parse(body));
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(req.url === "/key" ? { publicKey: "test-key" } : { ok: true }));
+  });
+});
+await new Promise((resolve, reject) => { push.once("error", reject); push.listen(8092, "127.0.0.1", resolve); });
 const url = "http://127.0.0.1:18091";
 const adminEmail = "admin@example.com",
   adminPassword = "test-password-987654";
@@ -57,6 +69,15 @@ try {
   await create(anon, "#2", "Cam");
   const b = new PocketBase(url);
   await b.collection("users").authWithPassword("#2", "password123");
+  const subscription = { endpoint: "https://fcm.googleapis.com/fcm/send/test", keys: { p256dh: "A".repeat(87), auth: "B".repeat(22) } };
+  assert.equal((await b.send("/api/push/key")).publicKey, "test-key");
+  await b.send("/api/push/subscribe", { method: "POST", body: subscription });
+  await assert.rejects(a.send("/api/push/subscribe", { method: "POST", body: subscription }), { status: 403 });
+  await call(a, "send", { topicId: topic.id, body: "Private text" });
+  assert.deepEqual(queuedPushes, [{ subscriptions: [subscription] }]);
+  await b.send("/api/push/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });
+  await call(a, "send", { topicId: topic.id, body: "Another message" });
+  assert.equal(queuedPushes.length, 1);
   const profile = await call(b, "profile");
   assert.equal(profile.id, ghost.id);
   assert.equal((await call(b, "topics"))[0].id, topic.id);
@@ -95,5 +116,6 @@ try {
   const done = once(server, "exit");
   server.kill();
   await done;
+  await new Promise((resolve) => push.close(resolve));
   await rm(dir, { recursive: true, force: true });
 }
