@@ -9,6 +9,7 @@ import {
 import { groupMessages } from "../features/messages/messageGrouping.js";
 import { getConnectionIdsForTopicMemberIds } from "../features/topics/topicForm.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
+import { copyText } from "./clipboard.js";
 import { app, avatar, button, el, header, personCard, report, showDialog, tool } from "./ui.js";
 
 export async function chat({ user, go, signal, connections }, topic) {
@@ -100,7 +101,17 @@ export async function chat({ user, go, signal, connections }, topic) {
       );
       text.focus();
     });
-    action("Copy", "content-copy", () => navigator.clipboard.writeText(m.body));
+    action("Copy", "content-copy", async () => {
+      if (await copyText(m.body)) return;
+      const field = el("textarea", "");
+      field.value = m.body;
+      field.readOnly = true;
+      field.rows = 5;
+      field.ariaLabel = "Message text to copy";
+      showDialog("Copy message", el("p", "", "Select and copy the message text."), field);
+      field.focus();
+      field.select();
+    });
     action(pinned === m.id ? "Unpin" : "Pin", "pin", async () => {
       const next = pinned === m.id ? undefined : m.id;
       await topics.setPinnedMessage(id, next);
