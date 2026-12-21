@@ -458,5 +458,5 @@ article {
 .huddle-archive-field { flex: 1; min-width: 0; }
 .huddle-settings { gap: 24px; }
 .huddle-settings-section { display: grid; gap: 16px; }
-.huddle-settings-section h2 { margin: 0; }
+.huddle-settings-divider { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--panel); }
 .huddle-field { color: var(--ink); }
