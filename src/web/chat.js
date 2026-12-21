@@ -227,11 +227,12 @@ export async function chat({ user, go, signal, connections }, topic) {
             phoneNumber: "",
             avatarUrl: first.authorAvatarUrl,
           });
-      const author = button(first.authorName, () => personCard(person, go), null, "author");
-      author.prepend(avatar(person));
-      block.append(
-        el("div", "row", author, el("small", "", formatMessageTimestamp(first.createdAt))),
-      );
+      if (own) block.append(el("small", "", formatMessageTimestamp(first.createdAt)));
+      else {
+        const author = button(first.authorName, () => personCard(person, go), null, "author");
+        author.prepend(avatar(person));
+        block.append(el("div", "row", author, el("small", "", formatMessageTimestamp(first.createdAt))));
+      }
       for (const m of group.messages) {
         const bubble = button("", () => {}, null, "bubble");
         bubble.id = "msg-" + m.id;
