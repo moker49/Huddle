@@ -398,14 +398,19 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   drawMembers();
   updateActions();
   app.replaceChildren(
-    header(topic ? "Huddle settings" : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), leave, save),
-    el("section", "stack",
-      el("label", "", "Title", title),
-      el("div", "huddle-details-row", picker, el("label", "huddle-archive-field", "Auto-archive date (optional)", date)),
-      el("h2", "", "Members"),
-      search,
-      grid,
-      !connections.length ? button("Add network members", () => go("/network")) : null,
+    header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), leave, save),
+    el("div", "stack huddle-settings",
+      el("section", "huddle-settings-section",
+        el("h2", "", "Settings"),
+        el("label", "huddle-field", el("strong", "", "Title"), title),
+        el("div", "huddle-details-row", picker, el("label", "huddle-field huddle-archive-field", el("strong", "", "Auto-archive date (optional)"), date)),
+      ),
+      el("section", "huddle-settings-section",
+        el("h2", "", "Members"),
+        search,
+        grid,
+        !connections.length ? button("Add network members", () => go("/network")) : null,
+      ),
     ),
   );
 }
