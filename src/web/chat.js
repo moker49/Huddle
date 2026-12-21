@@ -11,7 +11,7 @@ import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
 import { onDataUpdate } from "../services/pocketbase.js";
-import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, personCard, report, showDialog, tool } from "./ui.js";
+import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 export async function chat({ user, go, signal, connections }, topic) {
   const id = topic.id;
@@ -92,12 +92,16 @@ export async function chat({ user, go, signal, connections }, topic) {
       );
     action("Reply", "reply", () => {
       reply = m.id;
+      const cancel = tool("Cancel reply", "close", () => {
+        reply = undefined;
+        context.replaceChildren();
+      });
+      cancel.addEventListener("pointerdown", (event) => {
+        if (document.activeElement === text) event.preventDefault();
+      });
       context.replaceChildren(
-        el("small", "grow", m.authorName + " · " + m.body),
-        tool("Cancel reply", "close", () => {
-          reply = undefined;
-          context.replaceChildren();
-        }),
+        el("div", "reply-preview reply-compose grow", el("span", "reply-arrow", icon("subdirectory-arrow-right")), el("strong", "", m.authorName), el("span", "reply-excerpt", m.body)),
+        cancel,
       );
       text.focus();
     });
@@ -162,21 +166,20 @@ export async function chat({ user, go, signal, connections }, topic) {
   }
 
   async function jump(target) {
-    const node = document.getElementById("msg-" + target);
-    if (node) {
-      node.scrollIntoView({ block: "center" });
-      node.focus();
-      return;
+    let node = document.getElementById("msg-" + target);
+    while (!node) {
+      const page = await messages.listMessagePage(id, { limit });
+      if (signal.aborted) return;
+      if (!page.hasOlderMessages) throw Error("Original message unavailable.");
+      limit += 50;
+      await load(false, true);
+      if (signal.aborted) return;
+      node = document.getElementById("msg-" + target);
     }
-    const segment = await messages.listMessageSegment(id, target);
-    if (signal.aborted) return;
-    const m = segment.find((item) => item.id === target);
-    if (!m || m.isDeleted) throw Error("Message no longer available.");
-    showDialog(
-      m.authorName,
-      el("p", "body", m.body),
-      el("small", "", formatMessageTimestamp(m.createdAt)),
-    );
+    node.scrollIntoView({ block: "center", behavior: "smooth" });
+    node.classList.remove("message-highlight");
+    void node.offsetWidth;
+    node.classList.add("message-highlight");
   }
 
   async function load(bottom = false, older = false) {
@@ -251,14 +254,17 @@ export async function chat({ user, go, signal, connections }, topic) {
         if (!m.isDeleted) attachMessageActions(bubble, m);
         if (m.replyToMessageId && !m.isDeleted) {
           const original = byId.get(m.replyToMessageId);
-          block.append(
-            button(
-              original?.body || "Original message",
-              () => jump(m.replyToMessageId),
-              "reply",
-              "quote",
-            ),
-          );
+          const preview = button("", () => jump(m.replyToMessageId), null, "reply-preview");
+          function updatePreview(source) {
+            preview.replaceChildren(el("span", "reply-arrow", icon("subdirectory-arrow-right")),
+              source && !source.isDeleted ? el("strong", "", source.authorName) : null,
+              el("span", "reply-excerpt", source ? (source.isDeleted ? "Message deleted" : source.body) : "Original message unavailable"));
+          }
+          updatePreview(original);
+          if (!original) messages.listMessageSegment(id, m.replyToMessageId, 1).then((items) => {
+            if (!signal.aborted && preview.isConnected) updatePreview(items.find((item) => item.id === m.replyToMessageId));
+          }).catch(() => {});
+          block.append(preview);
         }
         bubble.append(m.isDeleted ? "Message deleted" : m.body);
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));

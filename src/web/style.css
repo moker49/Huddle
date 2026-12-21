@@ -349,6 +349,15 @@ article {
   font-size: 0.875rem;
   color: var(--muted);
 }
+.reply-preview { display: flex; align-items: center; gap: 6px; max-width: 85%; min-width: 0; min-height: 28px; padding: 2px 8px; color: var(--muted); font-size: 0.8rem; font-weight: 400; text-align: left; }
+.reply-preview strong { flex: none; color: var(--ink); }
+.reply-arrow { flex: none; color: var(--primary); font-size: 1rem; }
+.reply-arrow .mdi { font-size: 1rem; }
+.reply-excerpt { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.reply-compose { max-width: none; }
+.message-highlight { animation: message-highlight 1.6s ease-out; }
+@keyframes message-highlight { from { box-shadow: 0 0 0 3px var(--primary); } to { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .message-highlight { animation-duration: 0.01ms; } }
 @media (max-width: 400px) {
   main {
     padding-inline: 8px;
