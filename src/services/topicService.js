@@ -1,4 +1,4 @@
-import { request, subscribe } from "./pocketbase.js";
+import { request, subscribe, primeTopicFromList } from "./pocketbase.js";
 import { formatPublicIdentifier } from "../models/identifierDisplay.js";
 import {
   directoryUserService,
@@ -352,6 +352,7 @@ export const topicService = {
     return (await request("abandoned")).sort(compareTopics);
   },
   async getTopic(id) {
+    primeTopicFromList(id);
     return (await request("topic", { topicId: id })).topic;
   },
   createTopic: (data) => request("create-topic", data),

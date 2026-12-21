@@ -4,6 +4,7 @@ import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { app, avatar, button, el, form, header, input, personCard, report } from "./ui.js";
 import { notificationState, enableNotifications, disableNotifications } from "../services/notifications.js";
+import { onDataUpdate } from "../services/pocketbase.js";
 
 export async function profile({ user, go, signal, signOut, setNavigationGuard }) {
   const complete = hasCompleteLocalIdentity(user);
@@ -54,6 +55,16 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
       actions,
     ),
   );
+  function updateName(current) {
+    if (signal.aborted || document.activeElement === name || isDirty()) return;
+    savedName = current.displayName;
+    name.value = savedName;
+  }
+  const stopCache = onDataUpdate((action) => {
+    if (action === "profile") userService.getUser().then(updateName).catch(report);
+  });
+  signal.addEventListener("abort", stopCache, { once: true });
+  userService.getUser().then(updateName).catch(report);
   if (!complete) name.focus();
   try {
     let state = await notificationState();
@@ -81,6 +92,8 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
 }
 
 export async function network({ go, signal, refresh }) {
+  const connections = await connectionService.listConnections();
+  if (signal.aborted) return;
   const identifier = input("Phone number", "", "tel");
   identifier.required = true;
   identifier.inputMode = "numeric";
@@ -89,12 +102,24 @@ export async function network({ go, signal, refresh }) {
     await connectionService.addConnection(identifier.value);
     if (!signal.aborted) refresh();
   }, identifier);
-  app.replaceChildren(header("My Network", () => go("/profile")), add);
-  const connections = await connectionService.listConnections();
-  if (signal.aborted) return;
-  for (const person of connections) {
-    const row = button(getConnectionDisplayName(person), () => personCard(person, go), null, "item");
-    row.prepend(avatar(person));
-    app.append(row);
+  const list = el("div", "");
+  function draw(people) {
+    list.replaceChildren();
+    for (const person of people) {
+      const row = button(getConnectionDisplayName(person), () => personCard(person, go), null, "item");
+      row.prepend(avatar(person));
+      list.append(row);
+    }
   }
+  draw(connections);
+  app.replaceChildren(header("My Network", () => go("/profile")), add, list);
+  const stopCache = onDataUpdate((action) => {
+    if (action === "contacts") connectionService.listConnections().then((people) => {
+      if (!signal.aborted) draw(people);
+    }).catch(report);
+  });
+  signal.addEventListener("abort", stopCache, { once: true });
+  connectionService.listConnections().then((people) => {
+    if (!signal.aborted) draw(people);
+  }).catch(report);
 }

@@ -11,6 +11,7 @@ import { getConnectionIdsForTopicMemberIds } from "../features/topics/topicForm.
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
+import { onDataUpdate } from "../services/pocketbase.js";
 import { app, avatar, button, el, header, personCard, report, showDialog, tool } from "./ui.js";
 
 export async function chat({ user, go, signal, connections }, topic) {
@@ -26,6 +27,8 @@ export async function chat({ user, go, signal, connections }, topic) {
   text.rows = 1;
   text.placeholder = text.ariaLabel = "Message";
   text.value = await messages.getDraft(id);
+  if (signal.aborted) return;
+  await messages.listMessagePage(id, { limit: 50 });
   if (signal.aborted) return;
   const context = el("div", "row");
   const pin = el("div", "pin");
@@ -236,13 +239,15 @@ export async function chat({ user, go, signal, connections }, topic) {
     if (bottom && boundary) boundary.scrollIntoView({ block: "center" });
     else if (older) thread.scrollTop = thread.scrollHeight - gap;
     else if (bottom || follow) thread.scrollTop = thread.scrollHeight;
-    if (!document.hidden && (boundary || topic.unreadCount)) {
+    if (thread.isConnected && !document.hidden && (boundary || topic.unreadCount)) {
       if (page.messages.length) await topics.markTopicRead(id, page.messages.at(-1).id);
       topic.unreadCount = 0;
       refreshUnreadBadge();
     }
   }
 
+  await load(true);
+  if (signal.aborted) return;
   app.replaceChildren(
     el(
       "section",
@@ -284,6 +289,22 @@ export async function chat({ user, go, signal, connections }, topic) {
     resizeChat();
   }
   let lastRevision;
+  function applyTopicUpdate(current) {
+    if (signal.aborted) return;
+    if (!current) return go("/", true);
+    pinned = current.pinnedMessageId;
+    Object.assign(topic, current);
+    const heading = app.querySelector("h1");
+    if (heading) heading.textContent = current.title;
+  }
+  const stopCache = onDataUpdate((action, body) => {
+    if (action === "messages" && body.topicId === id) load().catch(report);
+    if (action === "topic" && body.topicId === id) {
+      topics.getTopic(id).then(applyTopicUpdate).catch(report);
+    }
+  });
+  signal.addEventListener("abort", stopCache, { once: true });
+  topics.getTopic(id).then(applyTopicUpdate).catch(report);
   const stop = await messages.subscribeToMessages(id, async (membership) => {
     if (signal.aborted) return;
     if (membership.status !== "active") return go("/", true);

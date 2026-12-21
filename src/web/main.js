@@ -35,7 +35,6 @@ async function render() {
   const { signal } = route;
   currentUrl = location.pathname + location.search + location.hash;
   report();
-  app.replaceChildren(el("p", "center", "Loading…"));
   try {
     if (!session) return signIn();
     const user = await userService.getUser();

@@ -1,15 +1,50 @@
 import PocketBase, { LocalAuthStore } from "pocketbase";
+import { createDataCache } from "./dataCache.js";
 
 export const pb = new PocketBase(
   import.meta.env?.VITE_POCKETBASE_URL || "/",
   new LocalAuthStore("huddle-auth"),
 );
 pb.autoCancellation(false);
+const cache = createDataCache();
+cache.setScope(pb.authStore.isValid ? pb.authStore.record?.id : null);
+pb.authStore.onChange(() => cache.setScope(pb.authStore.isValid ? pb.authStore.record?.id : null));
+const cachedActions = new Set(["profile", "contacts", "topics", "abandoned", "topic", "messages"]);
+const invalidatedByAction = {
+  "save-profile": ["profile"],
+  "add-contact": ["contacts", "topics"],
+  "create-topic": ["contacts", "topics", "abandoned", "topic", "messages"],
+  "update-topic": ["contacts", "topics", "abandoned", "topic", "messages"],
+  "pin-topic": ["topics", "topic"],
+  "pin-message": ["topics", "topic", "messages"],
+  "read": ["topics", "topic", "messages"],
+  "send": ["topics", "topic", "messages"],
+  "edit": ["topics", "topic", "messages"],
+  "delete-message": ["topics", "topic", "messages"],
+  "leave": ["topics", "abandoned", "topic", "messages"],
+  "rejoin": ["contacts", "topics", "abandoned", "topic", "messages"],
+};
+export const onDataUpdate = cache.onUpdate;
+export function primeTopicFromList(topicId) {
+  const topic = cache.peek("topics", {})?.find((item) => item.id === topicId);
+  if (topic) cache.seed("topic", { topicId }, { topic });
+}
 
 export async function request(action, body = {}) {
   const token = pb.authStore.token;
   try {
-    return await pb.send("/api/huddle/" + action, { method: "POST", body });
+    const fetcher = async () => {
+      try { return await pb.send("/api/huddle/" + action, { method: "POST", body }); }
+      catch (error) {
+        if (error.status === 401 && token === pb.authStore.token) pb.authStore.clear();
+        throw error;
+      }
+    };
+    if (cachedActions.has(action)) return await cache.read(action, body, fetcher);
+    cache.invalidate(invalidatedByAction[action]);
+    const result = await fetcher();
+    cache.invalidate(invalidatedByAction[action]);
+    return result;
   } catch (error) {
     if (error.status === 401 && token === pb.authStore.token) pb.authStore.clear();
     throw Error(error.response?.message || "Unable to reach Huddle. Check your connection.");
@@ -18,6 +53,9 @@ export async function request(action, body = {}) {
 
 export function subscribe(onChange, topicId) {
   return pb.collection("memberships").subscribe("*", (event) => {
+    cache.invalidate(event.action === "create" || event.record.status !== "active"
+      ? ["contacts", "topics", "abandoned", "topic", "messages"]
+      : ["topics", "topic", "messages"]);
     if (!topicId || event.record.topic === topicId) onChange(event.record);
   });
 }

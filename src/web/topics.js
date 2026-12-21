@@ -1,4 +1,5 @@
 import { connectionService } from "../services/connectionService.js";
+import { onDataUpdate } from "../services/pocketbase.js";
 import { topicService as topics } from "../services/topicService.js";
 import { getConnectionDisplayName, connectionMatchesText } from "../models/connectionDisplay.js";
 import {
@@ -128,6 +129,9 @@ export async function home({ go, user, connections, filters, signal }) {
     draw();
   }
   search.oninput = draw;
+  all = await topics.listTopics();
+  if (signal.aborted) return;
+  draw();
   app.replaceChildren(
     header(
       "Huddle",
@@ -138,6 +142,26 @@ export async function home({ go, user, connections, filters, signal }) {
     list,
   );
   if (connections.length) app.append(create);
+  const stopCache = onDataUpdate((action) => {
+    if (action === "topics") load().catch(report);
+    if (action === "contacts") {
+      connectionService.listConnections().then((updated) => {
+        if (signal.aborted) return;
+        connections = updated;
+        if (connections.length && !create.isConnected) app.append(create);
+        if (!connections.length) create.remove();
+        draw();
+      }).catch(report);
+    }
+  });
+  signal.addEventListener("abort", stopCache, { once: true });
+  connectionService.listConnections().then((updated) => {
+    if (signal.aborted) return;
+    connections = updated;
+    if (connections.length && !create.isConnected) app.append(create);
+    if (!connections.length) create.remove();
+    draw();
+  }).catch(report);
   signal.addEventListener("abort", () => clearTimeout(timer));
   const stop = await topics.subscribeToTopicChanges(() => load().catch(report));
   if (signal.aborted) return stop();
@@ -148,16 +172,30 @@ export async function home({ go, user, connections, filters, signal }) {
 export async function abandoned({ go, signal }) {
   const all = await topics.listAbandonedTopics();
   if (signal.aborted) return;
-  app.replaceChildren(header("Abandoned huddles", () => go("/profile")));
-  if (!all.length) app.append(el("p", "center", "No abandoned huddles"));
-  for (const t of all) {
-    const rejoin = async () => {
-      if (!confirm("Rejoin “" + t.title + "” and regain access to its messages?")) return;
-      await topics.rejoinTopic(t.id);
-      if (!signal.aborted) go("/topics/" + t.id, true);
-    };
-    app.append(el("div", "row", topicRow(t, rejoin, []), button("Rejoin", rejoin)));
+  const list = el("div", "");
+  function draw(items) {
+    list.replaceChildren();
+    if (!items.length) list.append(el("p", "center", "No abandoned huddles"));
+    for (const t of items) {
+      const rejoin = async () => {
+        if (!confirm("Rejoin “" + t.title + "” and regain access to its messages?")) return;
+        await topics.rejoinTopic(t.id);
+        if (!signal.aborted) go("/topics/" + t.id, true);
+      };
+      list.append(el("div", "row", topicRow(t, rejoin, []), button("Rejoin", rejoin)));
+    }
   }
+  draw(all);
+  app.replaceChildren(header("Abandoned huddles", () => go("/profile")), list);
+  const stopCache = onDataUpdate((action) => {
+    if (action === "abandoned") topics.listAbandonedTopics().then((items) => {
+      if (!signal.aborted) draw(items);
+    }).catch(report);
+  });
+  signal.addEventListener("abort", stopCache, { once: true });
+  topics.listAbandonedTopics().then((items) => {
+    if (!signal.aborted) draw(items);
+  }).catch(report);
 }
 
 async function pickIcon(select, signal) {

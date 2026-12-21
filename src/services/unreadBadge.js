@@ -1,7 +1,9 @@
 import { topicService } from './topicService.js';
+import { onDataUpdate } from './pocketbase.js';
 
 let generation = 0;
 let stopSubscription;
+let stopCache;
 let active = false;
 let version = 0;
 
@@ -22,6 +24,8 @@ export function stopUnreadBadge() {
   generation++;
   stopSubscription?.();
   stopSubscription = undefined;
+  stopCache?.();
+  stopCache = undefined;
   document.removeEventListener('visibilitychange', onVisibility);
   if (typeof navigator.clearAppBadge === 'function') navigator.clearAppBadge().catch(() => {});
 }
@@ -35,6 +39,7 @@ export async function startUnreadBadge() {
   if (typeof navigator.setAppBadge !== 'function') return;
   active = true;
   const current = generation;
+  stopCache = onDataUpdate((action) => { if (action === 'topics') refreshUnreadBadge(); });
   document.addEventListener('visibilitychange', onVisibility);
   refreshUnreadBadge();
   try {
