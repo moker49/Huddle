@@ -171,13 +171,16 @@ export async function home({ go, user, connections, filters, signal }) {
       list.append(el("p", "center", all.length ? "No matching huddles" : "No huddles yet"));
     for (const archived of [false, true]) {
       const group = visible.filter((t) => isTopicArchived(t.autoArchiveAt) === archived);
+      if (!group.length) continue;
+      const cards = el("div", "huddle-group");
       for (const t of group) {
         const path = "/topics/" + t.id;
         const row = topicRow(t, () => go(path), connections, archived);
         row.title = "Hold for huddle actions";
         attachActions(row, t);
-        list.append(row);
+        cards.append(row);
       }
+      list.append(cards);
     }
     clearTimeout(timer);
     const next = getNextTopicArchiveTime(all);
@@ -247,7 +250,7 @@ export async function abandoned({ go, signal }) {
   let all = await topics.listAbandonedTopics();
   if (signal.aborted) return;
   const search = input("Search huddles", "", "search");
-  const list = el("div", "");
+  const list = el("div", "huddle-group");
   function draw() {
     list.replaceChildren();
     const query = search.value.trim().toLocaleLowerCase();
@@ -259,7 +262,7 @@ export async function abandoned({ go, signal }) {
         await topics.rejoinTopic(t.id);
         if (!signal.aborted) go("/topics/" + t.id, true);
       };
-      list.append(el("div", "row", topicRow(t, rejoin, []), tool("Rejoin " + t.title, "login", rejoin)));
+      list.append(el("div", "row huddle-card", topicRow(t, rejoin, []), tool("Rejoin " + t.title, "login", rejoin)));
     }
   }
   search.oninput = draw;
