@@ -125,6 +125,22 @@ export function showDialog(title, ...children) {
   return dialog;
 }
 
+export function confirmDiscardChanges() {
+  return new Promise((resolve) => {
+    let result = false;
+    let dialog;
+    dialog = showDialog(
+      "Discard changes?",
+      el("p", "", "Your unsaved changes will be lost."),
+      el("div", "row dialog-actions",
+        button("Keep editing", () => dialog.close()),
+        button("Discard", () => { result = true; dialog.close(); }, null, "primary"),
+      ),
+    );
+    dialog.addEventListener("close", () => resolve(result), { once: true });
+  });
+}
+
 export async function personCard(person, go) {
   const card = showDialog(
     getConnectionDisplayName(person),

@@ -448,3 +448,6 @@ article {
 .settings-toggle:checked { border-color: var(--primary); background: var(--primary); }
 .settings-toggle:checked::before { transform: translateX(20px); background: var(--surface); }
 .settings-toggle:disabled { opacity: 0.5; cursor: default; }
+.member-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.member-grid-item { min-width: 0; min-height: 80px; padding: 8px 4px; }
+.member-grid-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

@@ -2,7 +2,7 @@ import { connectionService } from "../services/connectionService.js";
 import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import { getConnectionDisplayName, networkMatchesSearch } from "../models/connectionDisplay.js";
-import { app, avatar, button, el, form, header, input, personCard, report, showDialog } from "./ui.js";
+import { app, avatar, button, confirmDiscardChanges, el, form, header, input, personCard, report, showDialog, tool } from "./ui.js";
 import { notificationState, enableNotifications, disableNotifications } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 
@@ -16,21 +16,22 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   const isDirty = () => name.value.trim() !== savedName.trim();
 
   function saveChanges() {
-    if (isDirty()) {
-      const previous = savedName;
-      const submitted = name.value;
-      savedName = submitted.trim();
-      userService.updateProfile({ displayName: submitted })
-        .then((updated) => { if (savedName === submitted.trim()) savedName = updated.displayName; })
-        .catch(() => {
-          if (savedName === submitted.trim()) savedName = previous;
-          console.warn("Could not save display name.");
-        });
-    }
-    return true;
+    if (!isDirty()) return Promise.resolve();
+    if (!name.value.trim()) return Promise.reject(Error("Enter a display name."));
+    return userService.updateProfile({ displayName: name.value }).then((updated) => {
+      savedName = updated.displayName;
+      name.value = savedName;
+      updateSave();
+      if (!complete && !signal.aborted) return go("/", true);
+    });
   }
-  saveChanges.hasChanges = isDirty;
-  setNavigationGuard(saveChanges);
+  const guard = () => isDirty() ? confirmDiscardChanges() : Promise.resolve(true);
+  guard.hasChanges = isDirty;
+  setNavigationGuard(guard);
+  const save = tool("Save settings", "content-save", saveChanges);
+  function updateSave() { save.style.display = isDirty() ? "" : "none"; }
+  name.addEventListener("input", updateSave);
+  updateSave();
   name.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); name.blur(); } });
 
   const toggle = document.createElement("input");
@@ -50,7 +51,7 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
         button("Cancel", () => dialog.close()),
         button("Sign out", async () => {
           dialog.close();
-          saveChanges();
+          if (!(await guard())) return;
           await signOut();
         }, null, "primary"),
       ),
@@ -92,7 +93,7 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   } catch { /* Show unavailable without changing the rendered settings row later. */ }
   if (signal.aborted) return;
   app.replaceChildren(
-    header("Settings", complete ? () => go("/") : null),
+    header("Settings", complete ? () => go("/") : null, save),
     el("section", "settings",
       el("label", "settings-field", el("strong", "", "Display name"), name),
       el("div", "settings-row", el("div", "grow", el("strong", "", "Phone number"), el("small", "", user.phoneNumber))),
@@ -104,6 +105,7 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
     if (signal.aborted || document.activeElement === name || isDirty()) return;
     savedName = current.displayName;
     name.value = savedName;
+    updateSave();
   }
   const stopCache = onDataUpdate((action) => {
     if (action === "profile") userService.getUser().then(updateName).catch(report);

@@ -157,10 +157,24 @@ module.exports = function handle(db, me, action, input) {
   function activity(kind, label) {
     append(name + " " + label, kind);
   }
-  if (creating || action === "update-topic") {
+  if (action === "update-details") {
     const title = text(input.title);
     const icon = text(input.icon);
     const archive = text(input.autoArchiveAt);
+    check(title && title.length <= 80, "Enter a huddle title up to 80 characters.");
+    check(!icon || /^[a-z0-9-]{1,100}$/.test(icon), "Invalid icon.");
+    check(!archive || !isNaN(Date.parse(archive)), "Invalid archive date.");
+    if (title !== h.getString("title")) activity("title_updated", "renamed the huddle to " + title);
+    if (icon !== h.getString("icon")) activity("icon_updated", "changed the huddle icon");
+    if (archive !== h.getString("archive")) activity("auto_archive_updated", "changed the archive date");
+    h.set("title", title); h.set("icon", icon); h.set("archive", archive);
+    notify();
+    return describe(h, mine);
+  }
+  if (creating || action === "update-topic" || action === "update-members") {
+    const title = action === "update-members" ? h.getString("title") : text(input.title);
+    const icon = action === "update-members" ? h.getString("icon") : text(input.icon);
+    const archive = action === "update-members" ? h.getString("archive") : text(input.autoArchiveAt);
     check(title && title.length <= 80, "Enter a huddle title up to 80 characters.");
     check(!icon || /^[a-z0-9-]{1,100}$/.test(icon), "Invalid icon.");
     check(!archive || !isNaN(Date.parse(archive)), "Invalid archive date.");

@@ -15,13 +15,12 @@ import {
   app,
   avatar,
   button,
+  confirmDiscardChanges,
   dismissOnBackdrop,
   el,
-  form,
   header,
   icon,
   input,
-  personCard,
   report,
   showDialog,
   tool,
@@ -111,15 +110,6 @@ export async function home({ go, user, connections, filters, signal }) {
       action(topic.isPinned ? "Unpin" : "Pin", "pin", async () => {
         await topics.setTopicPinned(topic.id, !topic.isPinned);
         if (!signal.aborted) await load();
-      }),
-      action("Members", "account-multiple", () => {
-        const ids = getConnectionIdsForTopicMemberIds(topic.memberIds, connections);
-        const dialog = showDialog("Members");
-        for (const person of [user, ...connections.filter((member) => ids.includes(member.id))]) {
-          const row = button(getConnectionDisplayName(person), () => personCard(person, go), null, "item");
-          row.prepend(avatar(person));
-          dialog.append(row);
-        }
       }),
       action("Settings", "cog", () => go("/topics/" + topic.id + "/settings")),
       action("Leave", "exit-to-app", () => confirmLeave(topic, async () => {
@@ -327,7 +317,7 @@ async function pickIcon(select, signal) {
   search.focus();
 }
 
-export function topicForm({ go, connections, filters, signal }, topic) {
+export function topicForm({ go, connections, filters, signal, setNavigationGuard }, topic) {
   const title = input("Huddle title", topic?.title ?? filters.query.trim());
   title.required = true;
   title.maxLength = maxTopicTitleLength;
@@ -335,84 +325,93 @@ export function topicForm({ go, connections, filters, signal }, topic) {
   const search = input("Search members", "", "search");
   const original = topic ? getConnectionIdsForTopicMemberIds(topic.memberIds, connections) : [];
   const selected = [...(topic ? original : filters.selected)];
+  const initialSelected = new Set(topic ? selected : []);
   const fixed = topic ? getTopicMemberIdsWithoutConnections(topic.memberIds, connections) : [];
-  const people = el("div", "");
-  function draw() {
-    people.replaceChildren(
-      members(connections, selected, search.value.trim().toLocaleLowerCase(), draw),
-    );
+  const initialTitle = topic ? title.value : "";
+  const initialDate = date.value;
+  const initialIcon = topic?.icon || "";
+  let glyph = initialIcon;
+  let saved = false;
+  const changed = () => !saved && (title.value !== initialTitle || date.value !== initialDate || glyph !== initialIcon ||
+    selected.length !== initialSelected.size || selected.some((id) => !initialSelected.has(id)));
+  const guard = () => changed() ? confirmDiscardChanges() : Promise.resolve(true);
+  guard.hasChanges = changed;
+  setNavigationGuard(guard);
+
+  const grid = el("div", "member-grid");
+  function drawMembers() {
+    const query = search.value.trim().toLocaleLowerCase();
+    grid.replaceChildren();
+    for (const member of connections) {
+      if (query && !connectionMatchesText(member, query) && !selected.includes(member.id)) continue;
+      const chip = button("", () => {
+        const index = selected.indexOf(member.id);
+        if (index >= 0) selected.splice(index, 1); else selected.push(member.id);
+        chip.setAttribute("aria-pressed", String(selected.includes(member.id)));
+        updateActions();
+      }, null, "chip member-grid-item");
+      chip.setAttribute("aria-pressed", String(selected.includes(member.id)));
+      chip.onmousedown = (event) => event.preventDefault();
+      chip.append(avatar(member), el("span", "member-grid-name", getConnectionDisplayName(member)));
+      grid.append(chip);
+    }
   }
-  search.oninput = draw;
-  draw();
-  let glyph = topic?.icon;
-  const picker = button(
-    "Choose icon",
-    () =>
-      pickIcon((name) => {
-        glyph = name;
-        picker.replaceChildren(icon(name || "shape-outline"), "Choose icon");
-      }, signal),
-    glyph || "shape-outline",
-  );
-  const edit = form(
-    topic ? "Save changes" : "Create huddle",
-    async () => {
-      const check = getTopicFormValidation({
-        title: title.value,
-        selectedConnectionIds: selected,
-        autoArchiveDate: date.value,
-      });
-      if (!check.hasRequiredSubmitFields || check.isOverTitleLimit || check.autoArchiveIsInvalid)
-        throw Error("Enter a title of up to 80 characters and select at least one member.");
-      if (check.trimmedTitle !== topic?.title) {
-        const all = await topics.listTopics();
-        if (signal.aborted) return;
-        const match = findDuplicateTopicMatch(
-          check.trimmedTitle,
-          all.filter((t) => t.id !== topic?.id),
-        );
-        if (match?.level === "prevent")
-          throw Error("A similar huddle already exists. Try “" + match.topic.title + "”.");
-        if (match && !confirm("Similar to “" + match.topic.title + "”. Continue?")) return;
-      }
-      if (
-        topic &&
-        selected.some((id) => !original.includes(id)) &&
-        !confirm("New members can read the message history. Continue?")
-      )
-        return;
-      const data = {
-        title: check.trimmedTitle,
-        icon: glyph,
-        autoArchiveAt: check.parsedAutoArchiveAt,
-        memberIds: [...new Set([...selected, ...fixed])],
-      };
-      const saved = topic
-        ? await topics.updateTopic(topic.id, data)
-        : await topics.createTopic(data);
+  search.oninput = drawMembers;
+  const picker = button("Choose icon", () => pickIcon((name) => {
+    glyph = name;
+    picker.replaceChildren(icon(name || "shape-outline"), "Choose icon");
+    updateActions();
+  }, signal), glyph || "shape-outline");
+
+  async function saveChanges() {
+    const check = getTopicFormValidation({ title: title.value, selectedConnectionIds: selected, autoArchiveDate: date.value });
+    if ((!topic && !check.hasRequiredSubmitFields) || !check.trimmedTitle || check.isOverTitleLimit || check.autoArchiveIsInvalid)
+      throw Error("Enter a title of up to 80 characters and select at least one member.");
+    if (check.trimmedTitle !== topic?.title) {
+      const all = await topics.listTopics();
       if (signal.aborted) return;
-      filters.selected = [];
-      filters.query = "";
-      go("/topics/" + saved.id, true);
-    },
-    el("label", "", "Title", title),
-    picker,
-    el("label", "", "Auto-archive date (optional)", date),
-    search,
-    people,
-  );
+      const match = findDuplicateTopicMatch(check.trimmedTitle, all.filter((t) => t.id !== topic?.id));
+      if (match?.level === "prevent") throw Error("A similar huddle already exists. Try “" + match.topic.title + "”.");
+      if (match && !confirm("Similar to “" + match.topic.title + "”. Continue?")) return;
+    }
+    if (topic && selected.some((id) => !initialSelected.has(id)) &&
+        !confirm("New members can read the message history. Continue?")) return;
+    const data = {
+      title: check.trimmedTitle,
+      icon: glyph,
+      autoArchiveAt: check.parsedAutoArchiveAt,
+      memberIds: [...new Set([...selected, ...fixed])],
+    };
+    const result = topic ? await topics.updateTopic(topic.id, data) : await topics.createTopic(data);
+    if (signal.aborted) return;
+    saved = true;
+    filters.selected = [];
+    filters.query = "";
+    go("/topics/" + result.id, true);
+  }
+  const save = tool("Save huddle", "content-save", saveChanges);
+  const leave = topic ? tool("Leave huddle", "exit-to-app", () => confirmLeave(topic, () => {
+    if (!signal.aborted) return go("/", true);
+  })) : null;
+  function updateActions() {
+    save.style.display = changed() ? "" : "none";
+    if (leave) leave.style.display = changed() ? "none" : "";
+  }
+  title.oninput = updateActions;
+  date.oninput = updateActions;
+  date.onchange = updateActions;
+  drawMembers();
+  updateActions();
   app.replaceChildren(
-    header(topic ? "Huddle settings" : "New huddle", () => go(topic ? "/topics/" + topic.id : "/")),
-    edit,
+    header(topic ? "Huddle settings" : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), leave, save),
+    el("section", "stack",
+      el("label", "", "Title", title),
+      picker,
+      el("label", "", "Auto-archive date (optional)", date),
+      el("h2", "", "Members"),
+      search,
+      grid,
+      !connections.length ? button("Add network members", () => go("/network")) : null,
+    ),
   );
-  if (!connections.length) app.append(button("Add network members", () => go("/profile")));
-  if (topic)
-    app.append(
-      button(
-        "Leave huddle",
-        () => confirmLeave(topic, () => { if (!signal.aborted) return go("/", true); }),
-        "exit-to-app",
-        "danger",
-      ),
-    );
 }

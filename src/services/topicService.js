@@ -357,6 +357,8 @@ export const topicService = {
   },
   createTopic: (data) => request("create-topic", data),
   updateTopic: (topicId, data) => request("update-topic", { ...data, topicId }),
+  updateDetails: (topicId, data) => request("update-details", { ...data, topicId }),
+  updateMembers: (topicId, memberIds) => request("update-members", { topicId, memberIds }),
   setTopicPinned: (topicId, pinned) => request("pin-topic", { topicId, pinned }),
   setPinnedMessage: (topicId, messageId) => request("pin-message", { topicId, messageId }),
   markTopicRead: (topicId, messageId) => request("read", { topicId, messageId }),

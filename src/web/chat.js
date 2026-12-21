@@ -7,7 +7,6 @@ import {
   getMessageDayKey,
 } from "../features/messages/messageDates.js";
 import { groupMessages } from "../features/messages/messageGrouping.js";
-import { getConnectionIdsForTopicMemberIds } from "../features/topics/topicForm.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
@@ -68,24 +67,6 @@ export async function chat({ user, go, signal, connections }, topic) {
       send.click();
     }
   };
-
-  function showMembers() {
-    const ids = getConnectionIdsForTopicMemberIds(topic.memberIds, connections);
-    const people = connections.filter((person) => ids.includes(person.id));
-    showDialog(
-      "Members",
-      ...[user, ...people].map((person) => {
-        const row = button(
-          getConnectionDisplayName(person),
-          () => personCard(person, go),
-          null,
-          "item",
-        );
-        row.prepend(avatar(person));
-        return row;
-      }),
-    );
-  }
 
   function actions(m) {
     const dialog = showDialog(m.authorName, el("p", "body", m.body));
@@ -255,7 +236,6 @@ export async function chat({ user, go, signal, connections }, topic) {
       header(
         topic.title,
         () => go("/"),
-        tool("Members", "account-multiple", showMembers),
         tool("Settings", "cog", () => go("/topics/" + id + "/settings")),
       ),
       pin,

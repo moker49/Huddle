@@ -94,6 +94,17 @@ try {
   await b.send("/api/push/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });
   await call(a, "send", { topicId: topic.id, body: "Another message" });
   assert.equal(queuedPushes.length, pushCount);
+  const newGhost = await call(a, "add-contact", { identifier: "#60" });
+  await call(a, "update-members", { topicId: topic.id, memberIds: [ghost.id, otherGhost.id, newGhost.id] });
+  let currentTopic = (await call(a, "topic", { topicId: topic.id })).topic;
+  assert.ok(currentTopic.memberIds.includes(newGhost.id));
+  await call(a, "update-details", { topicId: topic.id, title: "Updated plans", icon: "", autoArchiveAt: "" });
+  currentTopic = (await call(a, "topic", { topicId: topic.id })).topic;
+  assert.ok(currentTopic.memberIds.includes(newGhost.id));
+  await call(a, "update-members", { topicId: topic.id, memberIds: [ghost.id, otherGhost.id] });
+  currentTopic = (await call(a, "topic", { topicId: topic.id })).topic;
+  assert.equal(currentTopic.title, "Updated plans");
+  assert.ok(!currentTopic.memberIds.includes(newGhost.id));
   const profile = await call(b, "profile");
   assert.equal(profile.id, ghost.id);
   assert.equal((await call(b, "topics"))[0].id, topic.id);

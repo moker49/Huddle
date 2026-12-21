@@ -15,6 +15,8 @@ const invalidatedByAction = {
   "add-contact": ["contacts", "topics"],
   "create-topic": ["contacts", "topics", "abandoned", "topic", "messages"],
   "update-topic": ["contacts", "topics", "abandoned", "topic", "messages"],
+  "update-details": ["topics", "abandoned", "topic", "messages"],
+  "update-members": ["contacts", "topics", "abandoned", "topic", "messages"],
   "pin-topic": ["topics", "topic"],
   "pin-message": ["topics", "topic", "messages"],
   "read": ["topics", "topic", "messages"],
