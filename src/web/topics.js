@@ -49,12 +49,12 @@ function members(connections, selected, query, change) {
   return rail;
 }
 
-function topicRow(topic, open, connections) {
+function topicRow(topic, open, connections, archived = false) {
   const ids = getConnectionIdsForTopicMemberIds(topic.memberIds, connections);
   const names = connections.filter((c) => ids.includes(c.id)).map(getConnectionDisplayName);
   const row = button("", open, null, "item");
   row.append(
-    el("span", "badge", topic.icon ? icon(topic.icon) : topic.title[0].toUpperCase()),
+    el("span", archived ? "badge archived-icon" : "badge", topic.icon ? icon(topic.icon) : topic.title[0].toUpperCase()),
     el("span", "grow", el("strong", "", topic.title), el("small", "", names.join(", "))),
   );
   if (topic.unreadCount) row.append(el("span", "count", String(topic.unreadCount)));
@@ -87,14 +87,13 @@ export async function home({ go, user, connections, filters, signal }) {
       list.append(el("p", "center", all.length ? "No matching huddles" : "No huddles yet"));
     for (const archived of [false, true]) {
       const group = visible.filter((t) => isTopicArchived(t.autoArchiveAt) === archived);
-      if (group.length && archived) list.append(el("h2", "", "Archived"));
       for (const t of group) {
         const path = "/topics/" + t.id;
         list.append(
           el(
             "div",
             "row",
-            topicRow(t, () => go(path), connections),
+            topicRow(t, () => go(path), connections, archived),
             Object.assign(tool(
               t.isPinned ? "Unpin huddle" : "Pin huddle",
               "pin",
@@ -132,12 +131,14 @@ export async function home({ go, user, connections, filters, signal }) {
   all = await topics.listTopics();
   if (signal.aborted) return;
   draw();
-  app.replaceChildren(
-    header(
+  const bar = header(
       "Huddle",
       null,
       tool("Settings", "cog", () => go("/profile")),
-    ),
+    );
+  bar.prepend(tool("Menu", "menu", () => {}));
+  app.replaceChildren(
+    bar,
     search,
     list,
   );

@@ -50,6 +50,7 @@ h2 {
 header {
   min-height: 72px;
 }
+header button { color: var(--ink); }
 small,
 label,
 p {
@@ -164,6 +165,7 @@ textarea {
 .badge {
   border-radius: 12px;
 }
+.badge.archived-icon { filter: grayscale(1); }
 .primary,
 .badge,
 .chip[aria-pressed="true"],
