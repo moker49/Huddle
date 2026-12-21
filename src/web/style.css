@@ -387,7 +387,6 @@ article {
 .settings-row small { margin-top: 4px; white-space: normal; }
 .settings-action { min-height: 56px; }
 .settings-action .mdi { color: var(--primary); }
-.settings-dialog-actions { flex-wrap: wrap; justify-content: flex-end; }
 .settings-toggle {
   appearance: none;
   width: 52px;

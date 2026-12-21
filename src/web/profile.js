@@ -2,56 +2,34 @@ import { connectionService } from "../services/connectionService.js";
 import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
-import { app, avatar, button, el, form, header, input, personCard, report, showDialog } from "./ui.js";
+import { app, avatar, button, el, form, header, input, personCard, report } from "./ui.js";
 import { notificationState, enableNotifications, disableNotifications } from "../services/notifications.js";
 
 export async function profile({ user, go, signal, signOut, setNavigationGuard }) {
   const complete = hasCompleteLocalIdentity(user);
   let savedName = user.displayName;
-  let pending;
   const name = input("Display name", savedName);
   name.required = true;
   name.maxLength = 80;
   name.autocomplete = "name";
   const isDirty = () => name.value.trim() !== savedName.trim();
 
-  function confirmChanges() {
-    if (!isDirty()) return Promise.resolve(true);
-    if (pending) return pending;
-    pending = new Promise((resolve) => {
-      queueMicrotask(() => {
-        if (signal.aborted) return resolve(false);
-        let settled = false;
-        const error = el("p", "danger");
-        error.setAttribute("role", "alert");
-        const dialog = showDialog(
-          "Save profile",
-          el("p", "", "Save your display name changes?"),
-          error,
-          el("div", "row settings-dialog-actions",
-            button("Discard", () => { name.value = savedName; finish(true); }),
-            button("Cancel", () => finish(false)),
-            button("Save", async () => {
-              if (!name.value.trim()) { error.textContent = "Enter a display name."; return; }
-              try {
-                const updated = await userService.updateProfile({ displayName: name.value });
-                savedName = updated.displayName;
-                name.value = savedName;
-                finish(true);
-              } catch (err) { error.textContent = err.message || "Could not save your profile."; }
-            }, null, "primary"),
-          ),
-        );
-        function finish(result) { settled = true; dialog.close(); resolve(result); }
-        dialog.addEventListener("close", () => { if (!settled) resolve(false); }, { once: true });
-        signal.addEventListener("abort", () => { if (dialog.open) dialog.close(); }, { once: true });
-      });
-    }).finally(() => { pending = undefined; });
-    return pending;
+  function saveChanges() {
+    if (isDirty()) {
+      const previous = savedName;
+      const submitted = name.value;
+      savedName = submitted.trim();
+      userService.updateProfile({ displayName: submitted })
+        .then((updated) => { if (savedName === submitted.trim()) savedName = updated.displayName; })
+        .catch(() => {
+          if (savedName === submitted.trim()) savedName = previous;
+          console.warn("Could not save display name.");
+        });
+    }
+    return true;
   }
-  confirmChanges.hasChanges = isDirty;
-  setNavigationGuard(confirmChanges);
-  name.addEventListener("blur", () => { if (isDirty()) confirmChanges(); });
+  saveChanges.hasChanges = isDirty;
+  setNavigationGuard(saveChanges);
   name.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); name.blur(); } });
 
   const toggle = document.createElement("input");
@@ -65,7 +43,7 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   const actions = el("div", "settings-actions",
     button("My Network", () => go("/network"), "account-multiple", "item settings-action"),
     button("Abandoned Huddles", () => go("/abandoned-huddles"), "history", "item settings-action"),
-    button("Sign out", async () => { if (await confirmChanges()) await signOut(); }, "logout", "item settings-action"),
+    button("Sign out", async () => { if (await saveChanges()) await signOut(); }, "logout", "item settings-action"),
   );
   app.replaceChildren(
     header("Settings", complete ? () => go("/") : null),
