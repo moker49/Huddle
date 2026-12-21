@@ -102,21 +102,23 @@ export async function home({ go, user, connections, filters, signal }) {
     version = 0;
   function showActions(topic) {
     const sheet = el("dialog", "bottom-sheet");
+    sheet.setAttribute("aria-label", "Huddle actions");
     const action = (label, glyph, fn, style = "") => button(label, async () => {
       sheet.close();
       await fn();
     }, glyph, "item sheet-action " + style);
     sheet.append(
       el("div", "sheet-handle"),
-      header(topic.title, null, tool("Close", "close", () => sheet.close())),
+      el("div", "huddle-group",
       action(topic.isPinned ? "Unpin" : "Pin", "pin", async () => {
         await topics.setTopicPinned(topic.id, !topic.isPinned);
         if (!signal.aborted) await load();
       }),
-      action("Settings", "cog", () => go("/topics/" + topic.id + "/settings")),
+      action("Settings", "cog", () => go("/topics/" + topic.id + "/settings"))),
+      el("div", "huddle-group",
       action("Leave", "exit-to-app", () => confirmLeave(topic, async () => {
         if (!signal.aborted) await load();
-      }), "danger"),
+      }), "danger")),
     );
     sheet.onclose = () => sheet.remove();
     dismissOnBackdrop(sheet);

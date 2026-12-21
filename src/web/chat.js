@@ -73,13 +73,17 @@ export async function chat({ user, go, signal, connections }, topic) {
 
   function actions(m) {
     const dialog = el("dialog", "bottom-sheet");
-    dialog.append(el("div", "sheet-handle"), header(m.authorName, null, tool("Close", "close", () => dialog.close())), el("p", "body", m.body));
+    dialog.setAttribute("aria-label", "Message actions");
+    const common = el("div", "huddle-group");
+    const own = el("div", "huddle-group");
+    dialog.append(el("div", "sheet-handle"), common);
+    if (m.authorId === user.id) dialog.append(own);
     dialog.onclose = () => dialog.remove();
     dismissOnBackdrop(dialog);
     app.append(dialog);
     dialog.showModal();
     const action = (label, glyph, fn) =>
-      dialog.append(
+      (label === "Edit" || label === "Delete" ? own : common).append(
         button(
           label,
           async () => {
