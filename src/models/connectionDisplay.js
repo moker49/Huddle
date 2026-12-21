@@ -16,3 +16,12 @@ export function connectionMatchesText(connection, normalizedQuery) {
     connection.phoneNumber.toLocaleLowerCase().startsWith(normalizedQuery)
   );
 }
+
+export function networkMatchesSearch(connection, query) {
+  const search = query.trim().toLocaleLowerCase();
+  if (!search) return true;
+  return (
+    getConnectionDisplayName(connection).toLocaleLowerCase().includes(search) ||
+    formatPublicIdentifier(connection.phoneNumber).toLocaleLowerCase().includes(search)
+  );
+}

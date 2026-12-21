@@ -1,8 +1,8 @@
 import { connectionService } from "../services/connectionService.js";
 import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
-import { getConnectionDisplayName } from "../models/connectionDisplay.js";
-import { app, avatar, button, el, form, header, input, personCard, report } from "./ui.js";
+import { getConnectionDisplayName, networkMatchesSearch } from "../models/connectionDisplay.js";
+import { app, avatar, button, el, form, header, input, personCard, report, showDialog } from "./ui.js";
 import { notificationState, enableNotifications, disableNotifications } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 
@@ -98,28 +98,46 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   if (!complete) name.focus();
 }
 
-export async function network({ go, signal, refresh }) {
-  const connections = await connectionService.listConnections();
+export async function network({ go, signal }) {
+  let connections = await connectionService.listConnections();
   if (signal.aborted) return;
-  const identifier = input("Phone number", "", "tel");
-  identifier.required = true;
-  identifier.inputMode = "numeric";
-  identifier.pattern = "[0-9]+";
-  const add = form("Add member", async () => {
-    await connectionService.addConnection(identifier.value);
-    if (!signal.aborted) refresh();
-  }, identifier);
-  const list = el("div", "");
+  const search = input("Search name or number", "", "search");
+  const list = el("div", "list");
   function draw(people) {
+    connections = people;
     list.replaceChildren();
-    for (const person of people) {
+    const matching = people.filter((person) => networkMatchesSearch(person, search.value));
+    if (!matching.length) list.append(el("p", "center", people.length ? "No matching members" : "No members yet"));
+    for (const person of matching) {
       const row = button(getConnectionDisplayName(person), () => personCard(person, go), null, "item");
       row.prepend(avatar(person));
       list.append(row);
     }
   }
+  search.oninput = () => draw(connections);
+  function showAddMember() {
+    const identifier = input("Phone number", "", "tel");
+    identifier.required = true;
+    identifier.inputMode = "numeric";
+    identifier.pattern = "[0-9]+";
+    const error = el("p", "danger");
+    error.setAttribute("role", "alert");
+    let dialog;
+    const add = form("Add member", async () => {
+      error.textContent = "";
+      try { await connectionService.addConnection(identifier.value); }
+      catch (err) { error.textContent = err.message || "Could not add member."; return; }
+      if (signal.aborted) return;
+      dialog.close();
+      const people = await connectionService.listConnections();
+      if (!signal.aborted) draw(people);
+    }, el("label", "", "Phone number", identifier), error);
+    dialog = showDialog("Add member", add);
+    identifier.focus();
+  }
+  const add = button("Add member", showAddMember, "account-plus", "primary fab");
   draw(connections);
-  app.replaceChildren(header("My Network", () => go("/profile")), add, list);
+  app.replaceChildren(header("My Network", () => go("/profile")), search, list, add);
   const stopCache = onDataUpdate((action) => {
     if (action === "contacts") connectionService.listConnections().then((people) => {
       if (!signal.aborted) draw(people);
