@@ -33,6 +33,7 @@ export async function chat({ user, go, signal, connections }, topic) {
   const pin = el("div", "pin");
   let reply,
     pinned = topic.pinnedMessageId,
+    initialUnreadId,
     version = 0,
     limit = 50;
   const send = tool("Send", "send", async () => {
@@ -180,7 +181,15 @@ export async function chat({ user, go, signal, connections }, topic) {
 
   async function load(bottom = false, older = false) {
     const request = ++version;
-    const page = await messages.listMessagePage(id, { limit });
+    let page = await messages.listMessagePage(id, { limit });
+    if (bottom && !initialUnreadId && (topic.unreadCount || page.messages.some((message) => message.isUnread))) {
+      while (page.hasOlderMessages && (page.messages.findIndex((message) => message.isUnread) <= 0)) {
+        limit += 50;
+        page = await messages.listMessagePage(id, { limit });
+        if (signal.aborted || request !== version) return;
+      }
+      initialUnreadId = page.messages.find((message) => message.isUnread)?.id;
+    }
     if (signal.aborted || request !== version) return;
     const byId = new Map(page.messages.map((m) => [m.id, m]));
     const gap = thread.scrollHeight - thread.scrollTop;
@@ -202,14 +211,16 @@ export async function chat({ user, go, signal, connections }, topic) {
       );
     if (!page.messages.length) thread.append(el("p", "center", "Start the conversation"));
     let day, boundary;
-    for (const group of groupMessages(page.messages)) {
+    const unreadIndex = initialUnreadId ? page.messages.findIndex((message) => message.id === initialUnreadId) : -1;
+    const displayMessages = unreadIndex < 0 ? page.messages : page.messages.map((message, index) => ({ ...message, isUnread: index >= unreadIndex }));
+    for (const group of groupMessages(displayMessages)) {
       const first = group.messages[0];
       if (day !== getMessageDayKey(first.createdAt)) {
         day = getMessageDayKey(first.createdAt);
         thread.append(el("small", "center", formatMessageDay(first.createdAt)));
       }
       if (!boundary && first.isUnread) {
-        boundary = el("small", "center", "Unread messages");
+        boundary = el("div", "unread-divider", el("span", "", "Unread"));
         thread.append(boundary);
       }
       if (first.kind === "system") {
@@ -255,10 +266,10 @@ export async function chat({ user, go, signal, connections }, topic) {
       }
       thread.append(block);
     }
-    if (bottom && boundary) boundary.scrollIntoView({ block: "center" });
+    if (bottom && boundary && thread.isConnected) boundary.scrollIntoView({ block: "center" });
     else if (older) thread.scrollTop = thread.scrollHeight - gap;
     else if (bottom || follow) thread.scrollTop = thread.scrollHeight;
-    if (thread.isConnected && !document.hidden && (boundary || topic.unreadCount)) {
+    if (thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
       if (page.messages.length) await topics.markTopicRead(id, page.messages.at(-1).id);
       topic.unreadCount = 0;
       refreshUnreadBadge();
