@@ -36,7 +36,7 @@ routerAdd(
           const active = e.app.findRecordsByFilter("memberships", "person={:owner} && status='active'", "", 0, 0, { owner });
           let unreadCount = 0;
           for (const membership of active) {
-            unreadCount += e.app.countRecords("messages", $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:owner}", { topic: membership.getString("topic"), read: membership.getInt("readThrough"), owner }));
+            unreadCount += e.app.countRecords("messages", $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:owner} AND activity = ''", { topic: membership.getString("topic"), read: membership.getInt("readThrough"), owner }));
           }
           const payload = { topicId: result.huddle_id, title: huddle.getString("title"), body: authors.join(", "), unreadCount };
           const records = e.app.findRecordsByFilter("push_subscriptions", "owner={:owner}", "", 0, 0, { owner: member.getString("person") });

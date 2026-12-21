@@ -91,7 +91,7 @@ module.exports = function handle(db, me, action, input) {
     const unreadCount = active
       ? db.countRecords(
           "messages",
-          $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:me}", {
+          $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:me} AND activity = ''", {
             topic,
             read: m.getInt("readThrough"),
             me,
@@ -258,7 +258,7 @@ module.exports = function handle(db, me, action, input) {
       reply_to_message_id: row.getString("reply") || null,
       edited_at: row.getString("edited") || null,
       deleted_at: row.getString("deleted") || null,
-      is_unread: row.getString("author") !== me && row.getInt("seq") > mine.getInt("readThrough"),
+      is_unread: !row.getString("activity") && row.getString("author") !== me && row.getInt("seq") > mine.getInt("readThrough"),
     };
   }
   if (action === "messages") {

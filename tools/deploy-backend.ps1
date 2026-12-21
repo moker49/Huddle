@@ -8,18 +8,33 @@ $root = Split-Path -Parent $PSScriptRoot
 if (-not (Test-Path -LiteralPath $Destination -PathType Container)) {
     throw "Deployment directory does not exist or is inaccessible: $Destination"
 }
-$release = 'release-' + [DateTime]::UtcNow.ToString('yyyyMMddHHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-$target = Join-Path $Destination $release
-if ($PSCmdlet.ShouldProcess($Destination, 'Copy a new backend release and update the server launcher')) {
-    New-Item -ItemType Directory -Path $target | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root 'backend/Dockerfile') -Destination $target
-    Copy-Item -LiteralPath (Join-Path $root 'backend/pb_hooks') -Destination $target -Recurse
-    Copy-Item -LiteralPath (Join-Path $root 'backend/pb_migrations') -Destination $target -Recurse
-    New-Item -ItemType Directory -Path (Join-Path $target 'push') | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root 'backend/push/package.json'), (Join-Path $root 'backend/push/package-lock.json'), (Join-Path $root 'backend/push/server.cjs') -Destination (Join-Path $target 'push')
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-backend-container.ps1') -Destination $target
+$target = Join-Path $Destination 'backend'
+foreach ($folder in @('pb_hooks', 'pb_migrations')) {
+    $source = Join-Path $root "backend/$folder"
+    $destinationFolder = Join-Path $target $folder
+    if (Test-Path -LiteralPath $destinationFolder -PathType Container) {
+        $destinationBase = (Resolve-Path -LiteralPath $destinationFolder).Path.TrimEnd('\') + '\'
+        foreach ($file in Get-ChildItem -LiteralPath $destinationFolder -File -Recurse) {
+            $relative = $file.FullName.Substring($destinationBase.Length)
+            if (-not (Test-Path -LiteralPath (Join-Path $source $relative) -PathType Leaf)) {
+                throw "Unexpected file in deployed $folder`: $($file.FullName). Review it before deploying."
+            }
+        }
+    }
+}
+if ($PSCmdlet.ShouldProcess($Destination, 'Update backend files and the server launcher')) {
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'backend/Dockerfile') -Destination $target -Force
+    foreach ($folder in @('pb_hooks', 'pb_migrations')) {
+        $destinationFolder = Join-Path $target $folder
+        New-Item -ItemType Directory -Force -Path $destinationFolder | Out-Null
+        & robocopy.exe (Join-Path $root "backend/$folder") $destinationFolder /E /R:2 /W:2
+        if ($LASTEXITCODE -ge 8) { throw "Failed to copy $folder (robocopy exit code $LASTEXITCODE)." }
+    }
+    New-Item -ItemType Directory -Force -Path (Join-Path $target 'push') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'backend/push/package.json'), (Join-Path $root 'backend/push/package-lock.json'), (Join-Path $root 'backend/push/server.cjs') -Destination (Join-Path $target 'push') -Force
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-backend-container.ps1') -Destination $target -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run_container.bat') -Destination $Destination -Force
     & (Join-Path $PSScriptRoot 'deploy.ps1') -Destination $WebDestination
-    Set-Content -LiteralPath (Join-Path $Destination 'current-release.txt') -Value $release -Encoding Ascii
     Write-Host "Backend files deployed to $target. Run run_container.bat on the server."
 }

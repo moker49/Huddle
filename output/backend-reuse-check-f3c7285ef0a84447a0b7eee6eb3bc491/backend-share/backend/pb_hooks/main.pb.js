@@ -1,0 +1,51 @@
+routerAdd(
+  "POST",
+  "/api/huddle/{action}",
+  (e) => {
+    const action = e.request.pathValue("action");
+    const input = e.requestInfo().body;
+    const handle = require(__hooks + "/huddle.js");
+    let result;
+    e.app.runInTransaction((tx) => {
+      result = handle(tx, e.auth.getString("principal"), action, input);
+    });
+    if (action === "send" && result && result.huddle_id) {
+      try {
+        const members = e.app.findRecordsByFilter("memberships", "topic={:topic} && status='active' && person!={:sender}", "", 0, 0, { topic: result.huddle_id, sender: e.auth.getString("principal") });
+        const notifications = [];
+        const huddle = e.app.findRecordById("huddles", result.huddle_id);
+        for (const member of members) {
+          const authors = [];
+          const seen = new Set();
+          let after = member.getInt("readThrough");
+          while (authors.length < 4) {
+            const unread = e.app.findRecordsByFilter("messages", "topic={:topic} && seq>{:after} && author!={:owner} && activity='' && deleted=''", "seq", 100, 0, { topic: result.huddle_id, after, owner: member.getString("person") });
+            for (const message of unread) {
+              const author = message.getString("author");
+              if (!seen.has(author)) {
+                seen.add(author);
+                authors.push(message.getString("authorName"));
+                if (authors.length === 4) break;
+              }
+            }
+            if (unread.length < 100) break;
+            after = unread[unread.length - 1].getInt("seq");
+          }
+          if (!authors.length) continue;
+          const owner = member.getString("person");
+          const active = e.app.findRecordsByFilter("memberships", "person={:owner} && status='active'", "", 0, 0, { owner });
+          let unreadCount = 0;
+          for (const membership of active) {
+            unreadCount += e.app.countRecords("messages", $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:owner} AND activity = ''", { topic: membership.getString("topic"), read: membership.getInt("readThrough"), owner }));
+          }
+          const payload = { topicId: result.huddle_id, title: huddle.getString("title"), body: authors.join(", "), unreadCount };
+          const records = e.app.findRecordsByFilter("push_subscriptions", "owner={:owner}", "", 0, 0, { owner: member.getString("person") });
+          for (const record of records) notifications.push({ subscription: { endpoint: record.getString("endpoint"), keys: { p256dh: record.getString("p256dh"), auth: record.getString("auth") } }, payload });
+        }
+        if (notifications.length) $http.send({ url: "http://127.0.0.1:8092/send", method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ notifications }), timeout: 3 });
+      } catch (error) { console.log("Push delivery could not be queued."); }
+    }
+    return e.json(200, result ?? {});
+  },
+  $apis.requireAuth("users"),
+);

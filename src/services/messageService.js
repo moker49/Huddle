@@ -373,7 +373,7 @@ export function mapPocketBaseMessage(row) {
     isDeleted: Boolean(row.deleted_at),
     // Some mutation RPCs do not include the derived unread flag. Treat an
     // omitted value as false so their optimistic replacement keeps its group.
-    isUnread: row.is_unread === true,
+    isUnread: row.kind !== "system" && row.is_unread === true,
   };
 }
 function isDifferentMinute(first, second) {

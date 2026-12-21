@@ -106,6 +106,15 @@ try {
   currentTopic = (await call(a, "topic", { topicId: topic.id })).topic;
   assert.equal(currentTopic.title, "Updated plans");
   assert.ok(!currentTopic.memberIds.includes(newGhost.id));
+  const beforeActivity = await call(b, "messages", { topicId: topic.id });
+  await call(b, "read", { topicId: topic.id, messageId: beforeActivity.at(-1).id });
+  await call(a, "update-details", { topicId: topic.id, title: "Plans renamed", icon: "", autoArchiveAt: "" });
+  assert.equal((await call(b, "topic", { topicId: topic.id })).topic.unreadCount, 0);
+  const activity = (await call(b, "messages", { topicId: topic.id })).at(-1);
+  assert.equal(activity.kind, "system");
+  assert.equal(activity.is_unread, false);
+  await call(a, "send", { topicId: topic.id, body: "Unread message" });
+  assert.equal((await call(b, "topic", { topicId: topic.id })).topic.unreadCount, 1);
   const profile = await call(b, "profile");
   assert.equal(profile.id, ghost.id);
   assert.equal((await call(b, "topics"))[0].id, topic.id);
