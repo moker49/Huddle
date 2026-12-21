@@ -396,7 +396,7 @@ article {
 }
 .settings-action:hover { filter: brightness(1.15); }
 .settings-action .mdi { color: var(--primary); }
-.settings-signout { border: 1px solid var(--danger); background: transparent; color: var(--danger); }
+.settings-signout { color: var(--danger); }
 .settings-signout .mdi { color: var(--danger); }
 .settings-dialog-actions { justify-content: flex-end; flex-wrap: wrap; }
 .settings-toggle {
