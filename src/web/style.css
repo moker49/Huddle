@@ -312,7 +312,9 @@ main:has(.chat) {
 }
 .composer {
   padding: 12px 0;
+  align-items: flex-end;
 }
+.composer textarea { resize: none; min-height: 48px; overflow-y: auto; }
 article {
   display: flex;
   flex-direction: column;

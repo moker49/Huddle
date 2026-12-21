@@ -49,6 +49,7 @@ export async function chat({ user, go, signal, connections }, topic) {
       if (signal.aborted) return;
       if (text.value === body) {
         text.value = "";
+        resizeComposer();
         await messages.clearDraft(id);
       }
       reply = undefined;
@@ -60,12 +61,13 @@ export async function chat({ user, go, signal, connections }, topic) {
   send.addEventListener("pointerdown", (event) => {
     if (document.activeElement === text) event.preventDefault();
   });
-  text.oninput = () => messages.saveDraft(id, text.value).catch(report);
-  text.onkeydown = (event) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      send.click();
-    }
+  function resizeComposer() {
+    text.style.height = "auto";
+    text.style.height = `${text.scrollHeight}px`;
+  }
+  text.oninput = () => {
+    resizeComposer();
+    messages.saveDraft(id, text.value).catch(report);
   };
 
   function actions(m) {
@@ -245,6 +247,8 @@ export async function chat({ user, go, signal, connections }, topic) {
     ),
   );
   const chatWindow = app.querySelector(".chat");
+  resizeComposer();
+  window.addEventListener("resize", resizeComposer, { signal });
   const viewport = window.visualViewport;
   if (viewport) {
     const resizeChat = () => {
