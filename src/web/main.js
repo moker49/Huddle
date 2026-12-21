@@ -10,25 +10,30 @@ import {
   lastHuddleRouteStorageKey,
 } from "../features/app/routeRecovery.js";
 import { app, button, el, report } from "./ui.js";
-import { profile } from "./profile.js";
+import { profile, network } from "./profile.js";
 import { home, abandoned, topicForm } from "./topics.js";
 import { chat } from "./chat.js";
 import { disableNotifications } from "../services/notifications.js";
 import { startUnreadBadge, stopUnreadBadge } from "../services/unreadBadge.js";
+import { promptForNotifications } from "./notificationPrompt.js";
 
 let session;
 let route;
+let navigationGuard;
+let currentUrl = location.pathname + location.search + location.hash;
 let filters = { query: "", selected: [] };
 
-function go(path, replace = false) {
+async function go(path, replace = false) {
+  if (navigationGuard && !(await navigationGuard())) return;
   history[replace ? "replaceState" : "pushState"]({}, "", path);
-  render();
+  return render();
 }
 
 async function render() {
   route?.abort();
   route = new AbortController();
   const { signal } = route;
+  currentUrl = location.pathname + location.search + location.hash;
   report();
   app.replaceChildren(el("p", "center", "Loading…"));
   try {
@@ -41,8 +46,13 @@ async function render() {
     if (path.startsWith("/topics/")) sessionStorage.setItem(lastHuddleRouteStorageKey, path);
     else sessionStorage.removeItem(lastHuddleRouteStorageKey);
 
-    const ctx = { user, go, signal, filters, signOut, refresh: render };
+    const setNavigationGuard = (guard) => {
+      navigationGuard = guard;
+      signal.addEventListener("abort", () => { if (navigationGuard === guard) navigationGuard = undefined; }, { once: true });
+    };
+    const ctx = { user, go, signal, filters, signOut, refresh: render, setNavigationGuard };
     if (path === "/profile") return await profile(ctx);
+    if (path === "/network") return await network(ctx);
     if (path === "/abandoned-huddles") return await abandoned(ctx);
     const connections = await connectionService.listConnections();
     if (signal.aborted) return;
@@ -90,7 +100,13 @@ function setSession() {
     sessionStorage.removeItem(lastHuddleRouteStorageKey);
     if (location.pathname !== "/auth") return go("/auth", true);
   }
-  render();
+  const accountId = next?.id;
+  render().then(() => {
+    if (accountId && session?.id === accountId) {
+      const currentRoute = route;
+      promptForNotifications(accountId, () => session?.id === accountId && route === currentRoute && !currentRoute?.signal.aborted);
+    }
+  });
 }
 
 if (performance.getEntriesByType("navigation")[0]?.type === "reload") {
@@ -100,7 +116,14 @@ if (performance.getEntriesByType("navigation")[0]?.type === "reload") {
   });
   if (saved) history.replaceState({}, "", saved);
 }
-window.onpopstate = render;
+window.onpopstate = async () => {
+  if (!navigationGuard || !navigationGuard.hasChanges()) return render();
+  const target = location.pathname + location.search + location.hash;
+  history.pushState({}, "", currentUrl);
+  if (!(await navigationGuard())) return;
+  history.replaceState({}, "", target);
+  return render();
+};
 pb.authStore.onChange(setSession);
 if (pb.authStore.isValid) {
   try {

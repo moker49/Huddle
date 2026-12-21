@@ -74,7 +74,7 @@ export async function home({ go, user, connections, filters, signal }) {
     list.replaceChildren(members(connections, selected, query, draw));
     if (!connections.length)
       list.append(
-        button("Add people to your network", () => go("/profile"), "account-plus", "primary"),
+        button("Add people to your network", () => go("/network"), "account-plus", "primary"),
       );
     const visible = all.filter((t) => {
       const ids = getConnectionIdsForTopicMemberIds(t.memberIds, connections);
@@ -132,8 +132,7 @@ export async function home({ go, user, connections, filters, signal }) {
     header(
       "Huddle",
       null,
-      tool("Abandoned huddles", "history", () => go("/abandoned-huddles")),
-      tool("Profile", "account-circle", () => go("/profile")),
+      tool("Settings", "cog", () => go("/profile")),
     ),
     search,
     list,
@@ -149,7 +148,7 @@ export async function home({ go, user, connections, filters, signal }) {
 export async function abandoned({ go, signal }) {
   const all = await topics.listAbandonedTopics();
   if (signal.aborted) return;
-  app.replaceChildren(header("Abandoned huddles", () => go("/")));
+  app.replaceChildren(header("Abandoned huddles", () => go("/profile")));
   if (!all.length) app.append(el("p", "center", "No abandoned huddles"));
   for (const t of all) {
     const rejoin = async () => {

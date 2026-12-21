@@ -9,7 +9,8 @@ Huddle is a network-first messenger. The [product notes](product.md) describe id
 | Path | Module | Purpose |
 | --- | --- | --- |
 | /auth | auth.js | Phone registration and password sign-in |
-| /profile | profile.js | Identity, network and sign-out |
+| /profile | profile.js | Settings and sign-out |
+| /network | profile.js | Member connections |
 | / | topics.js | Search, filter, pin and browse active or archived huddles |
 | /topics/new | topics.js | Create from a search and selected members |
 | /topics/:id | chat.js | Messages, activity, drafts, replies and pinned content |
