@@ -11,3 +11,10 @@ export function getNextTopicArchiveTime(topics, now = Date.now()) {
     .filter((archiveTime) => !Number.isNaN(archiveTime) && archiveTime > now);
   return futureArchiveTimes.length > 0 ? Math.min(...futureArchiveTimes) : undefined;
 }
+export function formatArchiveDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat(undefined, {
+    month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+  }).format(date);
+}

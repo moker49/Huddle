@@ -8,18 +8,20 @@ import {
   getTopicFormValidation,
   maxTopicTitleLength,
 } from "../features/topics/topicForm.js";
-import { isTopicArchived, getNextTopicArchiveTime } from "../features/topics/topicArchive.js";
+import { isTopicArchived, getNextTopicArchiveTime, formatArchiveDate } from "../features/topics/topicArchive.js";
 import { searchIcons } from "../features/topics/iconSearch.js";
 import { findDuplicateTopicMatch } from "../features/topics/duplicateTopics.js";
 import {
   app,
   avatar,
   button,
+  dismissOnBackdrop,
   el,
   form,
   header,
   icon,
   input,
+  personCard,
   report,
   showDialog,
   tool,
@@ -58,7 +60,34 @@ function topicRow(topic, open, connections, archived = false) {
     el("span", "grow", el("strong", "", topic.title), el("small", "", names.join(", "))),
   );
   if (topic.unreadCount) row.append(el("span", "count", String(topic.unreadCount)));
+  else if (formatArchiveDate(topic.autoArchiveAt)) {
+    const date = formatArchiveDate(topic.autoArchiveAt);
+    const label = el("small", "archive-date", date);
+    label.setAttribute("aria-label", "Archive date: " + date);
+    row.append(label);
+  }
   return row;
+}
+
+function confirmLeave(topic, onLeave) {
+  let dialog;
+  const error = el("p", "danger");
+  error.setAttribute("role", "alert");
+  dialog = showDialog(
+    "Leave huddle?",
+    el("p", "", `Leave “${topic.title}”?`),
+    error,
+    el("div", "row dialog-actions",
+      button("Cancel", () => dialog.close()),
+      button("Leave huddle", async () => {
+        error.textContent = "";
+        try { await topics.leaveTopic(topic.id); }
+        catch (err) { error.textContent = err.message || "Could not leave huddle."; return; }
+        dialog.close();
+        await onLeave();
+      }, null, "primary"),
+    ),
+  );
 }
 
 export async function home({ go, user, connections, filters, signal }) {
@@ -66,9 +95,72 @@ export async function home({ go, user, connections, filters, signal }) {
   const list = el("div", "list");
   const create = button("Create huddle", () => go("/topics/new"), "plus", "primary fab");
   const selected = filters.selected;
+  const pressTimers = new Set();
   let all = [],
     timer,
     version = 0;
+  function showActions(topic) {
+    const sheet = el("dialog", "bottom-sheet");
+    const action = (label, glyph, fn, style = "") => button(label, async () => {
+      sheet.close();
+      await fn();
+    }, glyph, "item sheet-action " + style);
+    sheet.append(
+      el("div", "sheet-handle"),
+      header(topic.title, null, tool("Close", "close", () => sheet.close())),
+      action(topic.isPinned ? "Unpin" : "Pin", "pin", async () => {
+        await topics.setTopicPinned(topic.id, !topic.isPinned);
+        if (!signal.aborted) await load();
+      }),
+      action("Members", "account-multiple", () => {
+        const ids = getConnectionIdsForTopicMemberIds(topic.memberIds, connections);
+        const dialog = showDialog("Members");
+        for (const person of [user, ...connections.filter((member) => ids.includes(member.id))]) {
+          const row = button(getConnectionDisplayName(person), () => personCard(person, go), null, "item");
+          row.prepend(avatar(person));
+          dialog.append(row);
+        }
+      }),
+      action("Settings", "cog", () => go("/topics/" + topic.id + "/settings")),
+      action("Leave", "exit-to-app", () => confirmLeave(topic, async () => {
+        if (!signal.aborted) await load();
+      }), "danger"),
+    );
+    sheet.onclose = () => sheet.remove();
+    dismissOnBackdrop(sheet);
+    app.append(sheet);
+    sheet.showModal();
+  }
+  function attachActions(row, topic) {
+    let timer, start, suppress = false;
+    const cancel = () => { clearTimeout(timer); pressTimers.delete(timer); timer = undefined; };
+    row.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      cancel();
+      suppress = false;
+      start = { x: event.clientX, y: event.clientY };
+      timer = setTimeout(() => {
+        pressTimers.delete(timer);
+        timer = undefined;
+        if (!row.isConnected || signal.aborted) return;
+        suppress = true;
+        showActions(topic);
+      }, 500);
+      pressTimers.add(timer);
+    });
+    row.addEventListener("pointermove", (event) => {
+      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancel();
+    });
+    for (const name of ["pointerup", "pointercancel", "pointerleave"]) row.addEventListener(name, cancel);
+    row.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      cancel();
+      if (!suppress) { suppress = true; showActions(topic); }
+    });
+    row.addEventListener("click", (event) => {
+      if (suppress) { event.preventDefault(); event.stopImmediatePropagation(); suppress = false; }
+    }, true);
+  }
   function draw() {
     filters.query = search.value;
     const query = search.value.trim().toLocaleLowerCase();
@@ -89,21 +181,10 @@ export async function home({ go, user, connections, filters, signal }) {
       const group = visible.filter((t) => isTopicArchived(t.autoArchiveAt) === archived);
       for (const t of group) {
         const path = "/topics/" + t.id;
-        list.append(
-          el(
-            "div",
-            "row",
-            topicRow(t, () => go(path), connections, archived),
-            Object.assign(tool(
-              t.isPinned ? "Unpin huddle" : "Pin huddle",
-              "pin",
-              async () => {
-                await topics.setTopicPinned(t.id, !t.isPinned);
-                await load();
-              },
-            ), { className: "tool huddle-pin", ariaPressed: String(Boolean(t.isPinned)) }),
-          ),
-        );
+        const row = topicRow(t, () => go(path), connections, archived);
+        row.title = "Hold for huddle actions";
+        attachActions(row, t);
+        list.append(row);
       }
     }
     clearTimeout(timer);
@@ -163,7 +244,7 @@ export async function home({ go, user, connections, filters, signal }) {
     if (!connections.length) create.remove();
     draw();
   }).catch(report);
-  signal.addEventListener("abort", () => clearTimeout(timer));
+  signal.addEventListener("abort", () => { clearTimeout(timer); for (const id of pressTimers) clearTimeout(id); pressTimers.clear(); }, { once: true });
   const stop = await topics.subscribeToTopicChanges(() => load().catch(report));
   if (signal.aborted) return stop();
   signal.addEventListener("abort", stop);
@@ -329,11 +410,7 @@ export function topicForm({ go, connections, filters, signal }, topic) {
     app.append(
       button(
         "Leave huddle",
-        async () => {
-          if (!confirm("Leave “" + topic.title + "”?")) return;
-          await topics.leaveTopic(topic.id);
-          if (!signal.aborted) go("/", true);
-        },
+        () => confirmLeave(topic, () => { if (!signal.aborted) return go("/", true); }),
         "exit-to-app",
         "danger",
       ),

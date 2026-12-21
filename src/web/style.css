@@ -210,6 +210,24 @@ textarea {
   background: var(--primary);
   font-size: 0.75rem;
 }
+.archive-date { flex: none; white-space: nowrap; }
+.bottom-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0 auto;
+  width: 100vw;
+  max-width: none;
+  max-height: 85dvh;
+  overflow: auto;
+  border-radius: 28px 28px 0 0;
+  padding: 4px 16px max(16px, env(safe-area-inset-bottom));
+}
+.sheet-handle { width: 32px; height: 4px; margin: 8px auto; border-radius: 4px; background: var(--muted); }
+.bottom-sheet header { min-height: 56px; }
+.sheet-action { min-height: 56px; padding-inline: 16px; }
+.sheet-action .mdi { color: var(--primary); }
+.sheet-action.danger, .sheet-action.danger .mdi { color: var(--danger); }
+.dialog-actions { justify-content: flex-end; flex-wrap: wrap; }
 .fab {
   position: fixed;
   bottom: 24px;
