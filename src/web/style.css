@@ -385,8 +385,20 @@ article {
 .settings-field input { margin: 0; }
 .settings-row { flex-direction: row; align-items: center; }
 .settings-row small { margin-top: 4px; white-space: normal; }
-.settings-action { min-height: 56px; }
+.settings-actions { display: grid; gap: 12px; padding: 24px 0; }
+.settings-action {
+  min-height: 52px;
+  padding: 12px 20px;
+  border-radius: 26px;
+  background: var(--panel);
+  color: var(--primary);
+  font-weight: 600;
+}
+.settings-action:hover { filter: brightness(1.15); }
 .settings-action .mdi { color: var(--primary); }
+.settings-signout { border: 1px solid var(--danger); background: transparent; color: var(--danger); }
+.settings-signout .mdi { color: var(--danger); }
+.settings-dialog-actions { justify-content: flex-end; flex-wrap: wrap; }
 .settings-toggle {
   appearance: none;
   width: 52px;

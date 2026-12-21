@@ -41,10 +41,25 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   toggle.disabled = true;
   const notificationHint = el("small", "", "Notifications are unavailable. Try again later.");
   const notificationRow = el("div", "settings-row", el("div", "grow", el("strong", "", "Notifications"), notificationHint), toggle);
+  function confirmSignOut() {
+    let dialog;
+    dialog = showDialog(
+      "Sign out?",
+      el("p", "", "You'll need to sign in again to access your huddles on this device."),
+      el("div", "row settings-dialog-actions",
+        button("Cancel", () => dialog.close()),
+        button("Sign out", async () => {
+          dialog.close();
+          saveChanges();
+          await signOut();
+        }, null, "primary"),
+      ),
+    );
+  }
   const actions = el("div", "settings-actions",
     button("My Network", () => go("/network"), "account-multiple", "item settings-action"),
     button("Abandoned Huddles", () => go("/abandoned-huddles"), "history", "item settings-action"),
-    button("Sign out", async () => { if (await saveChanges()) await signOut(); }, "logout", "item settings-action"),
+    button("Sign out", confirmSignOut, "logout", "item settings-action settings-signout"),
   );
   try {
     let state = await notificationState();

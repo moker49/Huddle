@@ -74,7 +74,7 @@ async function render() {
         "stack",
         button("Retry", () => location.reload()),
         button("Huddles", () => go("/")),
-        button("Sign out", signOut),
+        button("Sign Out", signOut),
       ),
     );
   }
