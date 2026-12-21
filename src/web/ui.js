@@ -126,18 +126,39 @@ export function showDialog(title, ...children) {
 }
 
 export function confirmDiscardChanges() {
+  return confirmDialog("Discard changes?", "Your unsaved changes will be lost.", "Discard", "Keep editing");
+}
+
+export function confirmDialog(title, message, confirmLabel = "Continue", cancelLabel = "Cancel") {
   return new Promise((resolve) => {
     let result = false;
     let dialog;
     dialog = showDialog(
-      "Discard changes?",
-      el("p", "", "Your unsaved changes will be lost."),
+      title,
+      el("p", "", message),
       el("div", "row dialog-actions",
-        button("Keep editing", () => dialog.close()),
-        button("Discard", () => { result = true; dialog.close(); }, null, "primary"),
+        button(cancelLabel, () => dialog.close()),
+        button(confirmLabel, () => { result = true; dialog.close(); }, null, "primary"),
       ),
     );
     dialog.addEventListener("close", () => resolve(result), { once: true });
+  });
+}
+
+export function editTextDialog(title, value) {
+  return new Promise((resolve) => {
+    let result = null;
+    const field = el("textarea", "");
+    field.value = value;
+    field.rows = 4;
+    field.setAttribute("aria-label", title);
+    let dialog;
+    dialog = showDialog(title, field, el("div", "row dialog-actions",
+      button("Cancel", () => dialog.close()),
+      button("Save", () => { result = field.value; dialog.close(); }, null, "primary"),
+    ));
+    dialog.addEventListener("close", () => resolve(result), { once: true });
+    field.focus();
   });
 }
 

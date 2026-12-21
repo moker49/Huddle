@@ -17,6 +17,7 @@ import {
   avatar,
   button,
   confirmDiscardChanges,
+  confirmDialog,
   dismissOnBackdrop,
   el,
   header,
@@ -243,31 +244,35 @@ export async function home({ go, user, connections, filters, signal }) {
 }
 
 export async function abandoned({ go, signal }) {
-  const all = await topics.listAbandonedTopics();
+  let all = await topics.listAbandonedTopics();
   if (signal.aborted) return;
+  const search = input("Search huddles", "", "search");
   const list = el("div", "");
-  function draw(items) {
+  function draw() {
     list.replaceChildren();
-    if (!items.length) list.append(el("p", "center", "No abandoned huddles"));
+    const query = search.value.trim().toLocaleLowerCase();
+    const items = all.filter((topic) => topic.title.toLocaleLowerCase().includes(query));
+    if (!items.length) list.append(el("p", "center", all.length ? "No matching huddles" : "No abandoned huddles"));
     for (const t of items) {
       const rejoin = async () => {
-        if (!confirm("Rejoin “" + t.title + "” and regain access to its messages?")) return;
+        if (!(await confirmDialog("Rejoin huddle?", "Rejoin “" + t.title + "” and regain access to its messages?", "Rejoin"))) return;
         await topics.rejoinTopic(t.id);
         if (!signal.aborted) go("/topics/" + t.id, true);
       };
-      list.append(el("div", "row", topicRow(t, rejoin, []), button("Rejoin", rejoin)));
+      list.append(el("div", "row", topicRow(t, rejoin, []), tool("Rejoin " + t.title, "login", rejoin)));
     }
   }
-  draw(all);
-  app.replaceChildren(header("Abandoned huddles", () => go("/profile")), list);
+  search.oninput = draw;
+  draw();
+  app.replaceChildren(header("Abandoned huddles", () => go("/profile")), search, list);
   const stopCache = onDataUpdate((action) => {
     if (action === "abandoned") topics.listAbandonedTopics().then((items) => {
-      if (!signal.aborted) draw(items);
+      if (!signal.aborted) { all = items; draw(); }
     }).catch(report);
   });
   signal.addEventListener("abort", stopCache, { once: true });
   topics.listAbandonedTopics().then((items) => {
-    if (!signal.aborted) draw(items);
+    if (!signal.aborted) { all = items; draw(); }
   }).catch(report);
 }
 
@@ -367,10 +372,10 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
       if (signal.aborted) return;
       const match = findDuplicateTopicMatch(check.trimmedTitle, all.filter((t) => t.id !== topic?.id));
       if (match?.level === "prevent") throw Error("A similar huddle already exists. Try “" + match.topic.title + "”.");
-      if (match && !confirm("Similar to “" + match.topic.title + "”. Continue?")) return;
+      if (match && !(await confirmDialog("Similar huddle", "Similar to “" + match.topic.title + "”. Continue?"))) return;
     }
     if (topic && selected.some((id) => !initialSelected.has(id)) &&
-      !confirm("New members can read the message history. Continue?")) return;
+        !(await confirmDialog("Add members?", "New members can read the message history. Continue?"))) return;
     const data = {
       title: check.trimmedTitle,
       icon: glyph,

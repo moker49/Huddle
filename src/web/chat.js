@@ -11,7 +11,7 @@ import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
 import { onDataUpdate } from "../services/pocketbase.js";
-import { app, avatar, button, el, header, personCard, report, showDialog, tool } from "./ui.js";
+import { app, avatar, button, confirmDialog, editTextDialog, el, header, personCard, report, showDialog, tool } from "./ui.js";
 
 export async function chat({ user, go, signal, connections }, topic) {
   const id = topic.id;
@@ -111,13 +111,13 @@ export async function chat({ user, go, signal, connections }, topic) {
     });
     if (m.authorId === user.id) {
       action("Edit", "pencil", async () => {
-        const body = prompt("Edit message", m.body);
+        const body = await editTextDialog("Edit message", m.body);
         if (body == null || body === m.body) return;
         await messages.updateMessage(m.id, body, id);
         await load();
       });
       action("Delete", "delete", async () => {
-        if (!confirm("Delete this message?")) return;
+        if (!(await confirmDialog("Delete message?", "Delete this message?", "Delete"))) return;
         await messages.deleteMessage(m.id, id);
         await load();
       });
