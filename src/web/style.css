@@ -451,3 +451,8 @@ article {
 .member-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .member-grid-item { min-width: 0; min-height: 80px; padding: 8px 4px; }
 .member-grid-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.huddle-details-row { display: flex; align-items: center; gap: 16px; }
+.huddle-icon-picker { flex: none; width: 88px; min-height: 88px; flex-direction: column; gap: 4px; border-radius: 16px; background: var(--accent); color: var(--on-accent); }
+.huddle-icon-picker .mdi { font-size: 32px; }
+.huddle-icon-picker small { color: inherit; }
+.huddle-archive-field { flex: 1; min-width: 0; }

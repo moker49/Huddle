@@ -28,7 +28,7 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   const guard = () => isDirty() ? confirmDiscardChanges() : Promise.resolve(true);
   guard.hasChanges = isDirty;
   setNavigationGuard(guard);
-  const save = tool("Save settings", "content-save", saveChanges);
+  const save = tool("Save profile", "content-save", saveChanges);
   function updateSave() { save.style.display = isDirty() ? "" : "none"; }
   name.addEventListener("input", updateSave);
   updateSave();
@@ -93,7 +93,7 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   } catch { /* Show unavailable without changing the rendered settings row later. */ }
   if (signal.aborted) return;
   app.replaceChildren(
-    header("Settings", complete ? () => go("/") : null, save),
+    header("Profile", complete ? () => go("/") : null, save),
     el("section", "settings",
       el("label", "settings-field", el("strong", "", "Display name"), name),
       el("div", "settings-row", el("div", "grow", el("strong", "", "Phone number"), el("small", "", user.phoneNumber))),

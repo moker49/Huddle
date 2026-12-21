@@ -203,11 +203,11 @@ export async function home({ go, user, connections, filters, signal }) {
   if (signal.aborted) return;
   draw();
   const bar = header(
-      "Huddle",
-      null,
-      tool("Settings", "cog", () => go("/profile")),
-    );
-  bar.prepend(tool("Menu", "menu", () => {}));
+    "Huddle",
+    null,
+    tool("Profile", "account-circle", () => go("/profile")),
+  );
+  bar.prepend(tool("Menu", "menu", () => { }));
   app.replaceChildren(
     bar,
     search,
@@ -276,18 +276,13 @@ async function pickIcon(select, signal) {
     import("../features/topics/data/materialCommunityIconNames.js"),
   ]);
   if (signal.aborted) return;
-  const search = input("Search icons", "", "search");
+  const search = input("Search icons");
   const grid = el("div", "grid");
-  const more = button("Show more icons", () => appendIcons());
-  const status = el("small", "");
-  status.setAttribute("aria-live", "polite");
   const dialog = showDialog(
     "Huddle icon",
     search,
-    button("Remove icon", () => choose("")),
     grid,
-    status,
-    more,
+    el("div", "row dialog-actions", button("Reset", () => choose(""))),
   );
   let matches = [], rendered = 0;
   function choose(name) {
@@ -300,8 +295,6 @@ async function pickIcon(select, signal) {
       const name = matches[rendered];
       grid.append(tool(name, name, () => choose(name)));
     }
-    more.style.display = rendered >= matches.length ? "none" : "";
-    status.textContent = matches.length ? `Showing ${rendered} of ${matches.length} icons` : "No matching icons";
   }
   grid.onscroll = () => {
     if (grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 120 && rendered < matches.length) appendIcons();
@@ -314,7 +307,6 @@ async function pickIcon(select, signal) {
     appendIcons();
   };
   search.oninput();
-  search.focus();
 }
 
 export function topicForm({ go, connections, filters, signal, setNavigationGuard }, topic) {
@@ -357,11 +349,13 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
     }
   }
   search.oninput = drawMembers;
-  const picker = button("Choose icon", () => pickIcon((name) => {
+  const picker = button("", () => pickIcon((name) => {
     glyph = name;
-    picker.replaceChildren(icon(name || "shape-outline"), "Choose icon");
+    picker.replaceChildren(icon(name || "shape-outline"), el("small", "", "Icon"));
     updateActions();
-  }, signal), glyph || "shape-outline");
+  }, signal), null, "huddle-icon-picker");
+  picker.setAttribute("aria-label", "Change huddle icon");
+  picker.append(icon(glyph || "shape-outline"), el("small", "", "Icon"));
 
   async function saveChanges() {
     const check = getTopicFormValidation({ title: title.value, selectedConnectionIds: selected, autoArchiveDate: date.value });
@@ -375,7 +369,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
       if (match && !confirm("Similar to “" + match.topic.title + "”. Continue?")) return;
     }
     if (topic && selected.some((id) => !initialSelected.has(id)) &&
-        !confirm("New members can read the message history. Continue?")) return;
+      !confirm("New members can read the message history. Continue?")) return;
     const data = {
       title: check.trimmedTitle,
       icon: glyph,
@@ -406,8 +400,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
     header(topic ? "Huddle settings" : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), leave, save),
     el("section", "stack",
       el("label", "", "Title", title),
-      picker,
-      el("label", "", "Auto-archive date (optional)", date),
+      el("div", "huddle-details-row", picker, el("label", "huddle-archive-field", "Auto-archive date (optional)", date)),
       el("h2", "", "Members"),
       search,
       grid,
