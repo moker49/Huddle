@@ -223,7 +223,7 @@ textarea {
   color: var(--danger);
 }
 dialog {
-  background: var(--surface);
+  background: var(--panel);
   color: var(--ink);
   border: 0;
   border-radius: 24px;
