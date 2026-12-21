@@ -3,9 +3,9 @@ import { pb } from './pocketbase.js';
 export async function notificationState() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return { supported: false };
   const registration = await navigator.serviceWorker.register('/sw.js');
-  const key = await pb.send('/api/push/key');
   const subscription = await registration.pushManager.getSubscription();
-  return { supported: true, registration, key: key.publicKey, subscription };
+  const key = subscription ? undefined : (await pb.send('/api/push/key')).publicKey;
+  return { supported: true, registration, key, subscription };
 }
 
 export async function enableNotifications(state) {

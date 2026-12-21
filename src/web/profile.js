@@ -39,13 +39,43 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   toggle.setAttribute("role", "switch");
   toggle.setAttribute("aria-label", "Notifications");
   toggle.disabled = true;
-  const notificationHint = el("small", "", "Checking availability…");
+  const notificationHint = el("small", "", "Notifications are unavailable. Try again later.");
   const notificationRow = el("div", "settings-row", el("div", "grow", el("strong", "", "Notifications"), notificationHint), toggle);
   const actions = el("div", "settings-actions",
     button("My Network", () => go("/network"), "account-multiple", "item settings-action"),
     button("Abandoned Huddles", () => go("/abandoned-huddles"), "history", "item settings-action"),
     button("Sign out", async () => { if (await saveChanges()) await signOut(); }, "logout", "item settings-action"),
   );
+  try {
+    let state = await notificationState();
+    if (signal.aborted) return;
+    if (!state.supported) notificationHint.textContent = "Unavailable on this device.";
+    else {
+      toggle.checked = Boolean(state.subscription);
+      toggle.disabled = false;
+      notificationHint.textContent = "Huddle names and authors may appear on your lock screen.";
+      toggle.onchange = async () => {
+        const enabled = toggle.checked;
+        let changed = false;
+        toggle.disabled = true;
+        try {
+          if (enabled) await enableNotifications(state);
+          else await disableNotifications();
+          changed = true;
+          state = await notificationState();
+          toggle.checked = Boolean(state.subscription);
+        } catch (err) {
+          toggle.checked = changed ? enabled : !enabled;
+          if (changed) {
+            state = null;
+            notificationHint.textContent = "Notifications are unavailable. Try again later.";
+          }
+          report(err);
+        } finally { toggle.disabled = !state; }
+      };
+    }
+  } catch { /* Show unavailable without changing the rendered settings row later. */ }
+  if (signal.aborted) return;
   app.replaceChildren(
     header("Settings", complete ? () => go("/") : null),
     el("section", "settings",
@@ -66,29 +96,6 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   signal.addEventListener("abort", stopCache, { once: true });
   userService.getUser().then(updateName).catch(report);
   if (!complete) name.focus();
-  try {
-    let state = await notificationState();
-    if (signal.aborted) return;
-    if (!state.supported) { notificationHint.textContent = "Unavailable on this device."; return; }
-    toggle.checked = Boolean(state.subscription);
-    toggle.disabled = false;
-    notificationHint.textContent = "Huddle names and authors may appear on your lock screen.";
-    toggle.onchange = async () => {
-      const enabled = toggle.checked;
-      toggle.disabled = true;
-      try {
-        if (enabled) await enableNotifications(state);
-        else await disableNotifications();
-        state = await notificationState();
-        toggle.checked = Boolean(state.subscription);
-      } catch (err) {
-        toggle.checked = !enabled;
-        report(err);
-      } finally { toggle.disabled = false; }
-    };
-  } catch {
-    if (!signal.aborted) notificationHint.textContent = "Notifications are unavailable. Try again later.";
-  }
 }
 
 export async function network({ go, signal, refresh }) {
