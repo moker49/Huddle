@@ -87,6 +87,7 @@ module.exports = function handle(db, me, action, input) {
   function describe(h, m) {
     const active = m.getString("status") === "active";
     const topic = h.id;
+    const latestMessage = active ? rows("messages", "topic={:topic} && activity='' && deleted=''", { topic }, "-seq", 1)[0] : null;
     const unreadCount = active
       ? db.countRecords(
           "messages",
@@ -103,6 +104,7 @@ module.exports = function handle(db, me, action, input) {
       icon: h.getString("icon"),
       ownerId: h.getString("owner"),
       createdAt: h.getString("stamp"),
+      latestMessageAt: latestMessage ? latestMessage.getString("stamp") : null,
       autoArchiveAt: h.getString("archive") || null,
       memberIds: active ? members(topic).map((row) => row.getString("person")) : [],
       isPinned: m.getBool("pinned"),

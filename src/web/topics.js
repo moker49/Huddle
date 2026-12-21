@@ -8,7 +8,8 @@ import {
   getTopicFormValidation,
   maxTopicTitleLength,
 } from "../features/topics/topicForm.js";
-import { isTopicArchived, getNextTopicArchiveTime, formatArchiveDate } from "../features/topics/topicArchive.js";
+import { isTopicArchived, getNextTopicArchiveTime } from "../features/topics/topicArchive.js";
+import { formatHuddleMessageDate } from "../features/messages/messageDates.js";
 import { searchIcons } from "../features/topics/iconSearch.js";
 import { findDuplicateTopicMatch } from "../features/topics/duplicateTopics.js";
 import {
@@ -59,10 +60,10 @@ function topicRow(topic, open, connections, archived = false) {
     el("span", "grow", el("strong", "", topic.title), el("small", "", names.join(", "))),
   );
   if (topic.unreadCount) row.append(el("span", "count", String(topic.unreadCount)));
-  else if (formatArchiveDate(topic.autoArchiveAt)) {
-    const date = formatArchiveDate(topic.autoArchiveAt);
+  else if (topic.latestMessageAt && !Number.isNaN(new Date(topic.latestMessageAt).getTime())) {
+    const date = formatHuddleMessageDate(topic.latestMessageAt);
     const label = el("small", "archive-date", date);
-    label.setAttribute("aria-label", "Archive date: " + date);
+    label.setAttribute("aria-label", "Latest message: " + date);
     row.append(label);
   }
   return row;

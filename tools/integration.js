@@ -80,6 +80,7 @@ try {
   await b.send("/api/push/subscribe", { method: "POST", body: subscription });
   await assert.rejects(a.send("/api/push/subscribe", { method: "POST", body: subscription }), { status: 403 });
   const sent = await call(a, "send", { topicId: topic.id, body: "Private text" });
+  assert.equal((await call(a, "topic", { topicId: topic.id })).topic.latestMessageAt, sent.created_at);
   const totalUnread = (await call(b, "topics")).reduce((total, item) => total + item.unreadCount, 0);
   assert.deepEqual(queuedPushes, [{ notifications: [{ subscription, payload: { topicId: topic.id, title: "Plans", body: "Alex", unreadCount: totalUnread } }] }]);
   await call(a, "save-profile", { displayName: "Alex renamed" });
