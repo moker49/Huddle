@@ -11,7 +11,7 @@ import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
 import { onDataUpdate } from "../services/pocketbase.js";
-import { app, avatar, button, confirmDialog, editTextDialog, el, header, personCard, report, showDialog, tool } from "./ui.js";
+import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, personCard, report, showDialog, tool } from "./ui.js";
 
 export async function chat({ user, go, signal, connections }, topic) {
   const id = topic.id;
@@ -71,7 +71,12 @@ export async function chat({ user, go, signal, connections }, topic) {
   };
 
   function actions(m) {
-    const dialog = showDialog(m.authorName, el("p", "body", m.body));
+    const dialog = el("dialog", "bottom-sheet");
+    dialog.append(el("div", "sheet-handle"), header(m.authorName, null, tool("Close", "close", () => dialog.close())), el("p", "body", m.body));
+    dialog.onclose = () => dialog.remove();
+    dismissOnBackdrop(dialog);
+    app.append(dialog);
+    dialog.showModal();
     const action = (label, glyph, fn) =>
       dialog.append(
         button(
@@ -81,6 +86,7 @@ export async function chat({ user, go, signal, connections }, topic) {
             await fn();
           },
           glyph,
+          label === "Delete" ? "item sheet-action danger" : "item sheet-action",
         ),
       );
     action("Reply", "reply", () => {
@@ -124,6 +130,34 @@ export async function chat({ user, go, signal, connections }, topic) {
         await load();
       });
     }
+  }
+
+  function attachMessageActions(bubble, message) {
+    let timer, start, opened = false;
+    const cancel = () => { clearTimeout(timer); timer = undefined; };
+    bubble.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      cancel(); opened = false;
+      start = { x: event.clientX, y: event.clientY };
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (signal.aborted || !bubble.isConnected) return;
+        opened = true;
+        actions(message);
+      }, 500);
+    });
+    bubble.addEventListener("pointermove", (event) => {
+      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancel();
+    });
+    for (const name of ["pointerup", "pointercancel", "pointerleave"]) bubble.addEventListener(name, cancel);
+    bubble.addEventListener("contextmenu", (event) => {
+      event.preventDefault(); cancel();
+      if (!opened) { opened = true; actions(message); }
+    });
+    bubble.addEventListener("click", (event) => {
+      if (event.detail === 0 && !opened) actions(message);
+      opened = false;
+    });
   }
 
   async function jump(target) {
@@ -199,9 +233,10 @@ export async function chat({ user, go, signal, connections }, topic) {
         el("div", "row", author, el("small", "", formatMessageTimestamp(first.createdAt))),
       );
       for (const m of group.messages) {
-        const bubble = button("", () => actions(m), null, "bubble");
+        const bubble = button("", () => {}, null, "bubble");
         bubble.id = "msg-" + m.id;
         bubble.disabled = m.isDeleted;
+        if (!m.isDeleted) attachMessageActions(bubble, m);
         if (m.replyToMessageId && !m.isDeleted) {
           const original = byId.get(m.replyToMessageId);
           block.append(
