@@ -42,6 +42,9 @@ module.exports = function handle(db, me, action, input) {
     return person(self);
   }
   check(self, "Complete your profile first.");
+  if (action === "reaction-favorites") {
+    return rows("reaction_usage", "person={:me}", { me }, "-uses,emoji", 5).map((row) => row.getString("emoji"));
+  }
   function linked(person, friend) {
     return one("contacts", "person={:person} && friend={:friend}", { person, friend });
   }
@@ -246,6 +249,15 @@ module.exports = function handle(db, me, action, input) {
     return row;
   }
   function message(row) {
+    const grouped = {};
+    if (!row.getString("deleted") && !row.getString("activity")) {
+      for (const reaction of rows("message_reactions", "message={:id}", { id: row.id })) {
+        const emoji = reaction.getString("emoji");
+        if (!grouped[emoji]) grouped[emoji] = { emoji, count: 0, mine: false };
+        grouped[emoji].count++;
+        if (reaction.getString("person") === me) grouped[emoji].mine = true;
+      }
+    }
     return {
       id: row.id,
       huddle_id: topic,
@@ -259,7 +271,23 @@ module.exports = function handle(db, me, action, input) {
       edited_at: row.getString("edited") || null,
       deleted_at: row.getString("deleted") || null,
       is_unread: !row.getString("activity") && row.getString("author") !== me && row.getInt("seq") > mine.getInt("readThrough"),
+      reactions: Object.values(grouped),
     };
+  }
+  if (action === "toggle-reaction") {
+    const target = getMessage(text(input.messageId));
+    check(!target.getString("deleted") && !target.getString("activity"), "Cannot react to this message.");
+    const emoji = typeof input.emoji === "string" ? input.emoji : "";
+    check(require(__hooks + "/emoji-catalog.js").includes(emoji), "Invalid emoji.");
+    const existing = one("message_reactions", "message={:message} && person={:person} && emoji={:emoji}", { message: target.id, person: me, emoji });
+    if (existing) db.delete(existing);
+    else {
+      save("message_reactions", null, { topic, message: target.id, person: me, emoji });
+      const usage = one("reaction_usage", "person={:person} && emoji={:emoji}", { person: me, emoji });
+      save("reaction_usage", usage, { person: me, emoji, uses: (usage ? usage.getInt("uses") : 0) + 1 });
+    }
+    notify();
+    return message(target);
   }
   if (action === "messages") {
     const limit = Number.isInteger(input.limit) && input.limit > 0 ? input.limit : 0;
@@ -316,6 +344,7 @@ module.exports = function handle(db, me, action, input) {
     } else {
       row.set("body", "");
       row.set("deleted", now());
+      for (const reaction of rows("message_reactions", "message={:id}", { id: row.id })) db.delete(reaction);
       if (h.getString("pinnedMessage") === row.id) h.set("pinnedMessage", "");
     }
     db.save(row);

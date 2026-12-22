@@ -241,6 +241,18 @@ textarea {
 .bottom-sheet .huddle-group > .sheet-action { background: hsl(166, 14%, 17%); }
 .sheet-action .mdi { color: var(--primary); }
 .sheet-action.danger, .sheet-action.danger .mdi { color: var(--danger); }
+.reaction-shortcuts { display: flex; gap: 4px; justify-content: space-between; align-items: center; padding: 4px 0 8px; }
+.reaction-shortcut { min-width: 44px; padding: 0; font-size: 1.5rem; }
+.reaction-more { color: var(--muted); filter: grayscale(1); }
+.emoji-picker { height: 90dvh; max-height: 90dvh; display: flex; flex-direction: column; gap: 8px; }
+.emoji-picker:not([open]) { display: none; }
+.emoji-picker header { flex: none; }
+.emoji-scroll { overflow: auto; flex: 1; min-height: 0; }
+.emoji-canvas { position: relative; }
+.emoji-category, .emoji-row { position: absolute; left: 0; right: 0; }
+.emoji-category { display: flex; align-items: center; color: var(--muted); font-size: 0.85rem; }
+.emoji-row { display: grid; }
+.emoji-option { min-width: 0; padding: 0; font-size: 1.5rem; }
 .dialog-actions { justify-content: flex-end; flex-wrap: wrap; }
 .fab {
   position: fixed;
@@ -352,6 +364,13 @@ article {
   overflow-wrap: anywhere;
   display: block;
 }
+.message-entry { display: flex; flex-direction: column; align-items: flex-start; max-width: 85%; }
+.mine .message-entry { align-items: flex-end; }
+.message-entry .bubble { max-width: 100%; }
+.reaction-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.mine .reaction-bar { justify-content: flex-end; }
+.reaction-chip { min-height: 32px; padding: 2px 10px; background: var(--panel); color: var(--ink); font-size: 0.85rem; }
+.reaction-chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .quote {
   font-size: 0.875rem;
   color: var(--muted);

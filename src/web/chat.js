@@ -11,6 +11,7 @@ import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
 import { onDataUpdate } from "../services/pocketbase.js";
+import { openEmojiPicker } from "./emojiPicker.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 export async function chat({ user, go, signal, connections }, topic) {
@@ -74,14 +75,37 @@ export async function chat({ user, go, signal, connections }, topic) {
   function actions(m) {
     const dialog = el("dialog", "bottom-sheet");
     dialog.setAttribute("aria-label", "Message actions");
+    const reactions = el("div", "reaction-shortcuts");
     const common = el("div", "huddle-group");
     const own = el("div", "huddle-group");
-    dialog.append(el("div", "sheet-handle"), common);
+    dialog.append(el("div", "sheet-handle"), reactions, common);
     if (m.authorId === user.id) dialog.append(own);
     dialog.onclose = () => dialog.remove();
     dismissOnBackdrop(dialog);
     app.append(dialog);
     dialog.showModal();
+    async function react(emoji) {
+      await messages.toggleReaction(id, m.id, emoji);
+      if (!signal.aborted) await load();
+    }
+    function drawShortcuts(favorites = []) {
+      if (!dialog.open) return;
+      reactions.replaceChildren();
+      const defaults = ["👍", "❤️", "😂", "🎉", "👀"];
+      for (const emoji of [...new Set([...favorites, ...defaults])].slice(0, 5)) {
+        const option = button(emoji, async () => { dialog.close(); await react(emoji); }, null, "reaction-shortcut");
+        option.setAttribute("aria-label", "React " + emoji);
+        reactions.append(option);
+      }
+      const more = tool("Choose another reaction", "emoticon-plus-outline", () => {
+        dialog.close();
+        return openEmojiPicker(react, signal);
+      });
+      more.classList.add("reaction-more");
+      reactions.append(more);
+    }
+    drawShortcuts();
+    messages.reactionFavorites().then(drawShortcuts).catch(() => {});
     const action = (label, glyph, fn) =>
       (label === "Edit" || label === "Delete" ? own : common).append(
         button(
@@ -272,7 +296,21 @@ export async function chat({ user, go, signal, connections }, topic) {
         }
         bubble.append(m.isDeleted ? "Message deleted" : m.body);
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
-        block.append(bubble);
+        const entry = el("div", "message-entry", bubble);
+        if (!m.isDeleted && m.reactions?.length) {
+          const bar = el("div", "reaction-bar");
+          for (const reaction of m.reactions) {
+            const chip = button(`${reaction.emoji} ${reaction.count}`, async () => {
+              await messages.toggleReaction(id, m.id, reaction.emoji);
+              if (!signal.aborted) await load();
+            }, null, "reaction-chip");
+            chip.setAttribute("aria-pressed", String(reaction.mine));
+            chip.setAttribute("aria-label", `${reaction.emoji}, ${reaction.count} reactions`);
+            bar.append(chip);
+          }
+          entry.append(bar);
+        }
+        block.append(entry);
       }
       thread.append(block);
     }

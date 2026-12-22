@@ -338,6 +338,10 @@ export class PocketBaseMessageService {
   async deleteMessage(messageId, topicId) {
     return mapPocketBaseMessage(await this.repository.deleteMessage(messageId, topicId));
   }
+  async toggleReaction(topicId, messageId, emoji) {
+    return mapPocketBaseMessage(await request("toggle-reaction", { topicId, messageId, emoji }));
+  }
+  async reactionFavorites() { return request("reaction-favorites"); }
   async createActivity(_input) {
     throw new Error("Huddle activities are created with huddle changes.");
   }
@@ -374,6 +378,7 @@ export function mapPocketBaseMessage(row) {
     // Some mutation RPCs do not include the derived unread flag. Treat an
     // omitted value as false so their optimistic replacement keeps its group.
     isUnread: row.kind !== "system" && row.is_unread === true,
+    reactions: Array.isArray(row.reactions) ? row.reactions : [],
   };
 }
 function isDifferentMinute(first, second) {

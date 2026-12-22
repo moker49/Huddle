@@ -13,7 +13,7 @@ foreach ($folder in @('pb_hooks', 'pb_migrations')) {
     $source = Join-Path $root "backend/$folder"
     $destinationFolder = Join-Path $target $folder
     if (Test-Path -LiteralPath $destinationFolder -PathType Container) {
-        $destinationBase = (Resolve-Path -LiteralPath $destinationFolder).Path.TrimEnd('\') + '\'
+        $destinationBase = (Resolve-Path -LiteralPath $destinationFolder).ProviderPath.TrimEnd('\') + '\'
         foreach ($file in Get-ChildItem -LiteralPath $destinationFolder -File -Recurse) {
             $relative = $file.FullName.Substring($destinationBase.Length)
             if (-not (Test-Path -LiteralPath (Join-Path $source $relative) -PathType Leaf)) {
