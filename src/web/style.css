@@ -54,6 +54,10 @@ header {
   min-height: 72px;
 }
 header button { color: var(--ink); }
+.home-search { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 56px; padding-left: 16px; border-radius: 28px; background: var(--panel); color: var(--muted); }
+.home-search input[type="search"] { flex: 1; min-width: 0; min-height: 56px; padding-left: 8px; background: transparent; color: var(--ink); }
+.home-search:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+.home-search input:focus-visible { outline: none; }
 small,
 label,
 p {

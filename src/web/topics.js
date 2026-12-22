@@ -209,15 +209,13 @@ export async function home({ go, user, connections, filters, signal }) {
   all = await topics.listTopics();
   if (signal.aborted) return;
   draw();
-  const bar = header(
-    "Huddle",
-    null,
+  const bar = el("header", "row home-app-bar",
+    tool("Menu", "menu", () => {}),
+    el("div", "home-search", search),
     tool("Profile", "account-circle", () => go("/profile")),
   );
-  bar.prepend(tool("Menu", "menu", () => { }));
   app.replaceChildren(
     bar,
-    search,
     list,
   );
   if (connections.length) app.append(create);
