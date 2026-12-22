@@ -206,15 +206,30 @@ export async function chat({ user, go, signal, connections }, topic) {
       summary.set(entry.emoji, item);
     }
     const counts = el("div", "reaction-overview-summary");
+    const list = el("div", "reaction-overview-list");
+    let selectedEmoji = null;
+    function drawMembers() {
+      list.replaceChildren();
+      for (const entry of entries) {
+        if (selectedEmoji && entry.emoji !== selectedEmoji) continue;
+        list.append(el("div", "row reaction-member", avatar(entry.member), el("span", "grow", getConnectionDisplayName(entry.member)), el("span", "reaction-member-emoji", entry.emoji)));
+      }
+      if (!entries.length) list.append(el("p", "center", "No reactions"));
+    }
     for (const [emoji, item] of summary) {
-      counts.append(el("span", "reaction-overview-total", emoji, " ", el("span", item.mine ? "reaction-count-mine" : "", String(item.count))));
+      const card = button("", () => {
+        selectedEmoji = selectedEmoji === emoji ? null : emoji;
+        for (const child of counts.children) child.setAttribute("aria-pressed", String(child.dataset.emoji === selectedEmoji));
+        drawMembers();
+      }, null, "reaction-overview-total");
+      card.dataset.emoji = emoji;
+      card.setAttribute("aria-label", `${emoji}, ${item.count} reactions`);
+      card.setAttribute("aria-pressed", "false");
+      card.append(emoji, el("span", item.mine ? "reaction-count-mine" : "", String(item.count)));
+      counts.append(card);
     }
-    const list = el("div", "huddle-group reaction-overview-list");
-    for (const entry of entries) {
-      list.append(el("div", "row huddle-card reaction-member", avatar(entry.member), el("span", "grow", getConnectionDisplayName(entry.member)), el("span", "reaction-member-emoji", entry.emoji)));
-    }
-    if (!entries.length) list.append(el("p", "center", "No reactions"));
-    sheet.append(el("div", "sheet-handle"), counts, list);
+    drawMembers();
+    sheet.append(el("div", "sheet-handle"), counts, el("hr", "reaction-overview-divider"), list);
     sheet.onclose = () => sheet.remove();
     dismissOnBackdrop(sheet);
     app.append(sheet);
