@@ -362,11 +362,11 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   search.oninput = drawMembers;
   const picker = button("", () => pickIcon((name) => {
     glyph = name;
-    picker.replaceChildren(icon(name || "shape-outline"), el("small", "", "Icon"));
+    picker.replaceChildren(icon(name || "shape"), el("small", "", "Icon"));
     updateActions();
   }, signal), null, "huddle-icon-picker");
   picker.setAttribute("aria-label", "Change huddle icon");
-  picker.append(icon(glyph || "shape-outline"), el("small", "", "Icon"));
+  picker.append(icon(glyph || "shape"), el("small", "", "Icon"));
 
   async function saveChanges() {
     const check = getTopicFormValidation({ title: title.value, selectedConnectionIds: selected, autoArchiveDate: date.value });

@@ -21,7 +21,7 @@ export async function chat({ user, go, signal, connections }, topic) {
     const registration = await navigator.serviceWorker.getRegistration("/");
     for (const notification of (await registration?.getNotifications({ tag: `huddle-${id}` })) || []) notification.close();
   }
-  clearNotification().catch(() => {});
+  clearNotification().catch(() => { });
   const thread = el("div", "thread");
   const text = el("textarea", "");
   text.rows = 1;
@@ -40,23 +40,23 @@ export async function chat({ user, go, signal, connections }, topic) {
   const send = tool("Send", "send", async () => {
     if (!text.value.trim()) return;
     const body = text.value;
-      await messages.createMessage({
-        topicId: id,
-        body,
-        authorId: user.id,
-        authorName: user.displayName,
-        authorAvatarUrl: user.avatarUrl,
-        replyToMessageId: reply,
-      });
-      if (signal.aborted) return;
-      if (text.value === body) {
-        text.value = "";
-        resizeComposer();
-        await messages.clearDraft(id);
-      }
-      reply = undefined;
-      context.replaceChildren();
-      await load(true);
+    await messages.createMessage({
+      topicId: id,
+      body,
+      authorId: user.id,
+      authorName: user.displayName,
+      authorAvatarUrl: user.avatarUrl,
+      replyToMessageId: reply,
+    });
+    if (signal.aborted) return;
+    if (text.value === body) {
+      text.value = "";
+      resizeComposer();
+      await messages.clearDraft(id);
+    }
+    reply = undefined;
+    context.replaceChildren();
+    await load(true);
   });
   send.classList.add("primary");
   // Keep the focused composer active during a touch or mouse press.
@@ -91,13 +91,13 @@ export async function chat({ user, go, signal, connections }, topic) {
     function drawShortcuts(favorites = []) {
       if (!dialog.open) return;
       reactions.replaceChildren();
-      const defaults = ["👍", "❤️", "😂", "🎉", "👀"];
-      for (const emoji of [...new Set([...favorites, ...defaults])].slice(0, 5)) {
+      const defaults = ["❤️", "😂", "😭", "🔥", "👀", "💀"];
+      for (const emoji of [...new Set([...favorites, ...defaults])].slice(0, 6)) {
         const option = button(emoji, async () => { dialog.close(); await react(emoji); }, null, "reaction-shortcut");
         option.setAttribute("aria-label", "React " + emoji);
         reactions.append(option);
       }
-      const more = tool("Choose another reaction", "emoticon-plus-outline", () => {
+      const more = tool("Choose another reaction", "emoticon-plus", () => {
         dialog.close();
         return openEmojiPicker(react, signal);
       });
@@ -105,7 +105,7 @@ export async function chat({ user, go, signal, connections }, topic) {
       reactions.append(more);
     }
     drawShortcuts();
-    messages.reactionFavorites().then(drawShortcuts).catch(() => {});
+    messages.reactionFavorites().then(drawShortcuts).catch(() => { });
     const action = (label, glyph, fn) =>
       (label === "Edit" || label === "Delete" ? own : common).append(
         button(
@@ -133,7 +133,7 @@ export async function chat({ user, go, signal, connections }, topic) {
       );
       text.focus();
     });
-    action("Copy", "content-copy", async () => {
+    action("Copy", "content-duplicate", async () => {
       if (await copyText(m.body)) return;
       const field = el("textarea", "");
       field.value = m.body;
@@ -263,12 +263,12 @@ export async function chat({ user, go, signal, connections }, topic) {
       const person = own
         ? user
         : (connections.find((c) => c.id === first.authorId) ?? {
-            id: first.authorId,
-            displayName: first.authorName,
-            tag: "",
-            phoneNumber: "",
-            avatarUrl: first.authorAvatarUrl,
-          });
+          id: first.authorId,
+          displayName: first.authorName,
+          tag: "",
+          phoneNumber: "",
+          avatarUrl: first.authorAvatarUrl,
+        });
       if (own) block.append(el("small", "", formatMessageTimestamp(first.createdAt)));
       else {
         const author = button(first.authorName, () => personCard(person, go), null, "author");
@@ -276,7 +276,7 @@ export async function chat({ user, go, signal, connections }, topic) {
         block.append(el("div", "row", author, el("small", "", formatMessageTimestamp(first.createdAt))));
       }
       for (const m of group.messages) {
-        const bubble = button("", () => {}, null, "bubble");
+        const bubble = button("", () => { }, null, "bubble");
         bubble.id = "msg-" + m.id;
         bubble.disabled = m.isDeleted;
         if (!m.isDeleted) attachMessageActions(bubble, m);
@@ -291,7 +291,7 @@ export async function chat({ user, go, signal, connections }, topic) {
           updatePreview(original);
           if (!original) messages.listMessageSegment(id, m.replyToMessageId, 1).then((items) => {
             if (!signal.aborted && preview.isConnected) updatePreview(items.find((item) => item.id === m.replyToMessageId));
-          }).catch(() => {});
+          }).catch(() => { });
           block.append(preview);
         }
         bubble.append(m.isDeleted ? "Message deleted" : m.body);
@@ -410,7 +410,7 @@ export async function chat({ user, go, signal, connections }, topic) {
     "visibilitychange",
     () => {
       if (!document.hidden) {
-        clearNotification().catch(() => {});
+        clearNotification().catch(() => { });
         load().catch(report);
       }
     },

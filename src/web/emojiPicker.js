@@ -1,4 +1,4 @@
-import { app, button, dismissOnBackdrop, el, header, input, tool } from './ui.js';
+import { app, button, dismissOnBackdrop, el, input } from './ui.js';
 
 export async function openEmojiPicker(onSelect, signal) {
   const module = await import('@emoji-mart/data');
@@ -12,7 +12,7 @@ export async function openEmojiPicker(onSelect, signal) {
   const error = el('p', 'danger');
   error.setAttribute('role', 'alert');
   scroll.append(canvas);
-  dialog.append(el('div', 'sheet-handle'), header('Choose a reaction', null, tool('Close', 'close', () => dialog.close())), search, error, scroll);
+  dialog.append(el('div', 'sheet-handle'), search, error, scroll);
   let rows = [];
   const aliasesById = {};
   for (const [alias, id] of Object.entries(data.aliases)) (aliasesById[id] ||= []).push(alias);

@@ -8,6 +8,7 @@
   color-scheme: dark;
   --surface: #101514;
   --panel: #202b29;
+  --sheet-card: hsl(166, 14%, 17%);
   --ink: #e0e9e6;
   --muted: #bccbc7;
   --primary: #82d5c7;
@@ -238,12 +239,13 @@ textarea {
 .sheet-handle { width: 32px; height: 4px; margin: 8px auto; border-radius: 4px; background: var(--muted); }
 .bottom-sheet header { min-height: 56px; }
 .sheet-action { min-height: 56px; padding-inline: 16px; }
-.bottom-sheet .huddle-group > .sheet-action { background: hsl(166, 14%, 17%); }
+.bottom-sheet .huddle-group > .sheet-action { background: var(--sheet-card); }
 .sheet-action .mdi { color: var(--primary); }
 .sheet-action.danger, .sheet-action.danger .mdi { color: var(--danger); }
 .reaction-shortcuts { display: flex; gap: 4px; justify-content: space-between; align-items: center; padding: 4px 0 8px; }
-.reaction-shortcut { min-width: 44px; padding: 0; font-size: 1.5rem; }
-.reaction-more { color: var(--muted); filter: grayscale(1); }
+.reaction-shortcut { width: 50px; height: 50px; min-width: 0; padding: 0; font-size: 1.5rem; background: var(--sheet-card); border-radius: 12px; }
+.reaction-more { flex: 0 1 50px; width: 50px; height: 50px; min-width: 0; color: var(--muted); background: var(--sheet-card); border-radius: 12px; }
+.reaction-more .mdi { filter: grayscale(1); }
 .emoji-picker { height: 90dvh; max-height: 90dvh; display: flex; flex-direction: column; gap: 8px; }
 .emoji-picker:not([open]) { display: none; }
 .emoji-picker header { flex: none; }
@@ -367,10 +369,11 @@ article {
 .message-entry { display: flex; flex-direction: column; align-items: flex-start; max-width: 85%; }
 .mine .message-entry { align-items: flex-end; }
 .message-entry .bubble { max-width: 100%; }
-.reaction-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.reaction-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 12px; }
 .mine .reaction-bar { justify-content: flex-end; }
-.reaction-chip { min-height: 32px; padding: 2px 10px; background: var(--panel); color: var(--ink); font-size: 0.85rem; }
-.reaction-chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.reaction-chip { min-height: 24px; padding: 0 4px; background: transparent; color: #d3d3d3; font-size: 0.75rem; }
+.reaction-chip[aria-pressed="true"] { background: transparent; color: var(--primary); }
+.reaction-chip:hover { background: transparent; }
 .quote {
   font-size: 0.875rem;
   color: var(--muted);
