@@ -193,6 +193,60 @@ export async function chat({ user, go, signal, connections }, topic) {
     });
   }
 
+  async function showReactionOverview(message) {
+    const entries = await messages.reactionOverview(id, message.id);
+    if (signal.aborted) return;
+    const sheet = el("dialog", "bottom-sheet reaction-overview");
+    sheet.setAttribute("aria-label", "Reaction overview");
+    const summary = new Map();
+    for (const entry of entries) {
+      const item = summary.get(entry.emoji) || { count: 0, mine: false };
+      item.count++;
+      item.mine ||= entry.mine;
+      summary.set(entry.emoji, item);
+    }
+    const counts = el("div", "reaction-overview-summary");
+    for (const [emoji, item] of summary) {
+      counts.append(el("span", "reaction-overview-total", emoji, " ", el("span", item.mine ? "reaction-count-mine" : "", String(item.count))));
+    }
+    const list = el("div", "huddle-group reaction-overview-list");
+    for (const entry of entries) {
+      list.append(el("div", "row huddle-card reaction-member", avatar(entry.member), el("span", "grow", getConnectionDisplayName(entry.member)), el("span", "reaction-member-emoji", entry.emoji)));
+    }
+    if (!entries.length) list.append(el("p", "center", "No reactions"));
+    sheet.append(el("div", "sheet-handle"), counts, list);
+    sheet.onclose = () => sheet.remove();
+    dismissOnBackdrop(sheet);
+    app.append(sheet);
+    sheet.showModal();
+  }
+
+  function attachReactionOverview(chip, message) {
+    let timer, start, suppress = false;
+    const cancel = () => { clearTimeout(timer); timer = undefined; };
+    chip.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      cancel(); suppress = false; start = { x: event.clientX, y: event.clientY };
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (signal.aborted || !chip.isConnected) return;
+        suppress = true;
+        showReactionOverview(message).catch(report);
+      }, 500);
+    });
+    chip.addEventListener("pointermove", (event) => {
+      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancel();
+    });
+    for (const name of ["pointerup", "pointercancel", "pointerleave"]) chip.addEventListener(name, cancel);
+    chip.addEventListener("contextmenu", (event) => {
+      event.preventDefault(); cancel();
+      if (!suppress) { suppress = true; showReactionOverview(message).catch(report); }
+    });
+    chip.addEventListener("click", (event) => {
+      if (suppress) { event.preventDefault(); event.stopImmediatePropagation(); suppress = false; }
+    }, true);
+  }
+
   async function jump(target) {
     let node = document.getElementById("msg-" + target);
     while (!node) {
@@ -306,6 +360,7 @@ export async function chat({ user, go, signal, connections }, topic) {
             }, null, "reaction-chip");
             chip.setAttribute("aria-pressed", String(reaction.mine));
             chip.setAttribute("aria-label", `${reaction.emoji}, ${reaction.count} reactions`);
+            attachReactionOverview(chip, m);
             bar.append(chip);
           }
           entry.append(bar);

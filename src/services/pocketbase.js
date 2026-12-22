@@ -23,7 +23,8 @@ const invalidatedByAction = {
   "send": ["topics", "topic", "messages"],
   "edit": ["topics", "topic", "messages"],
   "delete-message": ["topics", "topic", "messages"],
-  "toggle-reaction": ["messages", "reaction-favorites"],
+  "toggle-reaction": ["messages", "reaction-favorites", "reaction-overview"],
+  "reaction-overview": [],
   "leave": ["topics", "abandoned", "topic", "messages"],
   "rejoin": ["contacts", "topics", "abandoned", "topic", "messages"],
 };
@@ -57,8 +58,8 @@ export async function request(action, body = {}) {
 export function subscribe(onChange, topicId) {
   return pb.collection("memberships").subscribe("*", (event) => {
     cache.invalidate(event.action === "create" || event.record.status !== "active"
-      ? ["contacts", "topics", "abandoned", "topic", "messages"]
-      : ["topics", "topic", "messages"]);
+      ? ["contacts", "topics", "abandoned", "topic", "messages", "reaction-overview"]
+      : ["topics", "topic", "messages", "reaction-overview"]);
     if (!topicId || event.record.topic === topicId) onChange(event.record);
   });
 }

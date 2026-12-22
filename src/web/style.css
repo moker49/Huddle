@@ -374,6 +374,11 @@ article {
 .reaction-chip { min-height: 24px; padding: 0 4px; background: transparent; color: #d3d3d3; font-size: 0.75rem; }
 .reaction-chip[aria-pressed="true"] { background: transparent; color: var(--primary); }
 .reaction-chip:hover { background: transparent; }
+.reaction-overview-summary { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-radius: 16px; background: var(--sheet-card); }
+.reaction-overview-total { color: #d3d3d3; font-size: 0.875rem; white-space: nowrap; }
+.reaction-count-mine { color: var(--primary); }
+.reaction-member { min-height: 56px; }
+.reaction-member-emoji { margin-left: auto; font-size: 1.4rem; }
 .quote {
   font-size: 0.875rem;
   color: var(--muted);

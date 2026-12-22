@@ -86,6 +86,10 @@ try {
   await call(a, "toggle-reaction", { topicId: topic.id, messageId: sent.id, emoji: "👍" });
   assert.equal((await call(b, "topic", { topicId: topic.id })).topic.unreadCount, unreadBeforeReactions);
   let reacted = (await call(b, "messages", { topicId: topic.id })).find((message) => message.id === sent.id);
+  const reactionOverview = await call(b, "reaction-overview", { topicId: topic.id, messageId: sent.id });
+  assert.equal(reactionOverview.length, 3);
+  assert.ok(reactionOverview.some((entry) => entry.emoji === "❤️" && entry.mine && entry.member.displayName === "Cam"));
+  assert.ok(reactionOverview.some((entry) => entry.emoji === "👍" && !entry.mine && entry.member.displayName === "Alex"));
   assert.deepEqual(reacted.reactions.find((reaction) => reaction.emoji === "👍"), { emoji: "👍", count: 2, mine: true });
   assert.equal(reacted.reactions.find((reaction) => reaction.emoji === "❤️").mine, true);
   await call(b, "toggle-reaction", { topicId: topic.id, messageId: sent.id, emoji: "👍" });
@@ -131,6 +135,7 @@ try {
   assert.equal((await call(b, "topic", { topicId: topic.id })).topic.unreadCount, 1);
   await call(c, "leave", { topicId: topic.id });
   await assert.rejects(call(c, "toggle-reaction", { topicId: topic.id, messageId: sent.id, emoji: "👍" }), { status: 403 });
+  await assert.rejects(call(c, "reaction-overview", { topicId: topic.id, messageId: sent.id }), { status: 403 });
   await assert.rejects(c.collection("message_reactions").getFullList(), { status: 403 });
   const profile = await call(b, "profile");
   assert.equal(profile.id, ghost.id);

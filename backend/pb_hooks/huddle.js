@@ -274,6 +274,15 @@ module.exports = function handle(db, me, action, input) {
       reactions: Object.values(grouped),
     };
   }
+  if (action === "reaction-overview") {
+    const target = getMessage(text(input.messageId));
+    check(!target.getString("deleted") && !target.getString("activity"), "Reactions unavailable.");
+    return rows("message_reactions", "message={:message}", { message: target.id }, "emoji").map((reaction) => {
+      const member = profile(reaction.getString("person"));
+      return { emoji: reaction.getString("emoji"), mine: reaction.getString("person") === me,
+        member: member ? person(member) : { id: reaction.getString("person"), displayName: "Unknown member", tag: "", phoneNumber: "" } };
+    });
+  }
   if (action === "toggle-reaction") {
     const target = getMessage(text(input.messageId));
     check(!target.getString("deleted") && !target.getString("activity"), "Cannot react to this message.");

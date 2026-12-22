@@ -342,6 +342,7 @@ export class PocketBaseMessageService {
     return mapPocketBaseMessage(await request("toggle-reaction", { topicId, messageId, emoji }));
   }
   async reactionFavorites() { return request("reaction-favorites"); }
+  async reactionOverview(topicId, messageId) { return request("reaction-overview", { topicId, messageId }); }
   async createActivity(_input) {
     throw new Error("Huddle activities are created with huddle changes.");
   }
