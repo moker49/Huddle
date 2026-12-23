@@ -23,6 +23,7 @@ export async function chat({ user, go, signal, connections }, topic) {
   }
   clearNotification().catch(() => { });
   const thread = el("div", "thread");
+  const pendingReactions = new Map();
   const text = el("textarea", "");
   text.rows = 1;
   text.placeholder = text.ariaLabel = "Message";
@@ -85,10 +86,7 @@ export async function chat({ user, go, signal, connections }, topic) {
     dismissOnBackdrop(dialog);
     app.append(dialog);
     dialog.showModal();
-    async function react(emoji) {
-      await messages.toggleReaction(id, m.id, emoji);
-      if (!signal.aborted) await load();
-    }
+    function react(emoji) { toggleReaction(m, emoji); }
     function drawShortcuts(favorites = []) {
       if (!dialog.open) return;
       reactions.replaceChildren();
@@ -192,6 +190,64 @@ export async function chat({ user, go, signal, connections }, topic) {
       if (event.detail === 0 && !opened) actions(message);
       opened = false;
     });
+  }
+
+  function applyReactionToggle(reactions, emoji) {
+    const next = reactions.map((reaction) => ({ ...reaction }));
+    const index = next.findIndex((reaction) => reaction.emoji === emoji);
+    if (index < 0) next.push({ emoji, count: 1, mine: true });
+    else if (next[index].mine) {
+      next[index].count--;
+      next[index].mine = false;
+      if (!next[index].count) next.splice(index, 1);
+    } else {
+      next[index].count++;
+      next[index].mine = true;
+    }
+    return next;
+  }
+  function renderReactions(entry, message, reactions) {
+    entry.querySelector(":scope > .reaction-bar")?.remove();
+    if (!reactions.length) return;
+    const bar = el("div", "reaction-bar");
+    for (const reaction of reactions) {
+      const chip = button(reaction.emoji, () => toggleReaction(message, reaction.emoji), null, "reaction-chip");
+      if (reaction.count > 1) chip.append(el("span", "", String(reaction.count)));
+      chip.setAttribute("aria-pressed", String(reaction.mine));
+      chip.setAttribute("aria-label", `${reaction.emoji}, ${reaction.count} reactions`);
+      attachReactionOverview(chip, message);
+      bar.append(chip);
+    }
+    entry.append(bar);
+  }
+  function updateOptimisticReactions(messageId, state) {
+    state.reactions = state.queue.reduce(applyReactionToggle, state.confirmed);
+    const entry = document.getElementById("msg-" + messageId)?.closest(".message-entry");
+    if (entry) renderReactions(entry, state.message, state.reactions);
+  }
+  function toggleReaction(message, emoji) {
+    let state = pendingReactions.get(message.id);
+    if (!state) {
+      state = { message, confirmed: message.reactions || [], queue: [], running: false };
+      pendingReactions.set(message.id, state);
+    }
+    state.queue.push(emoji);
+    updateOptimisticReactions(message.id, state);
+    if (!state.running) processReactionQueue(message.id, state);
+  }
+  async function processReactionQueue(messageId, state) {
+    state.running = true;
+    while (state.queue.length && !signal.aborted) {
+      const emoji = state.queue[0];
+      try {
+        const updated = await messages.toggleReaction(id, messageId, emoji);
+        state.confirmed = updated.reactions;
+      } catch (error) { if (!signal.aborted) report(error); }
+      state.queue.shift();
+      if (!signal.aborted) updateOptimisticReactions(messageId, state);
+    }
+    pendingReactions.delete(messageId);
+    if (!signal.aborted) load().catch(report);
   }
 
   async function showReactionOverview(message) {
@@ -374,21 +430,7 @@ export async function chat({ user, go, signal, connections }, topic) {
         bubble.append(m.isDeleted ? "Message deleted" : m.body);
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
         entry.append(bubble);
-        if (!m.isDeleted && m.reactions?.length) {
-          const bar = el("div", "reaction-bar");
-          for (const reaction of m.reactions) {
-            const chip = button(reaction.emoji, async () => {
-              await messages.toggleReaction(id, m.id, reaction.emoji);
-              if (!signal.aborted) await load();
-            }, null, "reaction-chip");
-            if (reaction.count > 1) chip.append(el("span", "", String(reaction.count)));
-            chip.setAttribute("aria-pressed", String(reaction.mine));
-            chip.setAttribute("aria-label", `${reaction.emoji}, ${reaction.count} reactions`);
-            attachReactionOverview(chip, m);
-            bar.append(chip);
-          }
-          entry.append(bar);
-        }
+        if (!m.isDeleted) renderReactions(entry, m, pendingReactions.get(m.id)?.reactions || m.reactions || []);
         messageList.append(entry);
       }
       thread.append(block);
