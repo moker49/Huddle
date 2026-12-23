@@ -106,9 +106,29 @@ export async function home({ go, user, connections, filters, signal }) {
   const create = button("Create huddle", () => go("/topics/new"), "plus", "primary fab");
   const selected = filters.selected;
   const pressTimers = new Set();
+  const pendingTopics = new Map();
   let all = [], preferences,
     timer,
     version = 0;
+  function updateTopicOptimistically(topic, values, send) {
+    let state = pendingTopics.get(topic.id);
+    if (!state) { state = { values: {}, queue: [], running: false }; pendingTopics.set(topic.id, state); }
+    Object.assign(state.values, values);
+    state.queue.push(send);
+    Object.assign(topic, values);
+    draw();
+    if (!state.running) processTopicChanges(topic.id, state);
+  }
+  async function processTopicChanges(topicId, state) {
+    state.running = true;
+    while (state.queue.length) {
+      try { await state.queue[0](); }
+      catch (error) { if (!signal.aborted) report(error); }
+      state.queue.shift();
+    }
+    pendingTopics.delete(topicId);
+    if (!signal.aborted) load().catch(report);
+  }
   function showActions(topic) {
     const sheet = el("dialog", "bottom-sheet");
     sheet.setAttribute("aria-label", "Huddle actions");
@@ -119,21 +139,21 @@ export async function home({ go, user, connections, filters, signal }) {
     const category = isTopicArchived(topic.autoArchiveAt) ? "archived" : "active";
     const enabled = topic.notificationOverride ? topic.notificationOverride === "on" : preferences[category];
     const notificationAction = action(enabled ? "Disable notifications" : "Enable notifications", enabled ? "bell-off" : "bell", async () => {
-      await setNotificationOverride(topic.id, enabled ? "off" : "on");
-      if (!signal.aborted) await load();
+      const value = enabled ? "off" : "on";
+      updateTopicOptimistically(topic, { notificationOverride: value }, () => setNotificationOverride(topic.id, value));
     });
     const notificationRow = el("div", "row notification-sheet-row", notificationAction);
     if (topic.notificationOverride) notificationRow.append(tool("Use category default", "cog-refresh", async () => {
       sheet.close();
-      try { await setNotificationOverride(topic.id, null); if (!signal.aborted) await load(); } catch (err) { report(err); }
+      updateTopicOptimistically(topic, { notificationOverride: null }, () => setNotificationOverride(topic.id, null));
     }));
     sheet.append(
       el("div", "sheet-handle"),
       el("div", "huddle-group",
       notificationRow,
       action(topic.isPinned ? "Unpin" : "Pin", "pin", async () => {
-        await topics.setTopicPinned(topic.id, !topic.isPinned);
-        if (!signal.aborted) await load();
+        const pinned = !topic.isPinned;
+        updateTopicOptimistically(topic, { isPinned: pinned }, () => topics.setTopicPinned(topic.id, pinned));
       }),
       action("Settings", "cog", () => go("/topics/" + topic.id + "/settings"))),
       el("div", "huddle-group",
@@ -223,7 +243,7 @@ export async function home({ go, user, connections, filters, signal }) {
       connections = updated;
       if (connections.length && !create.isConnected) app.append(create);
     }
-    all = data;
+    all = data.map((topic) => ({ ...topic, ...pendingTopics.get(topic.id)?.values }));
     draw();
   }
   search.oninput = draw;

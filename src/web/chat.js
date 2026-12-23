@@ -11,8 +11,11 @@ import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
 import { onDataUpdate } from "../services/pocketbase.js";
+import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
 import { openEmojiPicker } from "./emojiPicker.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
+
+const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
 
 export async function chat({ user, go, signal, connections }, topic) {
   const id = topic.id;
@@ -24,6 +27,8 @@ export async function chat({ user, go, signal, connections }, topic) {
   clearNotification().catch(() => { });
   const thread = el("div", "thread");
   const pendingReactions = new Map();
+  const pendingEdits = new Map();
+  let pendingPin = false;
   const text = el("textarea", "");
   text.rows = 1;
   text.placeholder = text.ariaLabel = "Message";
@@ -38,27 +43,19 @@ export async function chat({ user, go, signal, connections }, topic) {
     pinned = topic.pinnedMessageId,
     initialUnreadId,
     version = 0,
-    limit = 50;
-  const send = tool("Send", "send", async () => {
+    limit = 50,
+    lastPage;
+  const send = tool("Send", "send", () => {
     if (!text.value.trim()) return;
     const body = text.value;
-    await messages.createMessage({
-      topicId: id,
-      body,
-      authorId: user.id,
-      authorName: user.displayName,
-      authorAvatarUrl: user.avatarUrl,
-      replyToMessageId: reply,
-    });
-    if (signal.aborted) return;
-    if (text.value === body) {
-      text.value = "";
-      resizeComposer();
-      await messages.clearDraft(id);
-    }
+    const replyToMessageId = reply;
+    text.value = "";
+    resizeComposer();
+    messages.clearDraft(id).catch(report);
     reply = undefined;
     context.replaceChildren();
-    await load(true);
+    outbox.enqueue(user.id, { topicId: id, body: body.trim(), authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
+    thread.scrollTop = thread.scrollHeight;
   });
   send.classList.add("primary");
   // Keep the focused composer active during a touch or mouse press.
@@ -145,21 +142,31 @@ export async function chat({ user, go, signal, connections }, topic) {
     });
     action(pinned === m.id ? "Unpin" : "Pin", "pin", async () => {
       const next = pinned === m.id ? undefined : m.id;
-      await topics.setPinnedMessage(id, next);
+      const previous = pinned;
       pinned = next;
-      await load();
+      pendingPin = true;
+      if (lastPage) renderPage(lastPage);
+      try { await topics.setPinnedMessage(id, next); }
+      catch (error) { pinned = previous; report(error); }
+      finally { pendingPin = false; if (!signal.aborted) load().catch(report); }
     });
     if (m.authorId === user.id) {
       action("Edit", "pencil", async () => {
         const body = await editTextDialog("Edit message", m.body);
         if (body == null || body === m.body) return;
-        await messages.updateMessage(m.id, body, id);
-        await load();
+        pendingEdits.set(m.id, { body: body.trim(), editedAt: new Date().toISOString() });
+        if (lastPage) renderPage(lastPage);
+        try { await messages.updateMessage(m.id, body, id); }
+        catch (error) { report(error); }
+        finally { pendingEdits.delete(m.id); if (!signal.aborted) load().catch(report); }
       });
       action("Delete", "delete", async () => {
         if (!(await confirmDialog("Delete message?", "Delete this message?", "Delete"))) return;
-        await messages.deleteMessage(m.id, id);
-        await load();
+        pendingEdits.set(m.id, { isDeleted: true });
+        if (lastPage) renderPage(lastPage);
+        try { await messages.deleteMessage(m.id, id); }
+        catch (error) { report(error); }
+        finally { pendingEdits.delete(m.id); if (!signal.aborted) load().catch(report); }
       });
     }
   }
@@ -351,6 +358,16 @@ export async function chat({ user, go, signal, connections }, topic) {
       initialUnreadId = page.messages.find((message) => message.isUnread)?.id;
     }
     if (signal.aborted || request !== version) return;
+    lastPage = page;
+    renderPage(page, bottom, older);
+    if (thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
+      if (page.messages.length) await topics.markTopicRead(id, page.messages.at(-1).id);
+      topic.unreadCount = 0;
+      refreshUnreadBadge();
+    }
+  }
+  function renderPage(sourcePage, bottom = false, older = false) {
+    const page = { ...sourcePage, messages: outbox.merge(user.id, id, sourcePage.messages).map((message) => ({ ...message, ...pendingEdits.get(message.id) })) };
     const byId = new Map(page.messages.map((m) => [m.id, m]));
     const gap = thread.scrollHeight - thread.scrollTop;
     const follow = gap - thread.clientHeight < 48;
@@ -411,8 +428,8 @@ export async function chat({ user, go, signal, connections }, topic) {
         const bubble = button("", () => { }, null, "bubble");
         bubble.id = "msg-" + m.id;
         if (m.id === highlightedMessageId) bubble.classList.add("message-highlight");
-        bubble.disabled = m.isDeleted;
-        if (!m.isDeleted) attachMessageActions(bubble, m);
+        bubble.disabled = m.isDeleted || m.status === "sending" || m.status === "failed";
+        if (!bubble.disabled) attachMessageActions(bubble, m);
         if (m.replyToMessageId && !m.isDeleted) {
           const original = byId.get(m.replyToMessageId);
           const preview = button("", () => jump(m.replyToMessageId), null, "reply-preview");
@@ -430,7 +447,10 @@ export async function chat({ user, go, signal, connections }, topic) {
         bubble.append(m.isDeleted ? "Message deleted" : m.body);
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
         entry.append(bubble);
-        if (!m.isDeleted) renderReactions(entry, m, pendingReactions.get(m.id)?.reactions || m.reactions || []);
+        if (m.status === "failed") {
+          entry.append(el("div", "row message-send-status", el("small", "", "Not sent"), button("Try again", () => outbox.retry(m.id), null, "message-send-retry")));
+        }
+        if (!m.isDeleted && !m.status) renderReactions(entry, m, pendingReactions.get(m.id)?.reactions || m.reactions || []);
         messageList.append(entry);
       }
       thread.append(block);
@@ -438,12 +458,9 @@ export async function chat({ user, go, signal, connections }, topic) {
     if (bottom && boundary && thread.isConnected) boundary.scrollIntoView({ block: "center" });
     else if (older) thread.scrollTop = thread.scrollHeight - gap;
     else if (bottom || follow) thread.scrollTop = thread.scrollHeight;
-    if (thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
-      if (page.messages.length) await topics.markTopicRead(id, page.messages.at(-1).id);
-      topic.unreadCount = 0;
-      refreshUnreadBadge();
-    }
   }
+  const stopOutbox = outbox.subscribe(() => { if (!signal.aborted && lastPage) renderPage(lastPage); });
+  signal.addEventListener("abort", stopOutbox, { once: true });
 
   await load(true);
   if (signal.aborted) return;
@@ -492,7 +509,7 @@ export async function chat({ user, go, signal, connections }, topic) {
   function applyTopicUpdate(current) {
     if (signal.aborted) return;
     if (!current) return go("/", true);
-    pinned = current.pinnedMessageId;
+    if (!pendingPin) pinned = current.pinnedMessageId;
     Object.assign(topic, current);
     const heading = app.querySelector("h1");
     if (heading) heading.textContent = current.title;
@@ -517,7 +534,7 @@ export async function chat({ user, go, signal, connections }, topic) {
       if (current.memberIds.some((key) => !topic.memberIds.includes(key)))
         connections = await connectionService.listConnections();
       if (signal.aborted || membership.revision !== lastRevision) return;
-      pinned = current.pinnedMessageId;
+      if (!pendingPin) pinned = current.pinnedMessageId;
       Object.assign(topic, current);
       app.querySelector("h1").textContent = topic.title;
       await load();

@@ -534,3 +534,6 @@ article {
 .notification-sheet-row { align-items: stretch; }
 .notification-sheet-row > .sheet-action { flex: 1; }
 .notification-sheet-row > .tool { width: 56px; height: auto; min-height: 56px; border-radius: 0 16px 4px 0; }
+
+.message-send-status { color: var(--danger); font-size: 0.75rem; }
+.message-send-retry { min-height: 32px; padding: 0 8px; font-size: 0.75rem; }

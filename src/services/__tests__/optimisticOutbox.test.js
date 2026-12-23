@@ -1,0 +1,44 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createOptimisticOutbox } from "../optimisticOutbox.js";
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+test("sends render immediately, retain order, and reconcile server records", async () => {
+  const releases = [];
+  const outbox = createOptimisticOutbox((input) => new Promise((resolve) => releases.push(() => resolve({ id: input.body, topicId: input.topicId, body: input.body }))));
+  outbox.enqueue("user", { topicId: "topic", body: "first" });
+  outbox.enqueue("user", { topicId: "topic", body: "second" });
+  assert.deepEqual(outbox.merge("user", "topic", []).map((message) => message.status), ["sending", "sending"]);
+  assert.deepEqual(outbox.merge("another-user", "topic", []), []);
+  await tick();
+  assert.equal(releases.length, 1);
+  releases[0]();
+  await tick();
+  assert.equal(releases.length, 2);
+  const first = { id: "first", body: "first" };
+  assert.deepEqual(outbox.merge("user", "topic", [first]).map((message) => message.body), ["first", "second"]);
+  releases[1]();
+  await tick();
+  assert.equal(outbox.merge("user", "topic", [first, { id: "second", body: "second" }]).length, 2);
+});
+test("failed sends retain their text until explicitly removed", async () => {
+  const outbox = createOptimisticOutbox(async () => { throw Error("offline"); });
+  const item = outbox.enqueue("user", { topicId: "topic", body: "keep this" });
+  await tick();
+  assert.equal(outbox.merge("user", "topic", [])[0].status, "failed");
+  assert.equal(outbox.merge("user", "topic", [])[0].body, "keep this");
+  outbox.remove(item.id);
+  assert.deepEqual(outbox.merge("user", "topic", []), []);
+});
+
+test("retry keeps the failed message visible and resends its reply target", async () => {
+  const calls = [];
+  const outbox = createOptimisticOutbox(async (input) => { calls.push(input); if (calls.length === 1) throw Error("offline"); return { id: "saved", ...input }; });
+  const item = outbox.enqueue("user", { topicId: "topic", body: "hello", replyToMessageId: "original" });
+  await tick();
+  outbox.retry(item.id);
+  assert.equal(outbox.merge("user", "topic", [])[0].status, "sending");
+  await tick();
+  assert.equal(calls[1].replyToMessageId, "original");
+  assert.equal(outbox.merge("user", "topic", [])[0].status, "confirmed");
+});
