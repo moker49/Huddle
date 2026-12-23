@@ -341,7 +341,10 @@ export async function chat({ user, go, signal, connections }, topic) {
       const author = button(first.authorName, () => personCard(person, go), null, "author");
       author.prepend(avatar(person));
       block.append(el("div", "row", author, el("small", "message-timestamp", formatMessageTimestamp(first.createdAt))));
+      const messageList = el("div", "message-list");
+      block.append(messageList);
       for (const m of group.messages) {
+        const entry = el("div", "message-entry");
         const bubble = button("", () => { }, null, "bubble");
         bubble.id = "msg-" + m.id;
         bubble.disabled = m.isDeleted;
@@ -358,11 +361,11 @@ export async function chat({ user, go, signal, connections }, topic) {
           if (!original) messages.listMessageSegment(id, m.replyToMessageId, 1).then((items) => {
             if (!signal.aborted && preview.isConnected) updatePreview(items.find((item) => item.id === m.replyToMessageId));
           }).catch(() => { });
-          block.append(preview);
+          entry.append(preview);
         }
         bubble.append(m.isDeleted ? "Message deleted" : m.body);
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
-        const entry = el("div", "message-entry", bubble);
+        entry.append(bubble);
         if (!m.isDeleted && m.reactions?.length) {
           const bar = el("div", "reaction-bar");
           for (const reaction of m.reactions) {
@@ -378,7 +381,7 @@ export async function chat({ user, go, signal, connections }, topic) {
           }
           entry.append(bar);
         }
-        block.append(entry);
+        messageList.append(entry);
       }
       thread.append(block);
     }
