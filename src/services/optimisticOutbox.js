@@ -56,7 +56,18 @@ export function createOptimisticOutbox(send) {
       else extra.push(item);
     }
     persist();
-    return [...messages, ...extra];
+    if (!extra.length) return messages;
+    // Preserve server sequence and insert local sends at their original timestamps.
+    extra.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    const merged = [];
+    let next = 0;
+    for (const message of messages) {
+      while (next < extra.length && Date.parse(extra[next].createdAt) < Date.parse(message.createdAt)) {
+        merged.push(extra[next++]);
+      }
+      merged.push(message);
+    }
+    return merged.concat(extra.slice(next));
   }
   function remove(id) { items.delete(id); emit(); }
   function subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }

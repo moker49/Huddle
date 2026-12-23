@@ -3,6 +3,17 @@ import assert from "node:assert/strict";
 import { createOptimisticOutbox } from "../optimisticOutbox.js";
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+test("failed messages stay between earlier and later messages after refresh and retry", () => {
+  const outbox = createOptimisticOutbox(async () => {});
+  const failed = outbox.enqueue("user", { topicId: "topic", body: "$#@", simulateFailure: true });
+  const time = Date.parse(failed.createdAt);
+  const before = { id: "before", createdAt: new Date(time - 1000).toISOString() };
+  const after = { id: "after", createdAt: new Date(time + 1000).toISOString() };
+  const history = [before, after];
+  assert.deepEqual(outbox.merge("user", "topic", history), [before, failed, after]);
+  outbox.retry(failed.id);
+  assert.deepEqual(outbox.merge("user", "topic", history), [before, failed, after]);
+});
 test("sends render immediately, retain order, and reconcile server records", async () => {
   const releases = [];
   const outbox = createOptimisticOutbox((input) => new Promise((resolve) => releases.push(() => resolve({ id: input.body, topicId: input.topicId, body: input.body }))));
