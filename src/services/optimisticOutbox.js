@@ -19,10 +19,11 @@ export function createOptimisticOutbox(send) {
   }
   function emit() { persist(); for (const listener of listeners) listener(); }
   function enqueue(account, input) {
-    const item = { ...input, id: `pending-${Date.now()}-${++sequence}`, createdAt: new Date().toISOString(), kind: "user", reactions: [], status: "sending", account };
+    const clientRequestId = globalThis.crypto.randomUUID();
+    const item = { ...input, clientRequestId, id: `pending-${Date.now()}-${++sequence}`, createdAt: new Date().toISOString(), kind: "user", reactions: [], status: "sending", account };
     items.set(item.id, item);
     emit();
-    sendItem(item, input);
+    sendItem(item, { ...input, clientRequestId });
     return item;
   }
   function sendItem(item, input) {
@@ -34,18 +35,19 @@ export function createOptimisticOutbox(send) {
   }
   function retry(id) {
     const item = items.get(id);
-    if (!item || item.status !== "failed") return;
+    if (!item || item.status !== "failed" || !item.clientRequestId) return;
     item.status = "sending";
     emit();
-    const { topicId, body, authorId, authorName, authorAvatarUrl, replyToMessageId } = item;
-    sendItem(item, { topicId, body, authorId, authorName, authorAvatarUrl, replyToMessageId });
+    const { topicId, body, authorId, authorName, authorAvatarUrl, replyToMessageId, clientRequestId } = item;
+    sendItem(item, { topicId, body, authorId, authorName, authorAvatarUrl, replyToMessageId, clientRequestId });
   }
   function merge(account, topicId, messages) {
     const ids = new Set(messages.map((message) => message.id));
+    const requests = new Set(messages.map((message) => message.clientRequestId).filter(Boolean));
     const extra = [];
     for (const [key, item] of items) {
       if (item.account !== account || item.topicId !== topicId) continue;
-      if (item.status === "confirmed" && ids.has(item.id)) items.delete(key);
+      if ((item.status === "confirmed" && ids.has(item.id)) || (item.clientRequestId && requests.has(item.clientRequestId))) items.delete(key);
       else extra.push(item);
     }
     persist();

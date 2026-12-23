@@ -9,7 +9,7 @@ routerAdd(
     e.app.runInTransaction((tx) => {
       result = handle(tx, e.auth.getString("principal"), action, input);
     });
-    if (action === "send" && result && result.huddle_id) {
+    if (action === "send" && result && result.huddle_id && !result.already_sent) {
       try {
         const members = e.app.findRecordsByFilter("memberships", "topic={:topic} && status='active' && person!={:sender}", "", 0, 0, { topic: result.huddle_id, sender: e.auth.getString("principal") });
         const notifications = [];

@@ -60,6 +60,7 @@ try {
   );
   await create(anon, "#1", "Alex");
   const a = new PocketBase(url);
+  a.autoCancellation(false);
   await a.collection("users").authWithPassword("#1", "password123");
   const call = (pb, action, data = {}) =>
     pb.send("/api/huddle/" + action, { method: "POST", body: data });
@@ -80,8 +81,18 @@ try {
   await b.send("/api/push/subscribe", { method: "POST", body: subscription });
   await assert.rejects(a.send("/api/push/subscribe", { method: "POST", body: subscription }), { status: 403 });
   assert.deepEqual(await call(b, "notification-preferences"), { active: true, archived: false });
-  await call(a, "send", { topicId: topic.id, body: "Default active notifications" });
+  const originalRequest = { topicId: topic.id, body: "Default active notifications", clientRequestId: "test-retry-identifier" };
+  const original = await call(a, "send", originalRequest);
+  const repeated = await call(a, "send", originalRequest);
+  assert.equal(repeated.id, original.id);
+  assert.equal(repeated.already_sent, true);
   assert.equal(queuedPushes.length, 1);
+  assert.equal((await call(a, "messages", { topicId: topic.id })).filter((entry) => entry.client_request_id === originalRequest.clientRequestId).length, 1);
+  assert.equal((await call(b, "messages", { topicId: topic.id })).find((entry) => entry.id === original.id).client_request_id, null);
+  const concurrentRequest = { topicId: topic.id, body: "Concurrent retry", clientRequestId: "concurrent-retry-identifier" };
+  const [firstAttempt, secondAttempt] = await Promise.all([call(a, "send", concurrentRequest), call(a, "send", concurrentRequest)]);
+  assert.equal(firstAttempt.id, secondAttempt.id);
+  assert.equal(queuedPushes.length, 2);
   queuedPushes.length = 0;
   const sent = await call(a, "send", { topicId: topic.id, body: "Private text" });
   const unreadBeforeReactions = (await call(b, "topic", { topicId: topic.id })).topic.unreadCount;

@@ -40,5 +40,15 @@ test("retry keeps the failed message visible and resends its reply target", asyn
   assert.equal(outbox.merge("user", "topic", [])[0].status, "sending");
   await tick();
   assert.equal(calls[1].replyToMessageId, "original");
+  assert.equal(calls[1].clientRequestId, calls[0].clientRequestId);
   assert.equal(outbox.merge("user", "topic", [])[0].status, "confirmed");
+});
+
+test("a server message reconciles a lost response by its request identifier", async () => {
+  const outbox = createOptimisticOutbox(async () => { throw Error("response lost"); });
+  const item = outbox.enqueue("user", { topicId: "topic", body: "hello" });
+  await tick();
+  const serverMessage = { id: "saved", clientRequestId: item.clientRequestId, body: "hello" };
+  assert.deepEqual(outbox.merge("user", "topic", [serverMessage]), [serverMessage]);
+  assert.deepEqual(outbox.merge("user", "topic", []), []);
 });

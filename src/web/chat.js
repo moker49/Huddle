@@ -448,7 +448,10 @@ export async function chat({ user, go, signal, connections }, topic) {
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
         entry.append(bubble);
         if (m.status === "failed") {
-          entry.append(el("div", "row message-send-status", el("small", "", "Not sent"), button("Try again", () => outbox.retry(m.id), null, "message-send-retry")));
+          if (m.clientRequestId) entry.append(el("div", "row message-send-status", el("small", "", "Not sent"), button("Try again", () => outbox.retry(m.id), null, "message-send-retry")));
+          else entry.append(el("div", "row message-send-status", el("small", "", "Older message: retry unavailable"), button("Copy text", async () => {
+            if (!(await copyText(m.body))) throw Error("Could not copy message text.");
+          }, null, "message-send-retry")));
         }
         if (!m.isDeleted && !m.status) renderReactions(entry, m, pendingReactions.get(m.id)?.reactions || m.reactions || []);
         messageList.append(entry);

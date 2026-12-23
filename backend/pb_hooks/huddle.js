@@ -168,7 +168,7 @@ module.exports = function handle(db, me, action, input) {
     }
   }
   const name = self.getString("displayName");
-  function append(body, activity = "", reply = "") {
+  function append(body, activity = "", reply = "", clientRequestId = "") {
     const seq = h.getInt("sequence") + 1;
     h.set("sequence", seq);
     return save("messages", null, {
@@ -179,6 +179,7 @@ module.exports = function handle(db, me, action, input) {
       reply,
       author: me,
       authorName: name,
+      clientRequestId,
       stamp: now(),
     });
   }
@@ -289,6 +290,7 @@ module.exports = function handle(db, me, action, input) {
       activity_type: row.getString("activity") || null,
       author_id: row.getString("author"),
       author_name: row.getString("authorName"),
+      client_request_id: row.getString("author") === me ? row.getString("clientRequestId") || null : null,
       created_at: row.getString("stamp"),
       reply_to_message_id: row.getString("reply") || null,
       edited_at: row.getString("edited") || null,
@@ -341,8 +343,17 @@ module.exports = function handle(db, me, action, input) {
     const body = text(input.body);
     check(body && body.length <= 12000, "Enter a message up to 12000 characters.");
     const reply = text(input.replyToMessageId);
+    const clientRequestId = text(input.clientRequestId);
+    check(!clientRequestId || /^[a-zA-Z0-9-]{1,64}$/.test(clientRequestId), "Invalid message request identifier.");
+    if (clientRequestId) {
+      const existing = one("messages", "author={:me} && clientRequestId={:request}", { me, request: clientRequestId });
+      if (existing) {
+        check(existing.getString("topic") === topic, "Message request identifier already used.");
+        return { ...message(existing), already_sent: true };
+      }
+    }
     if (reply) check(!getMessage(reply).getString("deleted"), "Cannot reply to a deleted message.");
-    const row = append(body, "", reply);
+    const row = append(body, "", reply, clientRequestId);
     notify();
     return message(row);
   }
