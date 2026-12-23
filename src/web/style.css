@@ -168,9 +168,6 @@ textarea {
   overflow: hidden;
   color: white;
 }
-.tool {
-  padding-right: 12px;
-}
 .avatar img {
   position: absolute;
   inset: 0;
@@ -525,4 +522,6 @@ article {
 .huddle-trailing > .mdi { font-size: 16px; color: var(--muted-strong); }
 .bottom-sheet .huddle-group > .notification-sheet-row { background: var(--sheet-card); border-radius: 4px; gap: 0; }
 .bottom-sheet .huddle-group > .notification-sheet-row:first-child { border-radius: 16px 16px 4px 4px; }
+.notification-sheet-row { align-items: stretch; }
 .notification-sheet-row > .sheet-action { flex: 1; }
+.notification-sheet-row > .tool { width: 56px; height: auto; min-height: 56px; border-radius: 0 16px 4px 0; }
