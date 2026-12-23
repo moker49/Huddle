@@ -26,6 +26,27 @@ export async function chat({ user, go, signal, connections }, topic) {
   }
   clearNotification().catch(() => { });
   const thread = el("div", "thread");
+  let scrollingToBottom = false;
+  const scrollBottom = tool("Scroll to bottom", "chevron-down", () => {
+    scrollingToBottom = true;
+    scrollBottom.classList.remove("visible");
+    scrollBottom.tabIndex = -1;
+    thread.scrollTo({ top: thread.scrollHeight, behavior: "smooth" });
+  });
+  scrollBottom.classList.add("scroll-bottom-fab");
+  scrollBottom.tabIndex = -1;
+  let lastScrollTop = 0;
+  thread.addEventListener("scroll", () => {
+    const current = thread.scrollTop;
+    const away = thread.scrollHeight - current - thread.clientHeight > (thread.clientHeight / 3);
+    if (!away || current < lastScrollTop) scrollingToBottom = false;
+    const show = !scrollingToBottom && current > lastScrollTop && away;
+    if (current !== lastScrollTop || !away) {
+      scrollBottom.classList.toggle("visible", show);
+      scrollBottom.tabIndex = show ? 0 : -1;
+    }
+    lastScrollTop = current;
+  }, { passive: true });
   const pendingReactions = new Map();
   const pendingEdits = new Map();
   let pendingPin = false;
@@ -493,7 +514,7 @@ export async function chat({ user, go, signal, connections }, topic) {
         tool("Settings", "cog", () => go("/topics/" + id + "/settings")),
       ),
       pin,
-      thread,
+      el("div", "thread-container", thread, scrollBottom),
       context,
       el("div", "row composer", text, send),
     ),

@@ -541,3 +541,9 @@ article {
 
 .message-send-status { color: var(--danger); font-size: 0.75rem; }
 .message-send-retry { min-height: 32px; padding: 0 8px; font-size: 0.75rem; }
+
+.thread-container { position: relative; display: flex; flex: 1; min-height: 0; }
+.thread-container > .thread { width: 100%; }
+.scroll-bottom-fab { position: absolute; bottom: 12px; left: 50%; width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; background: var(--panel); color: var(--muted); transform: translateX(-50%) scale(0); opacity: 0; pointer-events: none; transition: transform 160ms ease, opacity 160ms ease; }
+.scroll-bottom-fab.visible { transform: translateX(-50%) scale(1); opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .scroll-bottom-fab { transition: none; } }
