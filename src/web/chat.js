@@ -369,10 +369,11 @@ export async function chat({ user, go, signal, connections }, topic) {
         if (!m.isDeleted && m.reactions?.length) {
           const bar = el("div", "reaction-bar");
           for (const reaction of m.reactions) {
-            const chip = button(`${reaction.emoji} ${reaction.count}`, async () => {
+            const chip = button(reaction.emoji, async () => {
               await messages.toggleReaction(id, m.id, reaction.emoji);
               if (!signal.aborted) await load();
             }, null, "reaction-chip");
+            if (reaction.count > 1) chip.append(el("span", "", String(reaction.count)));
             chip.setAttribute("aria-pressed", String(reaction.mine));
             chip.setAttribute("aria-label", `${reaction.emoji}, ${reaction.count} reactions`);
             attachReactionOverview(chip, m);
