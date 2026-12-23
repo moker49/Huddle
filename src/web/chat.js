@@ -33,6 +33,7 @@ export async function chat({ user, go, signal, connections }, topic) {
   const context = el("div", "row");
   const pin = el("div", "pin");
   let reply,
+    highlightedMessageId,
     pinned = topic.pinnedMessageId,
     initialUnreadId,
     version = 0,
@@ -262,21 +263,24 @@ export async function chat({ user, go, signal, connections }, topic) {
     }, true);
   }
 
-  async function jump(target) {
+  async function jump(target, highlight = true) {
+    if (highlight) {
+      highlightedMessageId = target;
+      thread.querySelectorAll(".message-highlight").forEach((message) => message.classList.remove("message-highlight"));
+    }
     let node = document.getElementById("msg-" + target);
     while (!node) {
       const page = await messages.listMessagePage(id, { limit });
-      if (signal.aborted) return;
+      if (signal.aborted || (highlight && highlightedMessageId !== target)) return;
       if (!page.hasOlderMessages) throw Error("Original message unavailable.");
       limit += 50;
       await load(false, true);
       if (signal.aborted) return;
       node = document.getElementById("msg-" + target);
     }
+    if (highlight && highlightedMessageId !== target) return;
     node.scrollIntoView({ block: "center", behavior: "smooth" });
-    node.classList.remove("message-highlight");
-    void node.offsetWidth;
-    node.classList.add("message-highlight");
+    if (highlight) node.classList.add("message-highlight");
   }
 
   async function load(bottom = false, older = false) {
@@ -296,7 +300,7 @@ export async function chat({ user, go, signal, connections }, topic) {
     const follow = gap - thread.clientHeight < 48;
     pin.replaceChildren();
     if (pinned)
-      pin.append(button(byId.get(pinned)?.body || "Pinned message", () => jump(pinned), "pin"));
+      pin.append(button(byId.get(pinned)?.body || "Pinned message", () => jump(pinned, false), "pin"));
     thread.replaceChildren();
     if (page.hasOlderMessages)
       thread.append(
@@ -347,6 +351,7 @@ export async function chat({ user, go, signal, connections }, topic) {
         const entry = el("div", "message-entry");
         const bubble = button("", () => { }, null, "bubble");
         bubble.id = "msg-" + m.id;
+        if (m.id === highlightedMessageId) bubble.classList.add("message-highlight");
         bubble.disabled = m.isDeleted;
         if (!m.isDeleted) attachMessageActions(bubble, m);
         if (m.replyToMessageId && !m.isDeleted) {
