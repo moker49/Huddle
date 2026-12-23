@@ -328,7 +328,7 @@ export async function chat({ user, go, signal, connections }, topic) {
         continue;
       }
       const own = first.authorId === user.id;
-      const block = el("article", own ? "mine" : "");
+      const block = el("article", "");
       const person = own
         ? user
         : (connections.find((c) => c.id === first.authorId) ?? {
@@ -338,12 +338,9 @@ export async function chat({ user, go, signal, connections }, topic) {
           phoneNumber: "",
           avatarUrl: first.authorAvatarUrl,
         });
-      if (own) block.append(el("small", "message-timestamp", formatMessageTimestamp(first.createdAt)));
-      else {
-        const author = button(first.authorName, () => personCard(person, go), null, "author");
-        author.prepend(avatar(person));
-        block.append(el("div", "row", author, el("small", "message-timestamp", formatMessageTimestamp(first.createdAt))));
-      }
+      const author = button(first.authorName, () => personCard(person, go), null, "author");
+      author.prepend(avatar(person));
+      block.append(el("div", "row", author, el("small", "message-timestamp", formatMessageTimestamp(first.createdAt))));
       for (const m of group.messages) {
         const bubble = button("", () => { }, null, "bubble");
         bubble.id = "msg-" + m.id;
