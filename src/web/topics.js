@@ -452,8 +452,13 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
     if (leave) leave.style.display = changed() ? "none" : "";
   }
   title.oninput = updateActions;
-  date.oninput = updateActions;
-  date.onchange = updateActions;
+  function updateDateField() {
+    date.classList.toggle("empty-date", !date.value);
+    updateActions();
+  }
+  date.oninput = updateDateField;
+  date.onchange = updateDateField;
+  updateDateField();
   drawMembers();
   updateActions();
   app.replaceChildren(

@@ -523,6 +523,7 @@ article {
 .huddle-details-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .huddle-details-row .huddle-field { display: flex; flex-direction: column; justify-content: end; gap: 4px; min-width: 0; }
 .huddle-details-row .huddle-field input, .huddle-details-row .huddle-management-select { height: 48px; margin: 0; }
+.huddle-details-row input.empty-date { color: #757575; }
 .huddle-management-select { width: 100%; min-width: 0; min-height: 48px; padding: 12px 16px; border: 0; border-radius: 12px; background: var(--panel); color: var(--ink); font: inherit; }
 .huddle-icon-picker { flex: none; width: 70px; height: auto; min-height: 48px; padding: 0; flex-direction: column; gap: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); }
 .huddle-icon-picker .mdi { font-size: 24px; }
