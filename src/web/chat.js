@@ -317,14 +317,14 @@ export async function chat({ user, go, signal, connections }, topic) {
       const first = group.messages[0];
       if (day !== getMessageDayKey(first.createdAt)) {
         day = getMessageDayKey(first.createdAt);
-        thread.append(el("small", "center", formatMessageDay(first.createdAt)));
+        thread.append(el("small", "center system-message", formatMessageDay(first.createdAt)));
       }
       if (!boundary && first.isUnread) {
         boundary = el("div", "unread-divider", el("span", "", "Unread"));
         thread.append(boundary);
       }
       if (first.kind === "system") {
-        thread.append(el("small", "center", first.body));
+        thread.append(el("small", "center system-message", first.body));
         continue;
       }
       const own = first.authorId === user.id;
@@ -338,11 +338,11 @@ export async function chat({ user, go, signal, connections }, topic) {
           phoneNumber: "",
           avatarUrl: first.authorAvatarUrl,
         });
-      if (own) block.append(el("small", "", formatMessageTimestamp(first.createdAt)));
+      if (own) block.append(el("small", "message-timestamp", formatMessageTimestamp(first.createdAt)));
       else {
         const author = button(first.authorName, () => personCard(person, go), null, "author");
         author.prepend(avatar(person));
-        block.append(el("div", "row", author, el("small", "", formatMessageTimestamp(first.createdAt))));
+        block.append(el("div", "row", author, el("small", "message-timestamp", formatMessageTimestamp(first.createdAt))));
       }
       for (const m of group.messages) {
         const bubble = button("", () => { }, null, "bubble");

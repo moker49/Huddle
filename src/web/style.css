@@ -345,6 +345,8 @@ main:has(.chat) {
   align-items: flex-end;
 }
 .composer textarea { resize: none; min-height: 48px; overflow-y: auto; }
+.composer > .tool { width: 48px; height: 48px; }
+.system-message, .message-timestamp { color: var(--muted-strong); }
 article {
   display: flex;
   flex-direction: column;
