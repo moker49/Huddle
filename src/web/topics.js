@@ -328,6 +328,7 @@ async function pickIcon(select, signal) {
   ]);
   if (signal.aborted) return;
   const search = input("Search icons");
+  search.classList.add("icon-search");
   const grid = el("div", "grid");
   const dialog = showDialog(
     "Huddle icon",

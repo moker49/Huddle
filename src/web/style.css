@@ -300,6 +300,7 @@ dialog p,
   max-height: 40dvh;
   overflow: auto;
 }
+.icon-search { border: 1px solid var(--muted-strong); }
 #error {
   position: fixed;
   bottom: 16px;
