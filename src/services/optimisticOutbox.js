@@ -27,6 +27,11 @@ export function createOptimisticOutbox(send) {
     return item;
   }
   function sendItem(item, input) {
+    if (item.simulateFailure === true) {
+      item.status = "failed";
+      emit();
+      return;
+    }
     serial = serial.catch(() => {}).then(async () => {
       try { Object.assign(item, await send(input), { status: "confirmed" }); }
       catch { item.status = "failed"; }

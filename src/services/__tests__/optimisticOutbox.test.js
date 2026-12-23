@@ -52,3 +52,14 @@ test("a server message reconciles a lost response by its request identifier", as
   assert.deepEqual(outbox.merge("user", "topic", [serverMessage]), [serverMessage]);
   assert.deepEqual(outbox.merge("user", "topic", []), []);
 });
+
+test("simulated failure never calls the sender, including on retry", async () => {
+  let calls = 0;
+  const outbox = createOptimisticOutbox(async () => { calls++; });
+  const item = outbox.enqueue("user", { topicId: "topic", body: "$#@", simulateFailure: true });
+  assert.equal(item.status, "failed");
+  outbox.retry(item.id);
+  await tick();
+  assert.equal(item.status, "failed");
+  assert.equal(calls, 0);
+});
