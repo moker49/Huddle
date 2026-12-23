@@ -366,6 +366,17 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   title.required = true;
   title.maxLength = maxTopicTitleLength;
   const date = input("Auto-archive", topic?.autoArchiveAt?.slice(0, 10), "date");
+  date.id = "huddle-archive-date";
+  const dateCalendar = icon("calendar");
+  dateCalendar.classList.add("archive-date-calendar");
+  const clearDate = tool("Clear archive date", "close", () => {
+    date.value = "";
+    updateDateField();
+  });
+  clearDate.classList.add("archive-date-clear");
+  const dateControl = el("div", "archive-date-control", date, dateCalendar, clearDate);
+  const dateLabel = el("label", "", el("strong", "", "Archive date"));
+  dateLabel.htmlFor = date.id;
   const management = el("select", "huddle-management-select");
   management.setAttribute("aria-label", "Who can manage");
   const everyone = el("option", "", "Everyone");
@@ -454,6 +465,8 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   title.oninput = updateActions;
   function updateDateField() {
     date.classList.toggle("empty-date", !date.value);
+    dateCalendar.hidden = !!date.value;
+    clearDate.hidden = !date.value;
     updateActions();
   }
   date.oninput = updateDateField;
@@ -467,8 +480,8 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
       el("section", "huddle-settings-section",
         el("div", "huddle-identity-row", picker, el("label", "huddle-field huddle-title-field", el("strong", "", "Title"), title)),
         el("div", "huddle-details-row",
-          el("label", "huddle-field", el("strong", "", "Who can manage"), management),
-          el("label", "huddle-field", el("strong", "", "Archive date"), date)),
+          el("label", "huddle-field", el("strong", "", "Who can manage"), el("span", "huddle-management-control", management, icon("chevron-down"))),
+          el("div", "huddle-field", dateLabel, dateControl)),
       ),
       el("hr", "huddle-settings-divider"),
       el("section", "huddle-settings-section",
