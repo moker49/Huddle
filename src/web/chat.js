@@ -34,8 +34,6 @@ export async function chat({ user, go, signal, connections }, topic) {
   text.placeholder = text.ariaLabel = "Message";
   text.value = await messages.getDraft(id);
   if (signal.aborted) return;
-  await messages.listMessagePage(id, { limit: 50 });
-  if (signal.aborted) return;
   const context = el("div", "row");
   const pin = el("div", "pin");
   let reply,
@@ -44,7 +42,8 @@ export async function chat({ user, go, signal, connections }, topic) {
     initialUnreadId,
     version = 0,
     limit = 50,
-    lastPage;
+    lastPage,
+    renderedPage;
   const send = tool("Send", "send", () => {
     if (!text.value.trim()) return;
     const body = text.value;
@@ -346,10 +345,10 @@ export async function chat({ user, go, signal, connections }, topic) {
     if (highlight) node.classList.add("message-highlight");
   }
 
-  async function load(bottom = false, older = false) {
+  async function load(initial = false, older = false) {
     const request = ++version;
     let page = await messages.listMessagePage(id, { limit });
-    if (bottom && !initialUnreadId && (topic.unreadCount || page.messages.some((message) => message.isUnread))) {
+    if (initial && !initialUnreadId && (topic.unreadCount || page.messages.some((message) => message.isUnread))) {
       while (page.hasOlderMessages && (page.messages.findIndex((message) => message.isUnread) <= 0)) {
         limit += 50;
         page = await messages.listMessagePage(id, { limit });
@@ -359,24 +358,31 @@ export async function chat({ user, go, signal, connections }, topic) {
     }
     if (signal.aborted || request !== version) return;
     lastPage = page;
-    renderPage(page, bottom, older);
+    renderPage(page, older);
     if (thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
       if (page.messages.length) await topics.markTopicRead(id, page.messages.at(-1).id);
       topic.unreadCount = 0;
       refreshUnreadBadge();
     }
   }
-  function renderPage(sourcePage, bottom = false, older = false) {
+  function renderPage(sourcePage, older = false) {
     const page = { ...sourcePage, messages: outbox.merge(user.id, id, sourcePage.messages).map((message) => ({ ...message, ...pendingEdits.get(message.id) })) };
     const byId = new Map(page.messages.map((m) => [m.id, m]));
-    const gap = thread.scrollHeight - thread.scrollTop;
-    const follow = gap - thread.clientHeight < 48;
     pin.replaceChildren();
     if (pinned)
       pin.append(button(byId.get(pinned)?.body || "Pinned message", () => jump(pinned, false), "pin"));
-    thread.replaceChildren();
+    // Read receipts and subscription startup often return the same visible messages.
+    const unreadIndex = initialUnreadId ? page.messages.findIndex((message) => message.id === initialUnreadId) : -1;
+    const displayMessages = page.messages.map((message, index) => ({
+      ...message,
+      isUnread: unreadIndex < 0 ? message.isUnread : index >= unreadIndex,
+      reactions: pendingReactions.get(message.id)?.reactions ?? message.reactions,
+    }));
+    const snapshot = JSON.stringify([page.hasOlderMessages, displayMessages]);
+    if (snapshot === renderedPage) return;
+    const contentNodes = document.createDocumentFragment();
     if (page.hasOlderMessages)
-      thread.append(
+      contentNodes.append(
         button(
           "Older messages",
           () => {
@@ -386,22 +392,20 @@ export async function chat({ user, go, signal, connections }, topic) {
           "chevron-up",
         ),
       );
-    if (!page.messages.length) thread.append(el("p", "center", "Start the conversation"));
+    if (!page.messages.length) contentNodes.append(el("p", "center", "Start the conversation"));
     let day, boundary;
-    const unreadIndex = initialUnreadId ? page.messages.findIndex((message) => message.id === initialUnreadId) : -1;
-    const displayMessages = unreadIndex < 0 ? page.messages : page.messages.map((message, index) => ({ ...message, isUnread: index >= unreadIndex }));
     for (const group of groupMessages(displayMessages)) {
       const first = group.messages[0];
       if (day !== getMessageDayKey(first.createdAt)) {
         day = getMessageDayKey(first.createdAt);
-        thread.append(el("div", "date-divider", el("span", "", formatMessageDay(first.createdAt))));
+        contentNodes.append(el("div", "date-divider", el("span", "", formatMessageDay(first.createdAt))));
       }
       if (!boundary && first.isUnread) {
         boundary = el("div", "unread-divider", el("span", "", "Unread"));
-        thread.append(boundary);
+        contentNodes.append(boundary);
       }
       if (first.kind === "system") {
-        thread.append(el("small", "center system-message", first.body));
+        contentNodes.append(el("small", "center system-message", first.body));
         continue;
       }
       const own = first.authorId === user.id;
@@ -456,11 +460,23 @@ export async function chat({ user, go, signal, connections }, topic) {
         if (!m.isDeleted && !m.status) renderReactions(entry, m, pendingReactions.get(m.id)?.reactions || m.reactions || []);
         messageList.append(entry);
       }
-      thread.append(block);
+      contentNodes.append(block);
     }
-    if (bottom && boundary && thread.isConnected) boundary.scrollIntoView({ block: "center" });
-    else if (older) thread.scrollTop = thread.scrollHeight - gap;
-    else if (bottom || follow) thread.scrollTop = thread.scrollHeight;
+    const gap = thread.scrollHeight - thread.scrollTop;
+    const follow = !older && gap - thread.clientHeight <= 1;
+    const top = thread.getBoundingClientRect().top;
+    const anchor = !follow && Array.from(thread.querySelectorAll(".bubble")).find(
+      (node) => node.getBoundingClientRect().bottom > top,
+    );
+    const offset = anchor && anchor.getBoundingClientRect().top;
+    thread.replaceChildren(contentNodes);
+    renderedPage = snapshot;
+    const replacement = anchor && document.getElementById(anchor.id);
+    if (follow) thread.scrollTop = thread.scrollHeight;
+    else if (replacement) {
+      const delta = replacement.getBoundingClientRect().top - offset;
+      if (delta) thread.scrollTop += delta;
+    } else if (older) thread.scrollTop = thread.scrollHeight - gap;
   }
   const stopOutbox = outbox.subscribe(() => { if (!signal.aborted && lastPage) renderPage(lastPage); });
   signal.addEventListener("abort", stopOutbox, { once: true });
@@ -488,7 +504,8 @@ export async function chat({ user, go, signal, connections }, topic) {
   const viewport = window.visualViewport;
   if (viewport) {
     const resizeChat = () => {
-      const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+      const height = thread.clientHeight;
+      const atBottom = thread.scrollHeight - thread.scrollTop - height <= 1;
       if (viewport.scale === 1) {
         chatWindow.style.position = "fixed";
         chatWindow.style.top = `${viewport.offsetTop}px`;
@@ -501,13 +518,17 @@ export async function chat({ user, go, signal, connections }, topic) {
         chatWindow.style.height = "";
         chatWindow.style.width = "";
       }
-      if (nearBottom) thread.scrollTop = thread.scrollHeight;
+      if (atBottom && height !== thread.clientHeight) thread.scrollTop = thread.scrollHeight;
     };
     viewport.addEventListener("resize", resizeChat, { signal });
     viewport.addEventListener("scroll", resizeChat, { signal });
     window.addEventListener("resize", resizeChat, { signal });
     resizeChat();
   }
+  // Position once, immediately after mounting. Realtime setup can finish mid-scroll.
+  const unread = thread.querySelector(".unread-divider");
+  if (unread) unread.scrollIntoView({ block: "center" });
+  else thread.scrollTop = thread.scrollHeight;
   let lastRevision;
   function applyTopicUpdate(current) {
     if (signal.aborted) return;
@@ -557,5 +578,5 @@ export async function chat({ user, go, signal, connections }, topic) {
     },
     { signal },
   );
-  await load(true);
+  await load();
 }
