@@ -365,6 +365,14 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   title.required = true;
   title.maxLength = maxTopicTitleLength;
   const date = input("Auto-archive", topic?.autoArchiveAt?.slice(0, 10), "date");
+  const management = el("select", "huddle-management-select");
+  management.setAttribute("aria-label", "Who can manage");
+  const everyone = el("option", "", "Everyone");
+  everyone.value = "everyone";
+  const ownerOnly = el("option", "", "Owner only (coming soon)");
+  ownerOnly.value = "owner";
+  ownerOnly.disabled = true;
+  management.append(everyone, ownerOnly);
   const search = input("Search members", "", "search");
   const original = topic ? getConnectionIdsForTopicMemberIds(topic.memberIds, connections) : [];
   const selected = [...(topic ? original : filters.selected)];
@@ -451,8 +459,10 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
     header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), leave, save),
     el("div", "stack huddle-settings",
       el("section", "huddle-settings-section",
-        el("label", "huddle-field", el("strong", "", "Title"), title),
-        el("div", "huddle-details-row", picker, el("label", "huddle-field huddle-archive-field", el("strong", "", "Auto-archive date (optional)"), date)),
+        el("div", "huddle-identity-row", picker, el("label", "huddle-field huddle-title-field", el("strong", "", "Title"), title)),
+        el("div", "huddle-details-row",
+          el("label", "huddle-field", el("strong", "", "Who can manage"), management),
+          el("label", "huddle-field", el("strong", "", "Archive date"), date)),
       ),
       el("hr", "huddle-settings-divider"),
       el("section", "huddle-settings-section",
