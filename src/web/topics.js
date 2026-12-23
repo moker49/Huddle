@@ -1,5 +1,6 @@
 import { connectionService } from "../services/connectionService.js";
 import { onDataUpdate } from "../services/pocketbase.js";
+import { getNotificationPreferences, setNotificationOverride } from "../services/notifications.js";
 import { topicService as topics } from "../services/topicService.js";
 import { getConnectionDisplayName, connectionMatchesText } from "../models/connectionDisplay.js";
 import {
@@ -52,7 +53,7 @@ function members(connections, selected, query, change) {
   return rail;
 }
 
-function topicRow(topic, open, connections, archived = false) {
+function topicRow(topic, open, connections, archived = false, preferences = null) {
   const ids = getConnectionIdsForTopicMemberIds(topic.memberIds, connections);
   const names = connections.filter((c) => ids.includes(c.id)).map(getConnectionDisplayName);
   const row = button("", open, null, "item");
@@ -60,13 +61,21 @@ function topicRow(topic, open, connections, archived = false) {
     el("span", archived ? "badge archived-icon" : "badge", topic.icon ? icon(topic.icon) : topic.title[0].toUpperCase()),
     el("span", "grow", el("strong", "", topic.title), el("small", "", names.join(", "))),
   );
-  if (topic.unreadCount) row.append(el("span", "count", String(topic.unreadCount)));
+  const trailing = el("span", "huddle-trailing");
+  if (preferences && topic.notificationOverride && (topic.notificationOverride === "on") !== preferences[archived ? "archived" : "active"]) {
+    const enabled = topic.notificationOverride === "on";
+    const indicator = icon(enabled ? "bell" : "bell-off");
+    trailing.setAttribute("aria-label", enabled ? "Notifications enabled for this huddle" : "Notifications disabled for this huddle");
+    trailing.append(indicator);
+  }
+  if (topic.unreadCount) trailing.append(el("span", "count", String(topic.unreadCount)));
   else if (topic.latestMessageAt && !Number.isNaN(new Date(topic.latestMessageAt).getTime())) {
     const date = formatHuddleMessageDate(topic.latestMessageAt);
     const label = el("small", "archive-date", date);
     label.setAttribute("aria-label", "Latest message: " + date);
-    row.append(label);
+    trailing.append(label);
   }
+  row.append(trailing);
   return row;
 }
 
@@ -97,7 +106,7 @@ export async function home({ go, user, connections, filters, signal }) {
   const create = button("Create huddle", () => go("/topics/new"), "plus", "primary fab");
   const selected = filters.selected;
   const pressTimers = new Set();
-  let all = [],
+  let all = [], preferences,
     timer,
     version = 0;
   function showActions(topic) {
@@ -107,9 +116,21 @@ export async function home({ go, user, connections, filters, signal }) {
       sheet.close();
       await fn();
     }, glyph, "item sheet-action " + style);
+    const category = isTopicArchived(topic.autoArchiveAt) ? "archived" : "active";
+    const enabled = topic.notificationOverride ? topic.notificationOverride === "on" : preferences[category];
+    const notificationAction = action(enabled ? "Disable notifications" : "Enable notifications", enabled ? "bell-off" : "bell", async () => {
+      await setNotificationOverride(topic.id, enabled ? "off" : "on");
+      if (!signal.aborted) await load();
+    });
+    const notificationRow = el("div", "row notification-sheet-row", notificationAction);
+    if (topic.notificationOverride) notificationRow.append(tool("Use category default", "cog-refresh", async () => {
+      sheet.close();
+      try { await setNotificationOverride(topic.id, null); if (!signal.aborted) await load(); } catch (err) { report(err); }
+    }));
     sheet.append(
       el("div", "sheet-handle"),
       el("div", "huddle-group",
+      notificationRow,
       action(topic.isPinned ? "Unpin" : "Pin", "pin", async () => {
         await topics.setTopicPinned(topic.id, !topic.isPinned);
         if (!signal.aborted) await load();
@@ -177,7 +198,7 @@ export async function home({ go, user, connections, filters, signal }) {
       const cards = el("div", "huddle-group");
       for (const t of group) {
         const path = "/topics/" + t.id;
-        const row = topicRow(t, () => go(path), connections, archived);
+        const row = topicRow(t, () => go(path), connections, archived, preferences);
         row.title = "Hold for huddle actions";
         attachActions(row, t);
         cards.append(row);
@@ -206,7 +227,7 @@ export async function home({ go, user, connections, filters, signal }) {
     draw();
   }
   search.oninput = draw;
-  all = await topics.listTopics();
+  [all, preferences] = await Promise.all([topics.listTopics(), getNotificationPreferences()]);
   if (signal.aborted) return;
   draw();
   const bar = el("header", "row home-app-bar",
@@ -221,6 +242,7 @@ export async function home({ go, user, connections, filters, signal }) {
   if (connections.length) app.append(create);
   const stopCache = onDataUpdate((action) => {
     if (action === "topics") load().catch(report);
+    if (action === "notification-preferences") getNotificationPreferences().then((updated) => { if (!signal.aborted) { preferences = updated; draw(); } }).catch(report);
     if (action === "contacts") {
       connectionService.listConnections().then((updated) => {
         if (signal.aborted) return;

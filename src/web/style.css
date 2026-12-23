@@ -11,6 +11,7 @@
   --sheet-card: hsl(166, 14%, 17%);
   --ink: #e0e9e6;
   --muted: #bccbc7;
+  --muted-strong: hsl(163, 9%, 45%);
   --primary: #82d5c7;
   --accent: #005048;
   --on-accent: #9ef2e3;
@@ -166,6 +167,9 @@ textarea {
   position: relative;
   overflow: hidden;
   color: white;
+}
+.tool {
+  padding-right: 12px;
 }
 .avatar img {
   position: absolute;
@@ -516,3 +520,9 @@ article {
 .huddle-settings-section { display: grid; gap: 16px; }
 .huddle-settings-divider { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--panel); }
 .huddle-field { color: var(--ink); }
+
+.huddle-trailing { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
+.huddle-trailing > .mdi { font-size: 16px; color: var(--muted-strong); }
+.bottom-sheet .huddle-group > .notification-sheet-row { background: var(--sheet-card); border-radius: 4px; gap: 0; }
+.bottom-sheet .huddle-group > .notification-sheet-row:first-child { border-radius: 16px 16px 4px 4px; }
+.notification-sheet-row > .sheet-action { flex: 1; }

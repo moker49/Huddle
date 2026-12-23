@@ -3,7 +3,7 @@ import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import { getConnectionDisplayName, networkMatchesSearch } from "../models/connectionDisplay.js";
 import { app, avatar, button, confirmDiscardChanges, el, form, header, input, personCard, report, showDialog, tool } from "./ui.js";
-import { notificationState, enableNotifications, disableNotifications } from "../services/notifications.js";
+import { notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 
 export async function profile({ user, go, signal, signOut, setNavigationGuard }) {
@@ -34,14 +34,19 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   updateSave();
   name.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); name.blur(); } });
 
-  const toggle = document.createElement("input");
-  toggle.type = "checkbox";
-  toggle.className = "settings-toggle";
-  toggle.setAttribute("role", "switch");
-  toggle.setAttribute("aria-label", "Notifications");
-  toggle.disabled = true;
-  const notificationHint = el("small", "", "Notifications are unavailable. Try again later.");
-  const notificationRow = el("div", "settings-row", el("div", "grow", el("strong", "", "Notifications"), notificationHint), toggle);
+  function switchRow(label, hint) {
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.className = "settings-toggle";
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", label);
+    toggle.disabled = true;
+    const description = el("small", "", hint);
+    return { toggle, description, row: el("div", "settings-row", el("div", "grow", el("strong", "", label), description), toggle) };
+  }
+  const activeSwitch = switchRow("Active huddles", "Default for active huddles.");
+  const archivedSwitch = switchRow("Archived huddles", "Default for archived huddles.");
+  const deviceSwitch = switchRow("This device", "Receive notifications on this device.");
   function confirmSignOut() {
     let dialog;
     dialog = showDialog(
@@ -63,41 +68,53 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
     button("Sign out", confirmSignOut, "logout", "item settings-action settings-signout"),
   );
   try {
-    let state = await notificationState();
+    const [preferences, state] = await Promise.all([getNotificationPreferences(), notificationState().catch(() => ({ supported: false }))]);
     if (signal.aborted) return;
-    if (!state.supported) notificationHint.textContent = "Unavailable on this device.";
-    else {
-      toggle.checked = Boolean(state.subscription);
-      toggle.disabled = false;
-      notificationHint.textContent = "Huddle names and authors may appear on your lock screen.";
-      toggle.onchange = async () => {
-        const enabled = toggle.checked;
-        let changed = false;
-        toggle.disabled = true;
-        try {
-          if (enabled) await enableNotifications(state);
-          else await disableNotifications();
-          changed = true;
-          state = await notificationState();
-          toggle.checked = Boolean(state.subscription);
-        } catch (err) {
-          toggle.checked = changed ? enabled : !enabled;
-          if (changed) {
-            state = null;
-            notificationHint.textContent = "Notifications are unavailable. Try again later.";
-          }
-          report(err);
-        } finally { toggle.disabled = !state; }
+    for (const [key, control] of [["active", activeSwitch], ["archived", archivedSwitch]]) {
+      control.toggle.checked = preferences[key];
+      control.toggle.disabled = false;
+      control.toggle.onchange = async () => {
+        const enabled = control.toggle.checked;
+        control.toggle.disabled = true;
+        try { await setNotificationPreferences({ [key]: enabled }); }
+        catch (err) { control.toggle.checked = !enabled; report(err); }
+        finally { control.toggle.disabled = false; }
       };
     }
-  } catch { /* Show unavailable without changing the rendered settings row later. */ }
+    function updateDevice(current) {
+      deviceSwitch.toggle.checked = Boolean(current.subscription);
+      if (!current.supported) {
+        deviceSwitch.toggle.disabled = true;
+        deviceSwitch.description.textContent = "Notifications are unavailable on this device.";
+      } else if (Notification.permission === "denied") {
+        deviceSwitch.toggle.disabled = !current.subscription;
+        deviceSwitch.description.textContent = "Notifications are blocked. Change permission in your device settings.";
+      } else {
+        deviceSwitch.toggle.disabled = false;
+        deviceSwitch.description.textContent = "Receive notifications on this device.";
+      }
+    }
+    updateDevice(state);
+    deviceSwitch.toggle.onchange = async () => {
+      const enabled = deviceSwitch.toggle.checked;
+      deviceSwitch.toggle.disabled = true;
+      try {
+        if (enabled) await enableNotifications(await notificationState());
+        else await disableNotifications();
+      } catch (err) { report(err); }
+      try { updateDevice(await notificationState()); }
+      catch { deviceSwitch.toggle.checked = !enabled; deviceSwitch.toggle.disabled = false; }
+    };
+  } catch { deviceSwitch.description.textContent = "Notifications are unavailable. Try again later."; }
   if (signal.aborted) return;
   app.replaceChildren(
     header("Profile", complete ? () => go("/") : null, save),
     el("section", "settings",
       el("label", "settings-field", el("strong", "", "Display name"), name),
       el("div", "settings-row", el("div", "grow", el("strong", "", "Phone number"), el("small", "", user.phoneNumber))),
-      notificationRow,
+      deviceSwitch.row,
+      activeSwitch.row,
+      archivedSwitch.row,
       actions,
     ),
   );

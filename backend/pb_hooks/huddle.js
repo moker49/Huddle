@@ -42,6 +42,20 @@ module.exports = function handle(db, me, action, input) {
     return person(self);
   }
   check(self, "Complete your profile first.");
+  if (action === "notification-preferences" || action === "set-notification-preferences") {
+    let record = one("notification_preferences", "person={:me}", { me });
+    const prefs = record ? { active: record.getBool("active"), archived: record.getBool("archived") } : { active: true, archived: false };
+    if (action === "set-notification-preferences") {
+      for (const key of ["active", "archived"]) {
+        if (Object.prototype.hasOwnProperty.call(input, key)) {
+          check(typeof input[key] === "boolean", "Invalid notification preference.");
+          prefs[key] = input[key];
+        }
+      }
+      save("notification_preferences", record, { person: me, ...prefs });
+    }
+    return prefs;
+  }
   if (action === "reaction-favorites") {
     return rows("reaction_usage", "person={:me}", { me }, "-uses,emoji", 5).map((row) => row.getString("emoji"));
   }
@@ -111,6 +125,7 @@ module.exports = function handle(db, me, action, input) {
       autoArchiveAt: h.getString("archive") || null,
       memberIds: active ? members(topic).map((row) => row.getString("person")) : [],
       isPinned: m.getBool("pinned"),
+      notificationOverride: m.getString("notificationOverride") || null,
       pinnedMessageId: active ? h.getString("pinnedMessage") : "",
       unreadCount,
     };
@@ -137,6 +152,14 @@ module.exports = function handle(db, me, action, input) {
       throw new ForbiddenError("This huddle is unavailable.");
   }
   let h = creating ? null : db.findRecordById("huddles", topic);
+  if (action === "set-notification-override") {
+    check(input.value === null || input.value === "on" || input.value === "off", "Invalid notification override.");
+    mine.set("notificationOverride", input.value || "");
+    mine.set("revision", mine.getInt("revision") + 1);
+    db.save(mine);
+    return { value: input.value };
+  }
+
   function notify() {
     db.save(h);
     for (const m of members(topic)) {

@@ -1,4 +1,4 @@
-import { pb } from './pocketbase.js';
+import { pb, request } from './pocketbase.js';
 
 export async function notificationState() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return { supported: false };
@@ -9,7 +9,7 @@ export async function notificationState() {
 }
 
 export async function enableNotifications(state) {
-  const key = Uint8Array.from(atob(state.key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - state.key.length % 4) % 4)), c => c.charCodeAt(0));
+  const key = state.subscription ? undefined : Uint8Array.from(atob(state.key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - state.key.length % 4) % 4)), c => c.charCodeAt(0));
   const subscription = state.subscription || await state.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   try {
     await pb.send('/api/push/subscribe', { method: 'POST', body: subscription.toJSON() });
@@ -26,3 +26,7 @@ export async function disableNotifications() {
   await pb.send('/api/push/unsubscribe', { method: 'POST', body: { endpoint: subscription.endpoint } });
   await subscription.unsubscribe();
 }
+
+export const getNotificationPreferences = () => request("notification-preferences");
+export const setNotificationPreferences = (changes) => request("set-notification-preferences", changes);
+export const setNotificationOverride = (topicId, value) => request("set-notification-override", { topicId, value });

@@ -9,7 +9,7 @@ pb.autoCancellation(false);
 const cache = createDataCache();
 cache.setScope(pb.authStore.isValid ? pb.authStore.record?.id : null);
 pb.authStore.onChange(() => cache.setScope(pb.authStore.isValid ? pb.authStore.record?.id : null));
-const cachedActions = new Set(["profile", "contacts", "topics", "abandoned", "topic", "messages", "reaction-favorites"]);
+const cachedActions = new Set(["profile", "contacts", "topics", "abandoned", "topic", "messages", "reaction-favorites", "notification-preferences"]);
 const invalidatedByAction = {
   "save-profile": ["profile"],
   "add-contact": ["contacts", "topics"],
@@ -17,6 +17,8 @@ const invalidatedByAction = {
   "update-topic": ["contacts", "topics", "abandoned", "topic", "messages"],
   "update-details": ["topics", "abandoned", "topic", "messages"],
   "update-members": ["contacts", "topics", "abandoned", "topic", "messages"],
+  "set-notification-preferences": ["notification-preferences"],
+  "set-notification-override": ["topics", "topic"],
   "pin-topic": ["topics", "topic"],
   "pin-message": ["topics", "topic", "messages"],
   "read": ["topics", "topic", "messages"],

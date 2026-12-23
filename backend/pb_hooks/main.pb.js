@@ -15,6 +15,13 @@ routerAdd(
         const notifications = [];
         const huddle = e.app.findRecordById("huddles", result.huddle_id);
         for (const member of members) {
+          const ownerId = member.getString("person");
+          const preference = e.app.findRecordsByFilter("notification_preferences", "person={:person}", "", 1, 0, { person: ownerId })[0];
+          const archive = huddle.getString("archive");
+          const archived = !!archive && !Number.isNaN(new Date(archive).getTime()) && new Date(archive).getTime() <= Date.now();
+          const override = member.getString("notificationOverride");
+          const enabled = override === "on" ? true : override === "off" ? false : (preference ? preference.getBool(archived ? "archived" : "active") : !archived);
+          if (!enabled) continue;
           const authors = [];
           const seen = new Set();
           let after = member.getInt("readThrough");

@@ -7,7 +7,7 @@ export function isInstalledApp() {
 
 export async function promptForNotifications(accountId, isCurrent) {
   if (!isInstalledApp() || !("Notification" in window) || Notification.permission === "denied") return;
-  const key = `huddle-notification-prompt:${accountId}`;
+  const key = `huddle-notification-prompt-v2:${accountId}`;
   try { if (localStorage.getItem(key)) return; } catch { /* Continue without persistence. */ }
   let state;
   try { state = await notificationState(); } catch { return; }
