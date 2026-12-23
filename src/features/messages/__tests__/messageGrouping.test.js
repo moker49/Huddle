@@ -37,3 +37,13 @@ function message(overrides = {}) {
     ...overrides,
   };
 }
+
+test("confirmed, sending, and failed messages from one author share a group", () => {
+  const groups = groupMessages([
+    message({ id: "sent", isDeleted: false }),
+    message({ id: "sending", status: "sending", isUnread: undefined }),
+    message({ id: "failed", status: "failed", isUnread: undefined }),
+    message({ id: "sent-again", isDeleted: false }),
+  ]);
+  assert.deepEqual(groups.map((group) => group.messages.map((item) => item.id)), [["sent", "sending", "failed", "sent-again"]]);
+});

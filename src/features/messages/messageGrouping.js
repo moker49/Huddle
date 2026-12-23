@@ -18,9 +18,9 @@ function canGroupMessages(previousMessage, message) {
     previousMessage.authorName === message.authorName &&
     !previousMessage.replyToMessageId &&
     !message.replyToMessageId &&
-    previousMessage.isDeleted === message.isDeleted &&
+    Boolean(previousMessage.isDeleted) === Boolean(message.isDeleted) &&
     Boolean(previousMessage.editedAt) === Boolean(message.editedAt) &&
-    previousMessage.isUnread === message.isUnread &&
+    Boolean(previousMessage.isUnread) === Boolean(message.isUnread) &&
     getMessageMinute(previousMessage.createdAt) === getMessageMinute(message.createdAt)
   );
 }
