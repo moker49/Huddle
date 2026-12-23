@@ -321,7 +321,7 @@ export async function chat({ user, go, signal, connections }, topic) {
       const first = group.messages[0];
       if (day !== getMessageDayKey(first.createdAt)) {
         day = getMessageDayKey(first.createdAt);
-        thread.append(el("small", "center system-message", formatMessageDay(first.createdAt)));
+        thread.append(el("div", "date-divider", el("span", "", formatMessageDay(first.createdAt))));
       }
       if (!boundary && first.isUnread) {
         boundary = el("div", "unread-divider", el("span", "", "Unread"));

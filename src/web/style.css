@@ -12,6 +12,7 @@
   --ink: #e0e9e6;
   --muted: #bccbc7;
   --muted-strong: hsl(163, 9%, 45%);
+  --muted-subtle: hsl(163, 9%, 25%);
   --primary: #82d5c7;
   --accent: #005048;
   --on-accent: #9ef2e3;
@@ -331,6 +332,8 @@ main:has(.chat) {
   padding: 4px;
   overflow-anchor: none;
 }
+.date-divider { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--muted-strong); font-size: 0.8rem; }
+.date-divider::before, .date-divider::after { content: ""; flex: 1; height: 1px; background: var(--muted-subtle); }
 .unread-divider { display: flex; align-items: center; gap: 8px; margin: 12px 0; color: var(--primary); font-size: 0.75rem; }
 .unread-divider::before, .unread-divider::after { content: ""; flex: 1; height: 1px; background: currentColor; }
 .pin button {
