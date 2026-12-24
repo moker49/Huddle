@@ -58,12 +58,32 @@ export async function profile({ user, go, signal, setNavigationGuard }) {
 export function openDrawer({ user, go, signOut, signal }) {
   const drawer = el("dialog", "nav-drawer");
   drawer.setAttribute("aria-label", "Main menu");
-  function navigate(path) {
-    drawer.close();
-    return go(path);
+  let closing;
+  function closeDrawer() {
+    if (closing) return closing;
+    closing = new Promise((resolve) => {
+      if (!drawer.open || signal.aborted) return resolve();
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        drawer.close();
+        return resolve();
+      }
+      drawer.classList.add("closing");
+      const finish = () => {
+        if (drawer.open) drawer.close();
+        resolve();
+      };
+      drawer.addEventListener("animationend", finish, { once: true });
+      signal.addEventListener("abort", finish, { once: true });
+      setTimeout(finish, 250);
+    });
+    return closing;
+  }
+  async function navigate(path) {
+    await closeDrawer();
+    if (!signal.aborted) return go(path);
   }
   const edit = tool("Edit profile", "pencil", () => navigate("/profile"));
-  const huddles = button("Huddles", () => drawer.close(), "forum");
+  const huddles = button("Huddles", closeDrawer, "forum");
   huddles.setAttribute("aria-current", "page");
   huddles.autofocus = true;
   const logout = button("Sign out", confirmSignOut, "logout", "drawer-signout");
@@ -82,7 +102,8 @@ export function openDrawer({ user, go, signOut, signal }) {
     logout,
   );
   app.append(drawer);
-  dismissOnBackdrop(drawer);
+  dismissOnBackdrop(drawer, closeDrawer);
+  drawer.addEventListener("cancel", (event) => { event.preventDefault(); closeDrawer(); });
   drawer.onclose = () => drawer.remove();
   drawer.showModal();
   userService.getUser().then(current => {
@@ -91,8 +112,9 @@ export function openDrawer({ user, go, signOut, signal }) {
     drawer.querySelector("strong").textContent = current.displayName;
   }).catch(report);
 
-  function confirmSignOut() {
-    drawer.close();
+  async function confirmSignOut() {
+    await closeDrawer();
+    if (signal.aborted) return;
     let dialog;
     dialog = showDialog(
       "Sign out?",

@@ -105,7 +105,7 @@ export function avatar(person) {
   return node;
 }
 
-export function dismissOnBackdrop(dialog) {
+export function dismissOnBackdrop(dialog, dismiss = () => dialog.close()) {
   let startedOutside = false;
   function outside(event) {
     const box = dialog.getBoundingClientRect();
@@ -114,7 +114,7 @@ export function dismissOnBackdrop(dialog) {
   dialog.addEventListener("pointerdown", (event) => { startedOutside = outside(event); });
   dialog.addEventListener("pointercancel", () => { startedOutside = false; });
   dialog.addEventListener("click", (event) => {
-    if (startedOutside && outside(event)) dialog.close();
+    if (startedOutside && outside(event)) dismiss();
     startedOutside = false;
   });
 }
