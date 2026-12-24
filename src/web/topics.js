@@ -415,6 +415,8 @@ function memberPicker(connections, selected, updateActions, signal) {
   const preview = el("span", "member-index-preview");
   preview.ariaHidden = "true";
   const root = el("div", "member-picker", scroll, index, preview);
+  root.setAttribute("role", "group");
+  root.setAttribute("aria-labelledby", "members-label");
   const originals = new Map();
   const targets = new Map();
   const check = tool("Selected members", "check", () => jump(null));
@@ -523,6 +525,8 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   setNavigationGuard(guard);
 
   const members = memberPicker(connections, selected, updateActions, signal);
+  const membersLabel = el("span", "field-label", "Members");
+  membersLabel.id = "members-label";
   const picker = button("", () => pickIcon((name) => {
     glyph = name;
     picker.replaceChildren(icon(name || "shape"));
@@ -575,12 +579,10 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   app.replaceChildren(
     header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), save),
     el("div", "stack huddle-settings",
-      el("section", "huddle-settings-section",
-        el("div", "huddle-field", titleLabel, el("div", "huddle-title-control", picker, title)),
-        el("div", "huddle-field", dateLabel, dateControl),
-      ),
-      el("hr", "huddle-settings-divider"),
-      el("section", "member-section",
+      el("div", "huddle-field", titleLabel, el("div", "huddle-title-control", picker, title)),
+      el("div", "huddle-field", dateLabel, dateControl),
+      el("section", "huddle-field member-section",
+        membersLabel,
         members,
         !connections.length ? button("Add network members", () => go("/network")) : null,
       ),

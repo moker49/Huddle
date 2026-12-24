@@ -64,6 +64,7 @@ header button { color: var(--ink); }
 .home-search:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
 .home-search input:focus-visible { outline: none; }
 small,
+.field-label,
 label,
 p {
   font-size: 0.875rem;
@@ -73,7 +74,7 @@ p {
 label input {
   margin-top: 4px;
 }
-label { color: var(--ink); font-weight: 700; }
+label, .field-label { color: var(--ink); font-weight: 700; }
 label input, label select, label textarea { font-weight: 400; }
 .row,
 .rail,
@@ -613,13 +614,12 @@ article {
 .archive-date-clear { position: absolute; right: 0; top: 2px; color: var(--muted-medium); }
 .archive-date-calendar[hidden], .archive-date-clear[hidden] { display: none; }
 .huddle-settings {
-  gap: 24px;
   height: calc(100dvh - 128px);
   min-height: 420px;
   grid-template-rows: auto auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
 }
-.member-section { display: flex; flex-direction: column; min-height: 0; }
+.huddle-field.member-section { display: flex; flex-direction: column; min-height: 0; }
 .member-picker { position: relative; display: flex; flex: 1; min-height: 0; }
 .member-index-preview:not(:empty) {
   position: absolute;
@@ -657,8 +657,6 @@ article {
 }
 .member-index .mdi { font-size: 15px; }
 .member-index .has-selection { color: var(--primary); }
-.huddle-settings-section { display: grid; gap: 16px; }
-.huddle-settings-divider { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--panel); }
 .huddle-field { display: grid; gap: 4px; min-width: 0; }
 
 .huddle-trailing { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
