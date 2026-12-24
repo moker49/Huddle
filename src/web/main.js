@@ -13,7 +13,7 @@ import { app, button, el, report } from "./ui.js";
 import { profile, network } from "./profile.js";
 import { home, abandoned, topicForm } from "./topics.js";
 import { chat } from "./chat.js";
-import { disableNotifications } from "../services/notifications.js";
+import { disableNotifications, notificationState } from "../services/notifications.js";
 import { startUnreadBadge, stopUnreadBadge } from "../services/unreadBadge.js";
 import { promptForNotifications } from "./notificationPrompt.js";
 
@@ -90,7 +90,10 @@ function setSession() {
   const next = pb.authStore.isValid ? pb.authStore.record : null;
   if (session !== undefined && session?.id === next?.id) return;
   session = next;
-  if (next) startUnreadBadge();
+  if (next) {
+    startUnreadBadge();
+    notificationState().catch(() => {});
+  }
   else stopUnreadBadge();
   if (next) clearInvitation();
   filters = { query: "", selected: [] };

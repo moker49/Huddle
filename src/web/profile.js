@@ -3,7 +3,7 @@ import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import { getConnectionDisplayName, networkMatchesSearch } from "../models/connectionDisplay.js";
 import { app, avatar, button, confirmDiscardChanges, el, form, header, input, personCard, report, showDialog, tool } from "./ui.js";
-import { notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
+import { cachedNotificationState, notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 
 export async function profile({ user, go, signal, signOut, setNavigationGuard }) {
@@ -67,10 +67,10 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
     button("Abandoned Huddles", () => go("/abandoned-huddles"), "history", "item settings-action"),
     button("Sign out", confirmSignOut, "logout", "item settings-action settings-signout"),
   );
-  try {
-    const [preferences, state] = await Promise.all([getNotificationPreferences(), notificationState().catch(() => ({ supported: false }))]);
+  function applyPreferences(preferences) {
     if (signal.aborted) return;
     for (const [key, control] of [["active", activeSwitch], ["archived", archivedSwitch]]) {
+      if (control.toggle.onchange && control.toggle.disabled) continue;
       control.toggle.checked = preferences[key];
       control.toggle.disabled = false;
       control.toggle.onchange = async () => {
@@ -81,31 +81,51 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
         finally { control.toggle.disabled = false; }
       };
     }
-    function updateDevice(current) {
-      deviceSwitch.toggle.checked = Boolean(current.subscription);
-      if (!current.supported) {
-        deviceSwitch.toggle.disabled = true;
-        deviceSwitch.description.textContent = "Notifications are unavailable on this device.";
-      } else if (Notification.permission === "denied") {
-        deviceSwitch.toggle.disabled = !current.subscription;
-        deviceSwitch.description.textContent = "Notifications are blocked. Change permission in your device settings.";
-      } else {
-        deviceSwitch.toggle.disabled = false;
-        deviceSwitch.description.textContent = "Receive notifications on this device.";
-      }
-    }
-    updateDevice(state);
-    deviceSwitch.toggle.onchange = async () => {
-      const enabled = deviceSwitch.toggle.checked;
+  }
+  function refreshPreferences() {
+    getNotificationPreferences().then(applyPreferences).catch(error => {
+      if (!signal.aborted) report(error);
+    });
+  }
+  refreshPreferences();
+  function updateDevice(current) {
+    deviceSwitch.toggle.checked = Boolean(current.subscription);
+    if (!current.supported) {
       deviceSwitch.toggle.disabled = true;
-      try {
-        if (enabled) await enableNotifications(await notificationState());
-        else await disableNotifications();
-      } catch (err) { report(err); }
-      try { updateDevice(await notificationState()); }
-      catch { deviceSwitch.toggle.checked = !enabled; deviceSwitch.toggle.disabled = false; }
-    };
-  } catch { deviceSwitch.description.textContent = "Notifications are unavailable. Try again later."; }
+      deviceSwitch.description.textContent = "Notifications are unavailable on this device.";
+    } else if (Notification.permission === "denied") {
+      deviceSwitch.toggle.disabled = !current.subscription;
+      deviceSwitch.description.textContent = "Notifications are blocked. Change permission in your device settings.";
+    } else {
+      deviceSwitch.toggle.disabled = false;
+      deviceSwitch.description.textContent = "Receive notifications on this device.";
+    }
+  }
+  let changingDevice = false;
+  function refreshDevice() {
+    if (changingDevice) return;
+    notificationState().then(state => {
+      if (!signal.aborted && !changingDevice) updateDevice(state);
+    }).catch(() => {
+      if (!signal.aborted && !cachedNotificationState()) deviceSwitch.description.textContent = "Notifications are unavailable. Try again later.";
+    });
+  }
+  const cached = cachedNotificationState();
+  if (cached) updateDevice(cached);
+  refreshDevice();
+
+  deviceSwitch.toggle.onchange = async () => {
+    changingDevice = true;
+    const enabled = deviceSwitch.toggle.checked;
+    deviceSwitch.toggle.disabled = true;
+    try {
+      if (enabled) await enableNotifications(await notificationState());
+      else await disableNotifications();
+    } catch (err) { report(err); }
+    try { updateDevice(await notificationState()); }
+    catch { if (cachedNotificationState()) updateDevice(cachedNotificationState()); else deviceSwitch.toggle.disabled = false; }
+    finally { changingDevice = false; }
+  };
   if (signal.aborted) return;
   app.replaceChildren(
     header("Profile", complete ? () => go("/") : null, save),
@@ -125,6 +145,7 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
     updateSave();
   }
   const stopCache = onDataUpdate((action) => {
+    if (action === "notification-preferences") refreshPreferences();
     if (action === "profile") userService.getUser().then(updateName).catch(report);
   });
   signal.addEventListener("abort", stopCache, { once: true });
