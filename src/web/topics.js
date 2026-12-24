@@ -407,14 +407,9 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   const dateControl = el("div", "archive-date-control", date, dateCalendar, clearDate);
   const dateLabel = el("label", "", el("strong", "", "Archive date"));
   dateLabel.htmlFor = date.id;
-  const management = el("select", "huddle-management-select");
-  management.setAttribute("aria-label", "Who can manage");
-  const everyone = el("option", "", "Everyone");
-  everyone.value = "everyone";
-  const ownerOnly = el("option", "", "Owner only (coming soon)");
-  ownerOnly.value = "owner";
-  ownerOnly.disabled = true;
-  management.append(everyone, ownerOnly);
+  title.id = "huddle-title";
+  const titleLabel = el("label", "", "Title");
+  titleLabel.htmlFor = title.id;
   const search = input("Search members", "", "search");
   const original = topic ? getConnectionIdsForTopicMemberIds(topic.memberIds, connections) : [];
   const selected = [...(topic ? original : filters.selected)];
@@ -452,11 +447,11 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   search.oninput = drawMembers;
   const picker = button("", () => pickIcon((name) => {
     glyph = name;
-    picker.replaceChildren(icon(name || "shape"), el("small", "", "Icon"));
+    picker.replaceChildren(icon(name || "shape"));
     updateActions();
   }, signal), null, "huddle-icon-picker");
   picker.setAttribute("aria-label", "Change huddle icon");
-  picker.append(icon(glyph || "shape"), el("small", "", "Icon"));
+  picker.append(icon(glyph || "shape"));
 
   async function saveChanges() {
     const check = getTopicFormValidation({ title: title.value, selectedConnectionIds: selected, autoArchiveDate: date.value });
@@ -504,10 +499,8 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
     header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), save),
     el("div", "stack huddle-settings",
       el("section", "huddle-settings-section",
-        el("div", "huddle-identity-row", picker, el("label", "huddle-field huddle-title-field", el("strong", "", "Title"), title)),
-        el("div", "huddle-details-row",
-          el("label", "huddle-field", el("strong", "", "Who can manage"), el("span", "huddle-management-control", management, icon("chevron-down"))),
-          el("div", "huddle-field", dateLabel, dateControl)),
+        el("div", "huddle-field", titleLabel, el("div", "huddle-title-control", picker, title)),
+        el("div", "huddle-field", dateLabel, dateControl),
       ),
       el("hr", "huddle-settings-divider"),
       el("section", "huddle-settings-section",

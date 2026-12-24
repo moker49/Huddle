@@ -588,29 +588,22 @@ article {
 .member-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .member-grid-item { min-width: 0; min-height: 80px; padding: 8px 4px; }
 .member-grid-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.huddle-identity-row { display: flex; align-items: stretch; gap: 16px; }
-.huddle-title-field { flex: 1; min-width: 0; }
-.huddle-details-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.huddle-details-row .huddle-field { display: flex; flex-direction: column; justify-content: end; gap: 4px; min-width: 0; }
-.huddle-details-row .huddle-field input, .huddle-details-row .huddle-management-select { height: 48px; margin: 0; }
-.huddle-details-row input.empty-date { color: #757575; }
+.huddle-title-control { position: relative; }
+.huddle-title-control input { padding-left: 52px; }
+.huddle-icon-picker { position: absolute; left: 2px; top: 2px; width: 44px; height: 44px; padding: 0; color: var(--primary); }
+.huddle-icon-picker:hover { background: var(--sheet-card); }
+.huddle-field input { height: 48px; margin: 0; }
+.huddle-field input.empty-date { color: #757575; }
 .archive-date-control { position: relative; min-width: 0; }
 .archive-date-control input { padding-right: 44px; }
 .archive-date-control input::-webkit-calendar-picker-indicator { position: absolute; right: 0; width: 44px; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
 .archive-date-calendar { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .archive-date-clear { position: absolute; right: 0; top: 2px; color: var(--muted); }
 .archive-date-calendar[hidden], .archive-date-clear[hidden] { display: none; }
-.huddle-management-control { position: relative; display: block; min-width: 0; }
-.huddle-management-control > .mdi { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-.huddle-management-select { appearance: none; width: 100%; min-width: 0; min-height: 48px; padding: 12px 40px 12px var(--field-inset); border: 0; border-radius: 12px; background: var(--panel); color: var(--ink); font: inherit; }
-.huddle-icon-picker { flex: none; width: 70px; height: auto; min-height: 48px; padding: 0; flex-direction: column; gap: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); }
-.huddle-icon-picker .mdi { font-size: 24px; }
-.huddle-icon-picker small { color: inherit; }
-.huddle-archive-field { flex: 1; min-width: 0; }
 .huddle-settings { gap: 24px; }
 .huddle-settings-section { display: grid; gap: 16px; }
 .huddle-settings-divider { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--panel); }
-.huddle-field { color: var(--ink); }
+.huddle-field { display: grid; gap: 4px; min-width: 0; }
 
 .huddle-trailing { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
 .huddle-indicators { display: flex; justify-content: flex-end; align-items: center; gap: 4px; min-height: 22px; }
