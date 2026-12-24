@@ -57,6 +57,9 @@ export async function chat({ user, go, signal, connections }, topic) {
   if (signal.aborted) return;
   const context = el("div", "row composer-reply");
   context.hidden = true;
+  context.addEventListener("pointerdown", (event) => {
+    if (document.activeElement === text) event.preventDefault();
+  });
   const pin = el("div", "pin");
   let reply,
     highlightedMessageId,
@@ -68,6 +71,7 @@ export async function chat({ user, go, signal, connections }, topic) {
     lastPage,
     renderedPage;
   function clearReply() {
+    if (reply && highlightedMessageId === reply) clearJumpHighlight();
     thread.querySelector(".reply-target")?.classList.remove("reply-target");
     reply = undefined;
     context.replaceChildren();
@@ -99,7 +103,7 @@ export async function chat({ user, go, signal, connections }, topic) {
   };
 
   function actions(m) {
-    if (highlightedMessageId !== m.id) clearJumpHighlight();
+    clearJumpHighlight();
     actionMessageId = m.id;
     document.getElementById("msg-" + m.id)?.classList.add("message-actions-open");
     const dialog = el("dialog", "bottom-sheet");
@@ -154,14 +158,9 @@ export async function chat({ user, go, signal, connections }, topic) {
       clearReply();
       reply = m.id;
       document.getElementById("msg-" + reply)?.closest(".message-entry")?.classList.add("reply-target");
-      const cancel = tool("Cancel reply", "close", clearReply);
-      cancel.addEventListener("pointerdown", (event) => {
-        if (document.activeElement === text) event.preventDefault();
-      });
-      context.replaceChildren(
-        el("div", "reply-preview grow", el("span", "reply-arrow", icon("subdirectory-arrow-right")), el("strong", "", m.authorName), el("span", "reply-excerpt", m.body)),
-        cancel,
-      );
+      const preview = button("", () => jump(m.id), null, "reply-preview grow");
+      preview.append(el("span", "reply-arrow", icon("subdirectory-arrow-right")), el("strong", "", m.authorName), el("span", "reply-excerpt", m.body));
+      context.replaceChildren(preview, tool("Cancel reply", "close", clearReply));
       context.hidden = false;
       text.focus();
     });
@@ -364,6 +363,10 @@ export async function chat({ user, go, signal, connections }, topic) {
       if (suppress) { event.preventDefault(); event.stopImmediatePropagation(); suppress = false; }
     }, true);
   }
+
+  thread.addEventListener("pointerdown", (event) => {
+    if (highlightedMessageId && event.target.closest(".message-entry")) clearJumpHighlight();
+  }, true);
 
   function clearJumpHighlight() {
     highlightedMessageId = undefined;

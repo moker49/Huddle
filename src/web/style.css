@@ -366,7 +366,7 @@ main:has(.chat) {
 .composer textarea { display: block; resize: none; min-height: 48px; overflow-y: auto; background: transparent; }
 .composer-reply { padding: 4px 8px 0 16px; gap: 4px; }
 .composer-reply[hidden] { display: none; }
-.composer-reply .reply-preview { padding: 0; max-width: none; }
+.composer-reply .reply-preview { padding: 0; max-width: none; justify-content: flex-start; }
 .composer-reply .tool { width: 32px; height: 32px; min-height: 32px; color: var(--muted-medium); }
 .composer-reply .tool .mdi { font-size: 18px; }
 /* Allow for the space before the first visible glyph. */
