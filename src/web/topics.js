@@ -62,14 +62,27 @@ function topicRow(topic, open, connections, archived = false, preferences = null
     el("span", "grow", el("strong", "", topic.title), el("small", "", names.join(", "))),
   );
   const trailing = el("span", "huddle-trailing");
+  const indicators = el("span", "huddle-indicators");
+  if (preferences && topic.isPinned) {
+    const pin = el("span", "huddle-status-icon", icon("pin"));
+    pin.setAttribute("role", "img");
+    pin.setAttribute("aria-label", "Pinned");
+    indicators.append(pin);
+  }
   if (preferences && topic.notificationOverride && (topic.notificationOverride === "on") !== preferences[archived ? "archived" : "active"]) {
     const enabled = topic.notificationOverride === "on";
-    const indicator = icon(enabled ? "bell" : "bell-off");
-    trailing.setAttribute("aria-label", enabled ? "Notifications enabled for this huddle" : "Notifications disabled for this huddle");
-    trailing.append(indicator);
+    const indicator = el("span", "huddle-status-icon", icon(enabled ? "bell" : "bell-off"));
+    indicator.setAttribute("role", "img");
+    indicator.setAttribute("aria-label", enabled ? "Notifications enabled for this huddle" : "Notifications disabled for this huddle");
+    indicators.append(indicator);
   }
-  if (topic.unreadCount) trailing.append(el("span", "count", String(topic.unreadCount)));
-  else if (topic.latestMessageAt && !Number.isNaN(new Date(topic.latestMessageAt).getTime())) {
+  if (topic.unreadCount) {
+    const count = el("span", "count", String(topic.unreadCount));
+    count.setAttribute("aria-label", topic.unreadCount + " unread messages");
+    indicators.append(count);
+  }
+  trailing.append(indicators);
+  if (topic.latestMessageAt && !Number.isNaN(new Date(topic.latestMessageAt).getTime())) {
     const date = formatHuddleMessageDate(topic.latestMessageAt);
     const label = el("small", "archive-date", date);
     label.setAttribute("aria-label", "Latest message: " + date);

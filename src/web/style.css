@@ -222,11 +222,17 @@ textarea {
   text-overflow: ellipsis;
 }
 .count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
   border-radius: 16px;
-  padding: 2px 8px;
+  padding: 0 4px;
   color: var(--surface);
   background: var(--primary);
-  font-size: 0.75rem;
+  font-size: 0.65rem;
+  line-height: 1;
 }
 .archive-date { flex: none; white-space: nowrap; }
 .bottom-sheet {
@@ -543,7 +549,9 @@ article {
 .huddle-field { color: var(--ink); }
 
 .huddle-trailing { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
-.huddle-trailing > .mdi { font-size: 16px; color: var(--muted-strong); }
+.huddle-indicators { display: flex; justify-content: flex-end; align-items: center; gap: 4px; min-height: 22px; }
+.huddle-status-icon { display: flex; color: var(--muted-strong); }
+.huddle-status-icon > .mdi { font-size: 16px; }
 .bottom-sheet .huddle-group > .notification-sheet-row { background: var(--sheet-card); border-radius: 4px; gap: 0; }
 .bottom-sheet .huddle-group > .notification-sheet-row:first-child { border-radius: 16px 16px 4px 4px; }
 .notification-sheet-row { align-items: stretch; }
