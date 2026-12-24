@@ -194,6 +194,12 @@ textarea {
   overflow: auto;
   padding: 8px 2px;
 }
+.rail > .chip {
+  flex: 0 0 clamp(44px, 15.3846% - 8px, 80px);
+  min-width: 0;
+  overflow: hidden;
+  padding-inline: 2px;
+}
 .list {
   padding-bottom: 96px;
 }
