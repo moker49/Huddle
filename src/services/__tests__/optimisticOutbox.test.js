@@ -45,11 +45,13 @@ test("failed sends retain their text until explicitly removed", async () => {
 test("retry keeps the failed message visible and resends its reply target", async () => {
   const calls = [];
   const outbox = createOptimisticOutbox(async (input) => { calls.push(input); if (calls.length === 1) throw Error("offline"); return { id: "saved", ...input }; });
-  const item = outbox.enqueue("user", { topicId: "topic", body: "hello", replyToMessageId: "original" });
+  const attachments = [{ type: "huddle", id: "linked" }];
+  const item = outbox.enqueue("user", { topicId: "topic", body: "hello", replyToMessageId: "original", attachments });
   await tick();
   outbox.retry(item.id);
   assert.equal(outbox.merge("user", "topic", [])[0].status, "sending");
   await tick();
+  assert.deepEqual(calls[1].attachments, attachments);
   assert.equal(calls[1].replyToMessageId, "original");
   assert.equal(calls[1].clientRequestId, calls[0].clientRequestId);
   assert.equal(outbox.merge("user", "topic", [])[0].status, "confirmed");

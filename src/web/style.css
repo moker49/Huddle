@@ -14,6 +14,7 @@
   color-scheme: dark;
   --surface: #101514;
   --panel: #202b29;
+  --message-highlight: #192321;
   --sheet-card: hsl(166, 14%, 17%);
   --ink: #e0e9e6;
   --muted-light: #bccbc7;
@@ -356,6 +357,26 @@ main:has(.chat) {
   margin-top: -16px;
   color: var(--muted-medium);
 }
+dialog.huddle-picker {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border-radius: 0;
+  background: var(--surface);
+}
+.huddle-picker > div { max-width: var(--page-width); margin: auto; padding: 0 var(--page-inset) 24px; }
+.attachment-tray { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; max-height: 25dvh; overflow: auto; padding-top: 8px; }
+.attachment-tray:empty { display: none; }
+.attachment-chip { background: var(--panel); border-radius: 16px; padding-left: 12px; max-width: 100%; font-size: 0.875rem; }
+.attachment-chip > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attachment-chip .tool { min-height: 36px; width: 36px; height: 36px; color: var(--muted-light); }
+.message-entry .huddle-link { flex: none; margin-block: 3px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--muted-darker); border-radius: 16px; max-width: 360px; }
+.huddle-link:hover { filter: brightness(1.15); }
+.huddle-link > .mdi, .huddle-link.unavailable { color: var(--muted-light); }
+.huddle-link .private-huddle-icon { background: #41484c; color: #d0d9dc; }
+.bubble.link-only { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; }
 .composer {
   padding: 12px 0;
   align-items: flex-end;
@@ -418,9 +439,9 @@ main:has(.chat) {
 .message-entry.message-highlight,
 .message-entry.reply-target,
 .message-entry:has(> .message-actions-open),
-.message-entry:active:has(> .bubble:enabled) { background: var(--panel); }
+.message-entry:active:has(> .bubble:enabled) { background: var(--message-highlight); }
 @media (hover: hover) {
-  .message-entry:hover:has(> .bubble:enabled) { background: var(--panel); }
+  .message-entry:hover:has(> .bubble:enabled) { background: var(--message-highlight); }
 }
 .message-avatar { position: absolute; left: var(--thread-inset); top: 0; width: 48px; height: 48px; min-height: 48px; padding: 0; border-radius: 50%; }
 .message-avatar .avatar { width: 48px; height: 48px; }

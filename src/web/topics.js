@@ -324,6 +324,36 @@ export async function home({ go, user, connections, filters, signal, signOut }) 
   await load();
 }
 
+export async function pickHuddle(currentId, connections, signal, select) {
+  const all = (await topics.listTopics()).filter((t) => t.id !== currentId);
+  if (signal.aborted) return;
+  const search = input("Search huddles", "", "search");
+  const list = el("div", "huddle-group");
+  const dialog = el("dialog", "huddle-picker",
+    el("div", "", header("Attach huddle", () => dialog.close()), clearable(search), list));
+  dialog.setAttribute("aria-label", "Attach huddle");
+  function draw() {
+    const query = search.value.trim().toLocaleLowerCase();
+    list.replaceChildren();
+    for (const t of all) {
+      const oldTitle = matchingOldTitle(t, query);
+      if (!oldTitle && !t.title.toLocaleLowerCase().includes(query)) continue;
+      const choose = () => { select(t); dialog.close(); };
+      list.append(el("div", "row huddle-card",
+        topicRow(t, choose, connections, isTopicArchived(t.autoArchiveAt), null, oldTitle),
+        tool("Attach " + t.title, "plus", choose)));
+    }
+    if (!list.childElementCount) list.append(el("p", "center", all.length ? "No matching huddles" : "No other huddles"));
+  }
+  search.oninput = draw;
+  draw();
+  const close = () => dialog.close();
+  signal.addEventListener("abort", close, { once: true });
+  dialog.onclose = () => { signal.removeEventListener("abort", close); dialog.remove(); };
+  app.append(dialog);
+  dialog.showModal();
+}
+
 export async function abandoned({ go, signal }) {
   let all = await topics.listAbandonedTopics();
   if (signal.aborted) return;

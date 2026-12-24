@@ -161,19 +161,20 @@ module.exports = function handle(db, me, action, input) {
     return { value: input.value };
   }
 
-  function notify() {
-    db.save(h);
-    for (const m of members(topic)) {
+  function notify(target = h) {
+    db.save(target);
+    for (const m of members(target.id)) {
       m.set("revision", m.getInt("revision") + 1);
       db.save(m);
     }
   }
   const name = self.getString("displayName");
-  function append(body, activity = "", reply = "", clientRequestId = "") {
-    const seq = h.getInt("sequence") + 1;
-    h.set("sequence", seq);
+  function append(body, activity = "", reply = "", clientRequestId = "", links = [], target = h) {
+    const seq = target.getInt("sequence") + 1;
+    target.set("sequence", seq);
     return save("messages", null, {
-      topic,
+      topic: target.id,
+      linkedTopics: links.length ? JSON.stringify(links) : "",
       seq,
       body,
       activity,
@@ -289,6 +290,40 @@ module.exports = function handle(db, me, action, input) {
     check(row, "Message not found in this huddle.");
     return row;
   }
+  const linkCache = new Map();
+  function attachment(id) {
+    if (linkCache.has(id)) return linkCache.get(id);
+    const member = membership(id, me);
+    const result = { type: "huddle" };
+    if (member && ["active", "left"].includes(member.getString("status"))) {
+      const target = db.findRecordById("huddles", id);
+      result.title = target.getString("title");
+      result.icon = target.getString("icon");
+      result.autoArchiveAt = target.getString("archive");
+      if (member.getString("status") === "active") {
+        result.id = id;
+        result.memberIds = members(id).map((m) => m.getString("person"));
+      }
+    }
+    linkCache.set(id, result);
+    return result;
+  }
+  function linkTargets() {
+    const ids = input.linkedTopics === undefined ? [] : input.linkedTopics;
+    check(Array.isArray(ids) && ids.length <= 100 && new Set(ids).size === ids.length, "Invalid huddle links.");
+    return ids.map((id) => {
+      check(typeof id === "string" && id && id !== topic && attachment(id).id, "Linked huddle unavailable.");
+      return attachment(id);
+    });
+  }
+  if (action === "link-check") {
+    const source = members(topic).map((m) => m.getString("person"));
+    return { warnings: linkTargets().map((t) => ({
+      title: t.title,
+      excluded: source.filter((id) => !t.memberIds.includes(id)),
+      reverse: t.memberIds.filter((id) => !source.includes(id)),
+    })) };
+  }
   function message(row) {
     const grouped = {};
     if (!row.getString("deleted") && !row.getString("activity")) {
@@ -303,6 +338,7 @@ module.exports = function handle(db, me, action, input) {
       id: row.id,
       huddle_id: topic,
       body: row.getString("body"),
+      attachments: row.getString("deleted") ? [] : JSON.parse(row.getString("linkedTopics") || "[]").map(attachment),
       kind: row.getString("activity") ? "system" : "user",
       activity_type: row.getString("activity") || null,
       author_id: row.getString("author"),
@@ -358,7 +394,6 @@ module.exports = function handle(db, me, action, input) {
   }
   if (action === "send") {
     const body = text(input.body);
-    check(body && body.length <= 12000, "Enter a message up to 12000 characters.");
     const reply = text(input.replyToMessageId);
     const clientRequestId = text(input.clientRequestId);
     check(!clientRequestId || /^[a-zA-Z0-9-]{1,64}$/.test(clientRequestId), "Invalid message request identifier.");
@@ -370,8 +405,16 @@ module.exports = function handle(db, me, action, input) {
       }
     }
     if (reply) check(!getMessage(reply).getString("deleted"), "Cannot reply to a deleted message.");
-    const row = append(body, "", reply, clientRequestId);
+    const targets = linkTargets();
+    check((body || targets.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
+    check(!targets.length || clientRequestId, "Missing message request identifier.");
+    const row = append(body, "", reply, clientRequestId, targets.map((t) => t.id));
     notify();
+    for (const t of targets) {
+      const destination = db.findRecordById("huddles", t.id);
+      append("", "", "", "", [topic], destination);
+      notify(destination);
+    }
     return message(row);
   }
   if (action === "pin-message") {

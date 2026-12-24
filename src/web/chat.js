@@ -10,14 +10,16 @@ import { groupMessages } from "../features/messages/messageGrouping.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
-import { onDataUpdate } from "../services/pocketbase.js";
+import { pickHuddle } from "./topics.js";
+import { isTopicArchived, getNextTopicArchiveTime } from "../features/topics/topicArchive.js";
+import { onDataUpdate, request } from "../services/pocketbase.js";
 import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
 import { openEmojiPicker } from "./emojiPicker.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
 
-export async function chat({ user, go, signal, connections }, topic) {
+export async function chat({ user, go, signal, connections, openLinkedHuddle, back }, topic) {
   const id = topic.id;
   async function clearNotification() {
     if (document.hidden || !("serviceWorker" in navigator)) return;
@@ -77,18 +79,78 @@ export async function chat({ user, go, signal, connections }, topic) {
     context.replaceChildren();
     context.hidden = true;
   }
-  const send = tool("Send", "send", () => {
-    if (!text.value.trim()) return;
+  const tray = el("div", "attachment-tray");
+  const selected = new Map();
+  let checking = false;
+  function updateSend() {
+    send.disabled = checking || (!text.value.trim() && !selected.size);
+  }
+  function drawTray() {
+    tray.replaceChildren();
+    for (const t of selected.values()) {
+      const remove = tool("Remove " + t.title, "close", () => {
+        selected.delete(t.id);
+        drawTray();
+      });
+      tray.append(el("div", "row attachment-chip", icon(t.icon || "forum"), el("span", "", t.title), remove));
+    }
+    updateSend();
+  }
+  function names(ids) {
+    const labels = ids.slice(0, 3).map((key) => {
+      const person = connections.find((c) => c.id === key);
+      return person ? getConnectionDisplayName(person) : "Another member";
+    });
+    return labels.join(", ") + (ids.length > 3 ? " +" + (ids.length - 3) : "");
+  }
+  function linkCard(t) {
+    const card = t.id ? button("", () => openLinkedHuddle(t.id), null, "item huddle-link") : el("div", "row item huddle-link unavailable");
+    const badge = el("span", !t.id ? "badge private-huddle-icon" : isTopicArchived(t.autoArchiveAt) ? "badge archived-icon" : "badge",
+      !t.id ? icon("help") : t.icon ? icon(t.icon) : t.title[0].toUpperCase());
+    const detail = t.id ? names(t.memberIds.filter((key) => key !== user.id)) || "Only you" : "You don't have access";
+    card.append(badge, el("span", "grow huddle-info",
+      el("span", "huddle-title-line", el("strong", "", t.title || "Private huddle")), el("small", "", detail)),
+      icon(t.id ? "chevron-right" : "lock"));
+    return card;
+  }
+  async function confirmLinks(attachments) {
+    const { warnings } = await request("link-check", { topicId: id, linkedTopics: attachments.map((t) => t.id) });
+    if (signal.aborted) return false;
+    const lines = [];
+    for (const { title, excluded, reverse } of warnings) {
+      if (excluded.length) lines.push(names(excluded) + " cannot open " + title + ".");
+      if (reverse.length) lines.push("\n" + names(reverse) + " in " + title + " cannot open " + topic.title + ".");
+    }
+    return !lines.length || confirmDialog("Member access", lines.join(" "), "Send anyway");
+  }
+  const send = el("button", "tool primary", icon("send"));
+  send.title = send.ariaLabel = "Send";
+  send.onclick = async () => {
+    if (send.disabled) return;
+    const attachments = [...selected.values()];
+    if (attachments.length) {
+      checking = true;
+      updateSend();
+      try {
+        if (!(await confirmLinks(attachments)) || signal.aborted ||
+          attachments.length !== selected.size || attachments.some((t) => selected.get(t.id) !== t)) return;
+      } catch (error) { report(error); return; }
+      finally { checking = false; updateSend(); }
+    }
+    report();
     const body = text.value;
     const replyToMessageId = reply;
     text.value = "";
     resizeComposer();
     messages.clearDraft(id).catch(report);
     clearReply();
-    outbox.enqueue(user.id, { topicId: id, body: body.trim(), simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
+    selected.clear();
+    drawTray();
+    outbox.enqueue(user.id, { topicId: id, attachments, body: body.trim(), simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
     thread.scrollTop = thread.scrollHeight;
-  });
-  send.classList.add("primary");
+  };
+  updateSend();
+
   // Keep the focused composer active during a touch or mouse press.
   send.addEventListener("pointerdown", (event) => {
     if (document.activeElement === text) event.preventDefault();
@@ -98,9 +160,14 @@ export async function chat({ user, go, signal, connections }, topic) {
     text.style.height = `${text.scrollHeight}px`;
   }
   text.oninput = () => {
+    updateSend();
     resizeComposer();
     messages.saveDraft(id, text.value).catch(report);
   };
+
+  function messageLabel(m) {
+    return m.body || m.attachments?.map((t) => t.title || "Private huddle").join(", ") || "Huddle link";
+  }
 
   function actions(m) {
     clearJumpHighlight();
@@ -159,12 +226,12 @@ export async function chat({ user, go, signal, connections }, topic) {
       reply = m.id;
       document.getElementById("msg-" + reply)?.closest(".message-entry")?.classList.add("reply-target");
       const preview = button("", () => jump(m.id), null, "reply-preview grow");
-      preview.append(el("span", "reply-arrow", icon("subdirectory-arrow-right")), el("strong", "", m.authorName), el("span", "reply-excerpt", m.body));
+      preview.append(el("span", "reply-arrow", icon("subdirectory-arrow-right")), el("strong", "", m.authorName), el("span", "reply-excerpt", messageLabel(m)));
       context.replaceChildren(preview, tool("Cancel reply", "close", clearReply));
       context.hidden = false;
       text.focus();
     });
-    action("Copy", "content-duplicate", async () => {
+    if (m.body) action("Copy", "content-duplicate", async () => {
       if (await copyText(m.body)) return;
       const field = el("textarea", "");
       field.value = m.body;
@@ -186,7 +253,7 @@ export async function chat({ user, go, signal, connections }, topic) {
       finally { pendingPin = false; if (!signal.aborted) load().catch(report); }
     });
     if (m.authorId === user.id) {
-      action("Edit", "pencil", async () => {
+      if (m.body) action("Edit", "pencil", async () => {
         const body = await editTextDialog("Edit message", m.body);
         if (body == null || body === m.body) return;
         pendingEdits.set(m.id, { body: body.trim(), editedAt: new Date().toISOString() });
@@ -207,7 +274,7 @@ export async function chat({ user, go, signal, connections }, topic) {
   }
 
   function attachMessageActions(entry, message) {
-    const isControl = (event) => event.target.closest("button:not(.bubble)");
+    const isControl = (event) => event.target.closest("button:not(.bubble, .huddle-link)");
     let timer, start, opened = false;
     const cancel = () => { clearTimeout(timer); timer = undefined; };
     entry.addEventListener("pointerdown", (event) => {
@@ -232,9 +299,11 @@ export async function chat({ user, go, signal, connections }, topic) {
     });
     entry.addEventListener("click", (event) => {
       if (isControl(event)) return;
-      if (event.detail === 0 && !opened) actions(message);
+      if (event.target.closest(".huddle-link")) {
+        if (opened) { event.preventDefault(); event.stopImmediatePropagation(); }
+      } else if (event.detail === 0 && !opened) actions(message);
       opened = false;
-    });
+    }, true);
   }
 
   function applyReactionToggle(reactions, emoji) {
@@ -411,12 +480,14 @@ export async function chat({ user, go, signal, connections }, topic) {
       refreshUnreadBadge();
     }
   }
+  let archiveTimer;
+  signal.addEventListener("abort", () => clearTimeout(archiveTimer));
   function renderPage(sourcePage, older = false) {
     const page = { ...sourcePage, messages: outbox.merge(user.id, id, sourcePage.messages).map((message) => ({ ...message, ...pendingEdits.get(message.id) })) };
     const byId = new Map(page.messages.map((m) => [m.id, m]));
     pin.replaceChildren();
     if (pinned)
-      pin.append(button(byId.get(pinned)?.body || "Pinned message", () => jump(pinned), "pin"));
+      pin.append(button(byId.has(pinned) ? messageLabel(byId.get(pinned)) : "Pinned message", () => jump(pinned), "pin"));
     // Read receipts and subscription startup often return the same visible messages.
     const unreadIndex = initialUnreadId ? page.messages.findIndex((message) => message.id === initialUnreadId) : -1;
     const displayMessages = page.messages.map((message, index) => ({
@@ -487,7 +558,7 @@ export async function chat({ user, go, signal, connections }, topic) {
           function updatePreview(source) {
             preview.replaceChildren(el("span", "reply-arrow", icon("subdirectory-arrow-right")),
               source && !source.isDeleted ? el("strong", "", source.authorName) : null,
-              el("span", "reply-excerpt", source ? (source.isDeleted ? "Message deleted" : source.body) : "Original message unavailable"));
+              el("span", "reply-excerpt", source ? (source.isDeleted ? "Message deleted" : messageLabel(source)) : "Original message unavailable"));
           }
           updatePreview(original);
           if (!original) messages.listMessageSegment(id, m.replyToMessageId, 1).then((items) => {
@@ -498,6 +569,16 @@ export async function chat({ user, go, signal, connections }, topic) {
         bubble.append(m.isDeleted ? "Message deleted" : m.body);
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
         entry.append(bubble);
+        if (!m.isDeleted && m.attachments?.length) {
+          if (!m.body) {
+            bubble.classList.add("link-only");
+            bubble.setAttribute("aria-label", "Message actions");
+          }
+          for (const t of m.attachments) {
+            const card = linkCard(t);
+            entry.append(card);
+          }
+        }
         if (m.status === "failed") {
           if (m.clientRequestId) entry.append(el("div", "row message-send-status", icon("subdirectory-arrow-right"), button("Try again", () => outbox.retry(m.id), null, "message-send-retry")));
           else entry.append(el("div", "row message-send-status", el("small", "", "Older message: retry unavailable"), button("Copy text", async () => {
@@ -518,6 +599,12 @@ export async function chat({ user, go, signal, connections }, topic) {
     const offset = anchor && anchor.getBoundingClientRect().top;
     thread.replaceChildren(contentNodes);
     renderedPage = snapshot;
+    clearTimeout(archiveTimer);
+    const nextArchive = getNextTopicArchiveTime(displayMessages.flatMap((m) => m.attachments || []));
+    if (nextArchive) archiveTimer = setTimeout(() => {
+      renderedPage = undefined;
+      renderPage(lastPage);
+    }, Math.min(2147483647, nextArchive - Date.now() + 1));
     const replacement = anchor && document.getElementById(anchor.id);
     if (follow) thread.scrollTop = thread.scrollHeight;
     else if (replacement) {
@@ -537,7 +624,14 @@ export async function chat({ user, go, signal, connections }, topic) {
   menu.setAttribute("aria-label", "Attachments");
   for (const [label, glyph] of [["Photo", "image"], ["Huddle", "forum"]]) {
     const option = el("button", "", icon(glyph), label);
-    option.disabled = true;
+    option.disabled = label === "Photo";
+    if (label === "Huddle") option.onclick = () => {
+      setAttachments(false);
+      pickHuddle(id, connections, signal, (t) => {
+        selected.set(t.id, { type: "huddle", id: t.id, title: t.title, icon: t.icon, memberIds: t.memberIds, autoArchiveAt: t.autoArchiveAt });
+        drawTray();
+      }).catch(report);
+    };
     menu.append(option);
   }
   const attach = tool("Add attachment", "plus", () => setAttachments(menu.inert));
@@ -565,11 +659,12 @@ export async function chat({ user, go, signal, connections }, topic) {
       "chat",
       header(
         topic.title,
-        () => go("/"),
+        back,
         tool("Settings", "cog", () => go("/topics/" + id + "/settings")),
       ),
       pin,
       el("div", "thread-container", thread, scrollBottom),
+      tray,
       el("div", "row composer", el("div", "composer-field", context, text, attach, menu), send),
     ),
   );
@@ -620,8 +715,13 @@ export async function chat({ user, go, signal, connections }, topic) {
   });
   signal.addEventListener("abort", stopCache, { once: true });
   topics.getTopic(id).then(applyTopicUpdate).catch(report);
-  const stop = await messages.subscribeToMessages(id, async (membership) => {
+  const stop = await messages.subscribeToMessages(undefined, async (membership) => {
     if (signal.aborted) return;
+    if (membership.topic !== id) {
+      const linked = lastPage?.messages.some((m) => m.attachments?.some((t) => !t.id || t.id === membership.topic));
+      if (linked) load().catch(report);
+      return;
+    }
     if (membership.status !== "active") return go("/", true);
     try {
       if (lastRevision !== undefined && membership.revision <= lastRevision) return;

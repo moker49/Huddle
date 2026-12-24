@@ -22,6 +22,7 @@ const invalidatedByAction = {
   "pin-topic": ["topics", "topic"],
   "pin-message": ["topics", "topic", "messages"],
   "read": ["topics", "topic", "messages"],
+  "link-check": [],
   "send": ["topics", "topic", "messages"],
   "edit": ["topics", "topic", "messages"],
   "delete-message": ["topics", "topic", "messages"],

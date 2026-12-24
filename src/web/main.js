@@ -23,6 +23,15 @@ let navigationGuard;
 let currentUrl = location.pathname + location.search + location.hash;
 let filters = { query: "", selected: [] };
 
+// Keep one browser entry for the entire chain of linked huddles.
+let linkedFrom;
+function openLinkedHuddle(id) {
+  const path = "/topics/" + id;
+  if (!linkedFrom) history.replaceState({ linkOrigin: true }, "", currentUrl);
+  history[linkedFrom ? "replaceState" : "pushState"]({ linkedFrom: currentUrl }, "", path);
+  return render();
+}
+
 async function go(path, replace = false) {
   if (navigationGuard && !(await navigationGuard())) return;
   history[replace ? "replaceState" : "pushState"]({}, "", path);
@@ -30,6 +39,7 @@ async function go(path, replace = false) {
 }
 
 async function render() {
+  linkedFrom = history.state?.linkedFrom;
   route?.abort();
   route = new AbortController();
   const { signal } = route;
@@ -65,7 +75,7 @@ async function render() {
     if (signal.aborted) return;
     if (!topic) throw Error("This huddle is no longer available.");
     if (match[2]) return await topicForm(ctx, topic);
-    await chat(ctx, topic);
+    await chat({ ...ctx, openLinkedHuddle, back: () => linkedFrom ? history.back() : go("/", !!history.state?.linkOrigin) }, topic);
   } catch (error) {
     if (signal.aborted) return;
     report(error);
@@ -120,6 +130,7 @@ if (performance.getEntriesByType("navigation")[0]?.type === "reload") {
   if (saved) history.replaceState({}, "", saved);
 }
 window.onpopstate = async () => {
+  if (linkedFrom && history.state?.linkOrigin) history.replaceState({ linkOrigin: true }, "", linkedFrom);
   if (!navigationGuard || !navigationGuard.hasChanges()) return render();
   const target = location.pathname + location.search + location.hash;
   history.pushState({}, "", currentUrl);

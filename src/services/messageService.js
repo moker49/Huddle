@@ -278,8 +278,8 @@ class PocketBaseMessageRepositoryClient {
   listMessageSegment(topicId, messageId, limit, relativeSegment) {
     return request("messages", { topicId, messageId, limit, relativeSegment });
   }
-  createMessage(topicId, body, replyToMessageId, clientRequestId) {
-    return request("send", { topicId, body, replyToMessageId, clientRequestId });
+  createMessage(topicId, body, replyToMessageId, clientRequestId, linkedTopics) {
+    return request("send", { topicId, body, replyToMessageId, clientRequestId, linkedTopics });
   }
   updateMessage(messageId, body, topicId) {
     return request("edit", { topicId, messageId, body });
@@ -321,11 +321,11 @@ export class PocketBaseMessageService {
   }
   async createMessage(input) {
     const body = input.body.trim();
-    if (!body) {
+    if (!body && !input.attachments?.length) {
       throw new Error("Message is required.");
     }
     return mapPocketBaseMessage(
-      await this.repository.createMessage(input.topicId, body, input.replyToMessageId, input.clientRequestId),
+      await this.repository.createMessage(input.topicId, body, input.replyToMessageId, input.clientRequestId, input.attachments?.map((item) => item.id)),
     );
   }
   async updateMessage(messageId, body, topicId) {
@@ -368,6 +368,7 @@ export function mapPocketBaseMessage(row) {
     topicId: row.huddle_id,
     clientRequestId: row.client_request_id ?? undefined,
     body: row.body,
+    attachments: row.attachments || [],
     kind: row.kind,
     activityType: row.activity_type ?? undefined,
     authorId: row.author_id ?? undefined,
