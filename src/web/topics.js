@@ -395,7 +395,7 @@ function memberPicker(connections, selected, updateActions, signal) {
   const people = [...connections];
   const samples = new Set();
   if (new URLSearchParams(location.search).get("debug") === "true") {
-    for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+    for (const letter of "ABDEGHJKLMOPRSTVWY") {
       for (let i = 1; i <= 6; i++) {
         const sample = { displayName: letter + " Test " + i };
         samples.add(sample);
@@ -408,19 +408,24 @@ function memberPicker(connections, selected, updateActions, signal) {
   const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
   people.sort((a, b) => initial(a).localeCompare(initial(b)) || collator.compare(name(a), name(b)));
   const chosen = new Set(people.filter(person => selected.includes(person.id)));
-  const copies = el("div", "member-grid member-copies");
   const grid = el("div", "member-grid");
-  const scroll = el("div", "member-scroll", copies, grid);
+  const scroll = el("div", "member-scroll", grid);
   const index = el("div", "member-index");
   const root = el("div", "member-picker", scroll, index);
   root.setAttribute("role", "group");
   root.setAttribute("aria-labelledby", "members-label");
   const originals = new Map();
-  const targets = new Map();
-  const check = tool("Selected members", "check", () => jump(null));
+  const keys = ["Selected", "All", ...new Set(people.map(initial))];
+  let filter = "All";
+  const empty = el("p", "center", "No members selected");
+  scroll.append(empty);
+  const check = tool("Selected members", "check", () => applyFilter("Selected"));
   index.append(check);
+  for (const key of keys.slice(1)) {
+    index.append(button(el("span", "", key), () => applyFilter(key)));
+  }
   index.hidden = true;
-  function chipFor(person, copy = false) {
+  function chipFor(person) {
     const chip = button("", () => {
       if (chosen.has(person)) chosen.delete(person);
       else chosen.add(person);
@@ -430,7 +435,7 @@ function memberPicker(connections, selected, updateActions, signal) {
         updateActions();
       }
       originals.get(person).setAttribute("aria-pressed", String(chosen.has(person)));
-      syncCopies(!copy);
+      renderMembers();
     }, null, "chip member-grid-item");
     chip.setAttribute("aria-pressed", String(chosen.has(person)));
     chip.onmousedown = event => event.preventDefault();
@@ -441,38 +446,30 @@ function memberPicker(connections, selected, updateActions, signal) {
     const chip = chipFor(person);
     originals.set(person, chip);
     grid.append(chip);
-    const key = initial(person);
-    if (targets.has(key)) continue;
-    targets.set(key, chip);
-    index.append(button(el("span", "", key), () => jump(key)));
   }
-  function syncCopies(anchor) {
-    const before = grid.offsetTop;
-    copies.replaceChildren();
-    if (!index.hidden) {
-      for (const person of chosen) copies.append(chipFor(person, true));
+  function renderMembers() {
+    for (const [person, chip] of originals) {
+      if (index.hidden) chip.hidden = false;
+      else if (filter === "Selected") chip.hidden = !chosen.has(person);
+      else if (filter === "All") chip.hidden = false;
+      else chip.hidden = initial(person) !== filter;
     }
+    empty.hidden = filter !== "Selected" || chosen.size > 0;
+    Array.from(index.children).forEach((item, i) => {
+      item.setAttribute("aria-pressed", String(keys[i] === filter));
+    });
     check.classList.toggle("has-selection", chosen.size > 0);
-    // Compensate for whole rows added or removed above the alphabetical list.
-    if (anchor) scroll.scrollTop += grid.offsetTop - before;
   }
-  function jump(key) {
-    scroll.scrollTop = key === null ? 0 : targets.get(key).offsetTop;
+  function applyFilter(key) {
+    if (key === filter) return;
+    filter = key;
+    renderMembers();
+    scroll.scrollTop = 0;
   }
-  const keys = [null, ...targets.keys()];
+  renderMembers();
   let highlighted = -1;
-  let scanStart;
-  let fadeTimer;
   function highlight(position) {
     if (position === highlighted) return;
-    clearTimeout(fadeTimer);
-    if (position < 0) {
-      fadeTimer = setTimeout(() => scanStart?.classList.remove("scan-start"), 450);
-    } else {
-      scanStart?.classList.remove("scan-start");
-      scanStart = targets.get(keys[position]);
-      scanStart?.classList.add("scan-start");
-    }
     highlighted = position;
     // Move only the glyphs so pointer coordinates always map to the same rows.
     Array.from(index.children).forEach((item, i) => {
@@ -491,7 +488,7 @@ function memberPicker(connections, selected, updateActions, signal) {
     const position = Math.floor((event.clientY - bounds.top) / bounds.height * keys.length);
     const current = Math.max(0, Math.min(keys.length - 1, position));
     highlight(current);
-    if (navigate) jump(keys[current]);
+    if (navigate) applyFilter(keys[current]);
   }
   index.onpointerdown = event => {
     index.setPointerCapture(event.pointerId);
@@ -505,11 +502,15 @@ function memberPicker(connections, selected, updateActions, signal) {
     if (!index.hasPointerCapture(event.pointerId)) highlight(-1);
   };
   index.onlostpointercapture = () => highlight(-1);
+  // Decide whether the index fits using the full grid, even during filtering.
+  let fullHeight = 0;
   const observer = new ResizeObserver(() => {
-    const overflow = grid.offsetHeight > scroll.clientHeight;
+    if (filter === "All") fullHeight = grid.offsetHeight;
+    const overflow = fullHeight > scroll.clientHeight;
     if (overflow === !index.hidden) return;
     index.hidden = !overflow;
-    syncCopies(false);
+    if (!overflow) filter = "All";
+    renderMembers();
   });
   observer.observe(scroll);
   observer.observe(grid);
