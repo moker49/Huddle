@@ -599,6 +599,12 @@ article {
 .settings-toggle:checked { border-color: var(--primary); background: var(--primary); }
 .settings-toggle:checked::before { transform: translateX(20px); background: var(--surface); }
 .settings-toggle:disabled { opacity: 0.5; cursor: default; }
+.network-members {
+  display: flex;
+  max-width: 480px;
+  margin: 8px auto 0;
+  height: calc(100dvh - 176px);
+}
 .member-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .member-grid-item { min-width: 0; min-height: 80px; padding: 8px 4px; }
 .member-grid-item[hidden], .member-scroll > [hidden] { display: none; }

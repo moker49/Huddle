@@ -1,8 +1,8 @@
 import { connectionService } from "../services/connectionService.js";
 import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
-import { getConnectionDisplayName, networkMatchesSearch } from "../models/connectionDisplay.js";
-import { app, avatar, button, clearable, confirmDiscardChanges, dismissOnBackdrop, el, form, header, input, personCard, report, showDialog, tool } from "./ui.js";
+import { memberPicker } from "./memberPicker.js";
+import { app, avatar, button, confirmDiscardChanges, dismissOnBackdrop, el, form, header, input, personCard, report, showDialog, tool } from "./ui.js";
 import { cachedNotificationState, notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 
@@ -217,22 +217,23 @@ export function notifications({ go, signal }) {
 }
 
 export async function network({ go, signal }) {
-  let connections = await connectionService.listConnections();
+  const connections = await connectionService.listConnections();
   if (signal.aborted) return;
-  const search = input("Search name or number", "", "search");
-  const list = el("div", "list");
+  const list = el("div", "network-members");
+  let current;
+  let grid;
+  signal.addEventListener("abort", () => grid?.abort(), { once: true });
   function draw(people) {
-    connections = people;
-    list.replaceChildren();
-    const matching = people.filter((person) => networkMatchesSearch(person, search.value));
-    if (!matching.length) list.append(el("p", "center", people.length ? "No matching members" : "No members yet"));
-    for (const person of matching) {
-      const row = button(getConnectionDisplayName(person), () => personCard(person, go), null, "item");
-      row.prepend(avatar(person));
-      list.append(row);
-    }
+    if (current && current.length === people.length && people.every((person, i) =>
+      ["id", "displayName", "phoneNumber", "avatarUrl", "tag"].every(key => person[key] === current[i][key]))) return;
+    current = people;
+    grid?.abort();
+    grid = new AbortController();
+    list.replaceChildren(people.length ? memberPicker(people, {
+      signal: grid.signal,
+      onOpen: person => personCard(person, go),
+    }) : el("p", "center", "No members yet"));
   }
-  search.oninput = () => draw(connections);
   function showAddMember() {
     const identifier = input("Phone number", "", "tel");
     identifier.required = true;
@@ -255,7 +256,7 @@ export async function network({ go, signal }) {
   }
   const add = button("Add member", showAddMember, "account-plus", "primary fab");
   draw(connections);
-  app.replaceChildren(header("My Network", () => go("/")), clearable(search), list, add);
+  app.replaceChildren(header("My Network", () => go("/")), list, add);
   const stopCache = onDataUpdate((action) => {
     if (action === "contacts") connectionService.listConnections().then((people) => {
       if (!signal.aborted) draw(people);
