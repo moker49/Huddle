@@ -2,7 +2,7 @@ import { connectionService } from "../services/connectionService.js";
 import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import { memberPicker } from "./memberPicker.js";
-import { app, avatar, button, confirmDiscardChanges, dismissOnBackdrop, el, form, header, input, personCard, report, showDialog, tool } from "./ui.js";
+import { app, avatar, button, confirmDiscardChanges, dismissOnBackdrop, el, form, header, input, labeledField, personCard, report, showDialog, tool } from "./ui.js";
 import { cachedNotificationState, notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 
@@ -39,8 +39,8 @@ export async function profile({ user, go, signal, setNavigationGuard }) {
   app.replaceChildren(
     header("Profile", complete ? () => go("/") : null, save),
     el("section", "settings",
-      el("label", "settings-field", el("strong", "", "Display name"), name),
-      el("label", "settings-field", el("strong", "", "Phone number"), phone),
+      labeledField("Display name", name, { className: "settings-field" }),
+      labeledField("Phone number", phone, { className: "settings-field" }),
     ),
   );
   function updateName(current) {
@@ -257,7 +257,7 @@ export async function network({ go, signal }) {
       dialog.close();
       const people = await connectionService.listConnections();
       if (!signal.aborted) draw(people);
-    }, el("label", "", "Phone number", identifier), error);
+    }, labeledField("Phone number", identifier), error);
     dialog = showDialog("Add member", add);
     identifier.focus();
   }

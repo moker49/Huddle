@@ -1,5 +1,5 @@
 import { pb } from "../services/pocketbase.js";
-import { app, button, el, form, input, report } from "./ui.js";
+import { app, button, el, form, input, labeledField, report } from "./ui.js";
 
 const inviteKey = "huddle-registration-invite";
 const fragment = new URLSearchParams(location.hash.slice(1));
@@ -61,10 +61,10 @@ export function signIn(register = Boolean(sessionStorage.getItem(inviteKey)), in
         );
       }
     },
-    register ? el("label", "", "Display name", name) : null,
-    el("label", "", "Phone number", phone),
-    el("label", "", "Password", password),
-    register ? el("label", "", "Confirm password", repeat) : null,
+    register ? labeledField("Display name", name) : null,
+    labeledField("Phone number", phone),
+    labeledField("Password", password),
+    register ? labeledField("Confirm password", repeat) : null,
   );
   const toggle = register
     ? button("Already have an account? Sign in", () => {

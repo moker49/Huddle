@@ -56,6 +56,20 @@ export function input(placeholder, value = "", type = "text") {
   return field;
 }
 
+let fieldId = 0;
+export function labeledField(label, control, options = {}) {
+  const labelNode = el(options.group ? "span" : "label", "field-label", label);
+  if (options.group) {
+    labelNode.id = options.labelId || "field-label-" + ++fieldId;
+    control.setAttribute("aria-labelledby", labelNode.id);
+  } else {
+    const target = options.target || control;
+    target.id ||= "field-" + ++fieldId;
+    labelNode.htmlFor = target.id;
+  }
+  return el("div", "field" + (options.className ? " " + options.className : ""), labelNode, control);
+}
+
 export function clearable(field) {
   const clear = tool("Clear " + (field.ariaLabel || "text"), "close", () => {
     field.value = "";

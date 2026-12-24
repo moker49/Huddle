@@ -27,6 +27,7 @@ import {
   header,
   icon,
   input,
+  labeledField,
   report,
   showDialog,
   tool,
@@ -413,11 +414,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   const datePlaceholder = el("span", "archive-date-placeholder", "Optional");
   datePlaceholder.ariaHidden = "true";
   const dateControl = el("div", "archive-date-control", date, datePlaceholder, dateCalendar, clearDate);
-  const dateLabel = el("label", "", el("strong", "", "Archive date"));
-  dateLabel.htmlFor = date.id;
   title.id = "huddle-title";
-  const titleLabel = el("label", "", "Icon and title");
-  titleLabel.htmlFor = title.id;
 
   const original = topic ? getConnectionIdsForTopicMemberIds(topic.memberIds, connections) : [];
   const selected = [...(topic ? original : filters.selected)];
@@ -435,8 +432,8 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   setNavigationGuard(guard);
 
   const members = memberPicker(connections, { selected, updateActions, signal });
-  const membersLabel = el("span", "field-label", "Members");
-  membersLabel.id = "members-label";
+  const membersField = labeledField("Members", members, { group: true, labelId: "members-label", className: "huddle-field member-section" });
+  if (!connections.length) membersField.append(button("Add network members", () => go("/network")));
   const picker = button("", () => pickIcon((name) => {
     glyph = name;
     picker.replaceChildren(icon(name || "shape"));
@@ -491,14 +488,10 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
     header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), save),
     el("div", "stack huddle-settings",
       el("div", "huddle-fields-row",
-        el("div", "huddle-field", titleLabel, el("div", "huddle-title-control", picker, title)),
-        el("div", "huddle-field", dateLabel, dateControl),
+        labeledField("Icon and title", el("div", "huddle-title-control", picker, title), { target: title, className: "huddle-field" }),
+        labeledField("Archive date", dateControl, { target: date, className: "huddle-field" }),
       ),
-      el("section", "huddle-field member-section",
-        membersLabel,
-        members,
-        !connections.length ? button("Add network members", () => go("/network")) : null,
-      ),
+      membersField,
     ),
   );
 }
