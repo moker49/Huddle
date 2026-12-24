@@ -491,7 +491,8 @@ article {
 .settings-field { gap: 4px; }
 .settings-field > strong { font-size: 0.875rem; }
 .settings-field input { margin: 0; }
-.settings-row { flex-direction: row; align-items: center; }
+.settings-row { flex-direction: row; align-items: center; cursor: pointer; }
+.settings-row .settings-toggle { margin: 0; }
 .settings-row small { margin-top: 4px; white-space: normal; }
 .nav-drawer {
   margin: 0;
