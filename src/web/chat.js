@@ -522,9 +522,21 @@ export async function chat({ user, go, signal, connections }, topic) {
   sheet.id = "attachment-sheet";
   sheet.setAttribute("aria-label", "Attachments");
   sheet.hidden = true;
-  function setAttachments(open) {
+  let pendingHeight = 0;
+  let keyboardTimer;
+  function setAttachments(open, waitForKeyboard = false) {
     const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 1;
-    sheet.hidden = !open;
+    clearTimeout(keyboardTimer);
+    // Keep the original target while intermediate keyboard frames update the cache.
+    pendingHeight = waitForKeyboard && viewport
+      ? sheet.getBoundingClientRect().height + Math.max(0, fullHeight - viewport.height)
+      : 0;
+    if (pendingHeight) {
+      // A hardware keyboard or blocked focus may never resize the viewport.
+      keyboardTimer = setTimeout(() => setAttachments(false), 650);
+    }
+    sheet.hidden = !open && !pendingHeight;
+    sheet.inert = !open;
     attach.setAttribute("aria-expanded", String(open));
     attach.title = attach.ariaLabel = open ? "Close attachments" : "Add attachment";
     if (open) text.blur();
@@ -544,20 +556,27 @@ export async function chat({ user, go, signal, connections }, topic) {
     }
     previousCovered = covered;
     if (sheet.hidden) return;
-    // Fill only the space the keyboard has already released during dismissal.
-    const target = keyboardHeights.get(width) ?? Math.min(340, fullHeight * 0.4);
+    const target = pendingHeight || keyboardHeights.get(width) || Math.min(340, fullHeight * 0.4);
     sheet.style.height = Math.max(0, target - covered) + "px";
+    if (pendingHeight && covered >= target - 1) {
+      clearTimeout(keyboardTimer);
+      pendingHeight = 0;
+      sheet.hidden = true;
+    }
   }
   const attach = tool("Add attachment", "plus", () => {
-    const opening = sheet.hidden;
-    setAttachments(opening);
+    const opening = sheet.hidden || Boolean(pendingHeight);
+    setAttachments(opening, !opening);
     if (!opening) text.focus({ preventScroll: true });
   });
   attach.classList.add("attachment-toggle");
   attach.setAttribute("aria-controls", sheet.id);
   attach.setAttribute("aria-expanded", "false");
   attach.onpointerdown = event => event.preventDefault();
-  text.addEventListener("focus", () => { if (!sheet.hidden) setAttachments(false); });
+  text.addEventListener("focus", () => {
+    if (!sheet.hidden && !pendingHeight) setAttachments(false, true);
+  });
+  signal.addEventListener("abort", () => clearTimeout(keyboardTimer), { once: true });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !sheet.hidden && !app.querySelector("dialog[open]")) {
       setAttachments(false);
