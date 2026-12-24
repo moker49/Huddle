@@ -10,7 +10,7 @@ import {
   lastHuddleRouteStorageKey,
 } from "../features/app/routeRecovery.js";
 import { app, button, el, report } from "./ui.js";
-import { profile, network } from "./profile.js";
+import { profile, network, notifications } from "./profile.js";
 import { home, abandoned, topicForm } from "./topics.js";
 import { chat } from "./chat.js";
 import { disableNotifications, notificationState } from "../services/notifications.js";
@@ -51,6 +51,7 @@ async function render() {
     };
     const ctx = { user, go, signal, filters, signOut, refresh: render, setNavigationGuard };
     if (path === "/profile") return await profile(ctx);
+    if (path === "/notifications") return notifications(ctx);
     if (path === "/network") return await network(ctx);
     if (path === "/abandoned-huddles") return await abandoned(ctx);
     const connections = await connectionService.listConnections();

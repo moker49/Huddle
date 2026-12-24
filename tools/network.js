@@ -87,7 +87,7 @@ export function networkHandler(network, files) {
     }
     let path = req.url.split("?")[0];
     if (allowedApi(req.method, path)) return api(req, res);
-    if (/^\/(auth|profile|abandoned-huddles|topics\/[a-z0-9]+(\/settings)?)?$/.test(path)) {
+    if (/^\/(auth|profile|network|notifications|abandoned-huddles|topics\/[a-z0-9]+(\/settings)?)?$/.test(path)) {
       path = "/index.html";
     }
     if (!["GET", "HEAD"].includes(req.method) || !files.has(path)) {

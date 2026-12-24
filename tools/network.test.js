@@ -27,6 +27,12 @@ function status(url, options = {}) {
   return code;
 }
 
+test("drawer destinations support direct loads and refreshes", () => {
+  for (const path of ["/", "/profile", "/network", "/abandoned-huddles", "/notifications"]) {
+    assert.equal(status(path), 200, path);
+  }
+});
+
 test("network listeners accept only the configured subnet, host and browser origin", () => {
   assert.equal(status("/"), 200);
   assert.equal(status("/topics/new"), 200);

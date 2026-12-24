@@ -2,11 +2,11 @@ import { connectionService } from "../services/connectionService.js";
 import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import { getConnectionDisplayName, networkMatchesSearch } from "../models/connectionDisplay.js";
-import { app, avatar, button, clearable, confirmDiscardChanges, el, form, header, input, personCard, report, showDialog, tool } from "./ui.js";
+import { app, avatar, button, clearable, confirmDiscardChanges, dismissOnBackdrop, el, form, header, input, personCard, report, showDialog, tool } from "./ui.js";
 import { cachedNotificationState, notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 
-export async function profile({ user, go, signal, signOut, setNavigationGuard }) {
+export async function profile({ user, go, signal, setNavigationGuard }) {
   const complete = hasCompleteLocalIdentity(user);
   let savedName = user.displayName;
   const name = input("Display name", savedName);
@@ -34,6 +34,81 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   updateSave();
   name.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); name.blur(); } });
 
+  app.replaceChildren(
+    header("Profile", complete ? () => go("/") : null, save),
+    el("section", "settings",
+      el("label", "settings-field", el("strong", "", "Display name"), name),
+      el("div", "settings-row", el("div", "grow", el("strong", "", "Phone number"), el("small", "", user.phoneNumber))),
+    ),
+  );
+  function updateName(current) {
+    if (signal.aborted || document.activeElement === name || isDirty()) return;
+    savedName = current.displayName;
+    name.value = savedName;
+    updateSave();
+  }
+  const stopCache = onDataUpdate((action) => {
+    if (action === "profile") userService.getUser().then(updateName).catch(report);
+  });
+  signal.addEventListener("abort", stopCache, { once: true });
+  userService.getUser().then(updateName).catch(report);
+  if (!complete) name.focus();
+}
+
+export function openDrawer({ user, go, signOut, signal }) {
+  const drawer = el("dialog", "nav-drawer");
+  drawer.setAttribute("aria-label", "Main menu");
+  function navigate(path) {
+    drawer.close();
+    return go(path);
+  }
+  const edit = tool("Edit profile", "pencil", () => navigate("/profile"));
+  const huddles = button("Huddles", () => drawer.close(), "forum");
+  huddles.setAttribute("aria-current", "page");
+  huddles.autofocus = true;
+  const logout = button("Sign out", confirmSignOut, "logout", "drawer-signout");
+  drawer.append(
+    el("div", "drawer-identity",
+      avatar(user),
+      el("div", "drawer-name", el("strong", "", user.displayName), edit),
+    ),
+    el("nav", "",
+      huddles,
+      button("My Network", () => navigate("/network"), "account-multiple"),
+      button("Abandoned Huddles", () => navigate("/abandoned-huddles"), "history"),
+      el("hr", ""),
+      button("Notifications", () => navigate("/notifications"), "bell"),
+    ),
+    logout,
+  );
+  app.append(drawer);
+  dismissOnBackdrop(drawer);
+  drawer.onclose = () => drawer.remove();
+  drawer.showModal();
+  userService.getUser().then(current => {
+    if (signal.aborted || !drawer.open) return;
+    drawer.querySelector(".avatar").replaceWith(avatar(current));
+    drawer.querySelector("strong").textContent = current.displayName;
+  }).catch(report);
+
+  function confirmSignOut() {
+    drawer.close();
+    let dialog;
+    dialog = showDialog(
+      "Sign out?",
+      el("p", "", "You'll need to sign in again to access your huddles on this device."),
+      el("div", "row dialog-actions",
+        button("Cancel", () => dialog.close()),
+        button("Sign out", async () => {
+          dialog.close();
+          await signOut();
+        }, null, "primary"),
+      ),
+    );
+  }
+}
+
+export function notifications({ go, signal }) {
   function switchRow(label, hint) {
     const toggle = document.createElement("input");
     toggle.type = "checkbox";
@@ -47,26 +122,6 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   const activeSwitch = switchRow("Active huddles", "Default for active huddles.");
   const archivedSwitch = switchRow("Archived huddles", "Default for archived huddles.");
   const deviceSwitch = switchRow("This device", "Receive notifications on this device.");
-  function confirmSignOut() {
-    let dialog;
-    dialog = showDialog(
-      "Sign out?",
-      el("p", "", "You'll need to sign in again to access your huddles on this device."),
-      el("div", "row settings-dialog-actions",
-        button("Cancel", () => dialog.close()),
-        button("Sign out", async () => {
-          dialog.close();
-          if (!(await guard())) return;
-          await signOut();
-        }, null, "primary"),
-      ),
-    );
-  }
-  const actions = el("div", "settings-actions",
-    button("My Network", () => go("/network"), "account-multiple", "item settings-action"),
-    button("Abandoned Huddles", () => go("/abandoned-huddles"), "history", "item settings-action"),
-    button("Sign out", confirmSignOut, "logout", "item settings-action settings-signout"),
-  );
   function applyPreferences(preferences) {
     if (signal.aborted) return;
     for (const [key, control] of [["active", activeSwitch], ["archived", archivedSwitch]]) {
@@ -128,29 +183,13 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   };
   if (signal.aborted) return;
   app.replaceChildren(
-    header("Profile", complete ? () => go("/") : null, save),
-    el("section", "settings",
-      el("label", "settings-field", el("strong", "", "Display name"), name),
-      el("div", "settings-row", el("div", "grow", el("strong", "", "Phone number"), el("small", "", user.phoneNumber))),
-      deviceSwitch.row,
-      activeSwitch.row,
-      archivedSwitch.row,
-      actions,
-    ),
+    header("Notifications", () => go("/")),
+    el("section", "settings", deviceSwitch.row, activeSwitch.row, archivedSwitch.row),
   );
-  function updateName(current) {
-    if (signal.aborted || document.activeElement === name || isDirty()) return;
-    savedName = current.displayName;
-    name.value = savedName;
-    updateSave();
-  }
   const stopCache = onDataUpdate((action) => {
     if (action === "notification-preferences") refreshPreferences();
-    if (action === "profile") userService.getUser().then(updateName).catch(report);
   });
   signal.addEventListener("abort", stopCache, { once: true });
-  userService.getUser().then(updateName).catch(report);
-  if (!complete) name.focus();
 }
 
 export async function network({ go, signal }) {
@@ -192,7 +231,7 @@ export async function network({ go, signal }) {
   }
   const add = button("Add member", showAddMember, "account-plus", "primary fab");
   draw(connections);
-  app.replaceChildren(header("My Network", () => go("/profile")), clearable(search), list, add);
+  app.replaceChildren(header("My Network", () => go("/")), clearable(search), list, add);
   const stopCache = onDataUpdate((action) => {
     if (action === "contacts") connectionService.listConnections().then((people) => {
       if (!signal.aborted) draw(people);

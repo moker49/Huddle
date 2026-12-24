@@ -1,4 +1,5 @@
 import { connectionService } from "../services/connectionService.js";
+import { openDrawer } from "./profile.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 import { getNotificationPreferences, setNotificationOverride } from "../services/notifications.js";
 import { topicService as topics } from "../services/topicService.js";
@@ -128,7 +129,7 @@ function confirmLeave(topic, onLeave) {
   );
 }
 
-export async function home({ go, user, connections, filters, signal }) {
+export async function home({ go, user, connections, filters, signal, signOut }) {
   const search = input("Search huddles and members", filters.query, "search");
   const list = el("div", "list");
   refreshHuddleDates(list, signal);
@@ -280,9 +281,8 @@ export async function home({ go, user, connections, filters, signal }) {
   if (signal.aborted) return;
   draw();
   const bar = el("header", "row home-app-bar",
-    tool("Menu", "menu", () => {}),
+    tool("Menu", "menu", () => openDrawer({ user, go, signOut, signal })),
     el("div", "home-search", clearable(search)),
-    tool("Profile", "account-circle", () => go("/profile")),
   );
   app.replaceChildren(
     bar,
@@ -339,7 +339,7 @@ export async function abandoned({ go, signal }) {
   }
   search.oninput = draw;
   draw();
-  app.replaceChildren(header("Abandoned huddles", () => go("/profile")), clearable(search), list);
+  app.replaceChildren(header("Abandoned Huddles", () => go("/")), clearable(search), list);
   const stopCache = onDataUpdate((action) => {
     if (action === "abandoned") topics.listAbandonedTopics().then((items) => {
       if (!signal.aborted) { all = items; draw(); }
