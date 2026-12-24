@@ -358,8 +358,13 @@ main:has(.chat) {
   padding: 12px 0;
   align-items: flex-end;
 }
-.composer-field { position: relative; flex: 1; min-width: 0; }
-.composer textarea { display: block; resize: none; min-height: 48px; overflow-y: auto; }
+.composer-field { position: relative; flex: 1; min-width: 0; background: var(--panel); border-radius: 24px; }
+.composer textarea { display: block; resize: none; min-height: 48px; overflow-y: auto; background: transparent; }
+.composer-reply { padding: 4px 8px 0 16px; gap: 4px; }
+.composer-reply[hidden] { display: none; }
+.composer-reply .reply-compose { margin: 0; padding: 0; gap: 8px; }
+.composer-reply .tool { width: 32px; height: 32px; min-height: 32px; color: var(--muted-medium); }
+.composer-reply .tool .mdi { font-size: 18px; }
 /* Allow for the space before the first visible glyph. */
 .composer textarea, .huddle-title-control input { padding-left: calc(var(--field-leading-width) - 1px); }
 .attachment-toggle, .huddle-icon-picker {

@@ -55,7 +55,8 @@ export async function chat({ user, go, signal, connections }, topic) {
   text.placeholder = text.ariaLabel = "Message";
   text.value = await messages.getDraft(id);
   if (signal.aborted) return;
-  const context = el("div", "row");
+  const context = el("div", "row composer-reply");
+  context.hidden = true;
   const pin = el("div", "pin");
   let reply,
     highlightedMessageId,
@@ -74,6 +75,7 @@ export async function chat({ user, go, signal, connections }, topic) {
     messages.clearDraft(id).catch(report);
     reply = undefined;
     context.replaceChildren();
+    context.hidden = true;
     outbox.enqueue(user.id, { topicId: id, body: body.trim(), simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
     thread.scrollTop = thread.scrollHeight;
   });
@@ -139,6 +141,7 @@ export async function chat({ user, go, signal, connections }, topic) {
       const cancel = tool("Cancel reply", "close", () => {
         reply = undefined;
         context.replaceChildren();
+        context.hidden = true;
       });
       cancel.addEventListener("pointerdown", (event) => {
         if (document.activeElement === text) event.preventDefault();
@@ -147,6 +150,7 @@ export async function chat({ user, go, signal, connections }, topic) {
         el("div", "reply-preview reply-compose grow", el("span", "reply-arrow", icon("subdirectory-arrow-right")), el("strong", "", m.authorName), el("span", "reply-excerpt", m.body)),
         cancel,
       );
+      context.hidden = false;
       text.focus();
     });
     action("Copy", "content-duplicate", async () => {
@@ -544,8 +548,7 @@ export async function chat({ user, go, signal, connections }, topic) {
       ),
       pin,
       el("div", "thread-container", thread, scrollBottom),
-      context,
-      el("div", "row composer", el("div", "composer-field", text, attach, menu), send),
+      el("div", "row composer", el("div", "composer-field", context, text, attach, menu), send),
     ),
   );
   const chatWindow = app.querySelector(".chat");
