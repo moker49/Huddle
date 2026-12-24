@@ -72,7 +72,7 @@ async function render() {
     app.replaceChildren(
       el(
         "section",
-        "stack",
+        "stack error-actions",
         button("Retry", () => location.reload()),
         button("Huddles", () => go("/")),
         button("Sign Out", signOut),

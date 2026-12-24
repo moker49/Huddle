@@ -138,7 +138,7 @@ function confirmLeave(topic, onLeave) {
 
 export async function home({ go, user, connections, filters, signal, signOut }) {
   const search = input("Search huddles and members", filters.query, "search");
-  const list = el("div", "list");
+  const list = el("div", "huddle-list");
   refreshHuddleDates(list, signal);
   const create = button("Create huddle", () => go("/topics/new"), "plus", "primary fab");
   const selected = filters.selected;
@@ -366,7 +366,7 @@ async function pickIcon(select, signal) {
   if (signal.aborted) return;
   const search = input("Search icons");
   search.classList.add("icon-search");
-  const grid = el("div", "grid");
+  const grid = el("div", "icon-grid");
   const dialog = showDialog(
     "Huddle icon",
     clearable(search),

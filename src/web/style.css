@@ -84,6 +84,8 @@ button,
 .stack {
   display: grid;
   gap: 16px;
+}
+.signin, form.stack, .huddle-settings, .error-actions {
   margin: 16px auto;
   max-width: 480px;
 }
@@ -201,7 +203,7 @@ textarea {
   overflow: hidden;
   padding-inline: 2px;
 }
-.list {
+.huddle-list {
   padding-bottom: 96px;
 }
 .huddle-group { display: grid; gap: 2px; margin: 8px 0 16px; }
@@ -219,7 +221,6 @@ textarea {
   font-size: 1rem;
   width: 100%;
 }
-.item strong,
 .huddle-info small,
 .settings-row-text {
   display: block;
@@ -304,7 +305,7 @@ dialog p {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.grid {
+.icon-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
   max-height: 40dvh;
@@ -664,7 +665,6 @@ article {
 
 .huddle-trailing { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
 .huddle-title-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item .huddle-title-line strong { display: inline; }
 .huddle-old-title { color: var(--muted-medium); font-size: 0.8rem; font-weight: 400; }
 .huddle-indicators { display: flex; justify-content: flex-end; align-items: center; gap: 4px; min-height: 22px; }
 .huddle-status-icon { display: flex; color: var(--muted-medium); }
