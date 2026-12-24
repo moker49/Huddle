@@ -148,7 +148,7 @@ export function notifications({ go, signal }) {
     toggle.setAttribute("aria-label", label);
     toggle.disabled = true;
     const description = el("small", "", hint);
-    return { toggle, description, row: el("label", "settings-row", el("div", "grow", el("strong", "", label), description), toggle) };
+    return { toggle, description, row: el("label", "settings-row", el("div", "grow settings-row-text", el("strong", "", label), description), toggle) };
   }
   const activeSwitch = switchRow("Active huddles", "Default for active huddles.");
   const archivedSwitch = switchRow("Archived huddles", "Default for archived huddles.");

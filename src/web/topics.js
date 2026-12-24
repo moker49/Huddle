@@ -68,7 +68,7 @@ function topicRow(topic, open, connections, archived = false, preferences = null
   const row = button("", open, null, "item");
   row.append(
     el("span", archived ? "badge archived-icon" : "badge", topic.icon ? icon(topic.icon) : topic.title[0].toUpperCase()),
-    el("span", "grow", el("span", "huddle-title-line", el("strong", "", topic.title), oldTitle && el("span", "huddle-old-title", " (" + oldTitle + ")")), el("small", "", names.join(", "))),
+    el("span", "grow huddle-info", el("span", "huddle-title-line", el("strong", "", topic.title), oldTitle && el("span", "huddle-old-title", " (" + oldTitle + ")")), el("small", "", names.join(", "))),
   );
   const trailing = el("span", "huddle-trailing");
   const indicators = el("span", "huddle-indicators");

@@ -147,7 +147,7 @@ export async function chat({ user, go, signal, connections }, topic) {
         if (document.activeElement === text) event.preventDefault();
       });
       context.replaceChildren(
-        el("div", "reply-preview reply-compose grow", el("span", "reply-arrow", icon("subdirectory-arrow-right")), el("strong", "", m.authorName), el("span", "reply-excerpt", m.body)),
+        el("div", "reply-preview grow", el("span", "reply-arrow", icon("subdirectory-arrow-right")), el("strong", "", m.authorName), el("span", "reply-excerpt", m.body)),
         cancel,
       );
       context.hidden = false;

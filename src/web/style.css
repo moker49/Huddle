@@ -220,8 +220,8 @@ textarea {
   width: 100%;
 }
 .item strong,
-.grow small,
-.grow:not(span) {
+.huddle-info small,
+.settings-row-text {
   display: block;
   overflow: hidden;
   white-space: nowrap;
@@ -361,7 +361,7 @@ main:has(.chat) {
 .composer textarea { display: block; resize: none; min-height: 48px; overflow-y: auto; background: transparent; }
 .composer-reply { padding: 4px 8px 0 16px; gap: 4px; }
 .composer-reply[hidden] { display: none; }
-.composer-reply .reply-compose { margin: 0; padding: 0; gap: 8px; }
+.composer-reply .reply-preview { padding: 0; max-width: none; }
 .composer-reply .tool { width: 32px; height: 32px; min-height: 32px; color: var(--muted-medium); }
 .composer-reply .tool .mdi { font-size: 18px; }
 /* Allow for the space before the first visible glyph. */
@@ -440,13 +440,12 @@ article {
 .reaction-member { min-height: 48px; padding: 4px 8px; }
 .reaction-member .avatar { width: 32px; height: 32px; }
 .reaction-member-emoji { margin-left: auto; font-size: 1.1rem; }
-.reply-preview { display: flex; align-items: center; gap: 6px; max-width: 85%; min-width: 0; min-height: 28px; padding: 0 8px; color: var(--muted-light); font-size: 0.8rem; font-weight: 400; text-align: left; margin-top: -10px;}
+.reply-preview { display: flex; align-items: center; gap: 4px; max-width: 85%; min-width: 0; min-height: 28px; padding: 0 8px; color: var(--muted-light); font-size: 0.8rem; font-weight: 400; text-align: left;}
 .message-entry .reply-preview { margin-top: 0; padding-inline: 0; }
 .reply-preview strong { flex: none; color: var(--ink); }
 .reply-arrow { flex: none; color: var(--primary); font-size: 1rem; }
 .reply-arrow .mdi { font-size: 1rem; }
 .reply-excerpt { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.reply-compose { max-width: none; }
 .reply-preview:hover { background: transparent; }
 .message-highlight { box-shadow: 0 0 0 3px var(--primary); }
 @media (max-width: 400px) {
