@@ -367,9 +367,12 @@ export const topicService = {
   subscribeToTopicChanges: (onChange) => subscribe(onChange),
   async resetLocalData() {},
 };
-function compareTopics(first, second) {
+export function compareTopics(first, second) {
+  const firstDate = Date.parse(first.latestMessageAt || first.createdAt);
+  const secondDate = Date.parse(second.latestMessageAt || second.createdAt);
   return (
     Number(Boolean(second.isPinned)) - Number(Boolean(first.isPinned)) ||
+    (Number.isFinite(firstDate) && Number.isFinite(secondDate) ? secondDate - firstDate : 0) ||
     second.createdAt.localeCompare(first.createdAt)
   );
 }
