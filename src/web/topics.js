@@ -579,8 +579,10 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   app.replaceChildren(
     header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), save),
     el("div", "stack huddle-settings",
-      el("div", "huddle-field", titleLabel, el("div", "huddle-title-control", picker, title)),
-      el("div", "huddle-field", dateLabel, dateControl),
+      el("div", "huddle-fields-row",
+        el("div", "huddle-field", titleLabel, el("div", "huddle-title-control", picker, title)),
+        el("div", "huddle-field", dateLabel, dateControl),
+      ),
       el("section", "huddle-field member-section",
         membersLabel,
         members,
