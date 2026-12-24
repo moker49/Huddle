@@ -281,6 +281,7 @@ textarea {
   border-radius: 16px;
   box-shadow: 0 3px 8px #0002;
 }
+.huddle-save-fab { width: 56px; }
 .center {
   margin: 16px auto;
   text-align: center;

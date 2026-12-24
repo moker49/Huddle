@@ -484,6 +484,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
     go("/topics/" + result.id, true);
   }
   const save = tool("Save huddle", "content-save", saveChanges);
+  save.classList.add("primary", "fab", "huddle-save-fab");
   const leave = topic ? tool("Leave huddle", "exit-to-app", () => confirmLeave(topic, () => {
     if (!signal.aborted) return go("/", true);
   })) : null;
@@ -504,7 +505,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   drawMembers();
   updateActions();
   app.replaceChildren(
-    header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), leave, save),
+    header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), leave),
     el("div", "stack huddle-settings",
       el("section", "huddle-settings-section",
         el("div", "huddle-identity-row", picker, el("label", "huddle-field huddle-title-field", el("strong", "", "Title"), title)),
@@ -519,5 +520,6 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
         !connections.length ? button("Add network members", () => go("/network")) : null,
       ),
     ),
+    save,
   );
 }
