@@ -483,13 +483,9 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
     filters.query = "";
     go("/topics/" + result.id, true);
   }
-  const save = button("Save", saveChanges, "content-save", "primary fab");
-  const leave = topic ? tool("Leave huddle", "exit-to-app", () => confirmLeave(topic, () => {
-    if (!signal.aborted) return go("/", true);
-  })) : null;
+  const save = button(topic ? "Save" : "Create", saveChanges);
   function updateActions() {
     save.style.display = changed() ? "" : "none";
-    if (leave) leave.style.display = changed() ? "none" : "";
   }
   title.oninput = updateActions;
   function updateDateField() {
@@ -504,7 +500,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   drawMembers();
   updateActions();
   app.replaceChildren(
-    header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), leave),
+    header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), save),
     el("div", "stack huddle-settings",
       el("section", "huddle-settings-section",
         el("div", "huddle-identity-row", picker, el("label", "huddle-field huddle-title-field", el("strong", "", "Title"), title)),
@@ -519,6 +515,5 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
         !connections.length ? button("Add network members", () => go("/network")) : null,
       ),
     ),
-    save,
   );
 }

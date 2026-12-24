@@ -28,7 +28,7 @@ export async function profile({ user, go, signal, signOut, setNavigationGuard })
   const guard = () => isDirty() ? confirmDiscardChanges() : Promise.resolve(true);
   guard.hasChanges = isDirty;
   setNavigationGuard(guard);
-  const save = tool("Save profile", "content-save", saveChanges);
+  const save = button("Save", saveChanges);
   function updateSave() { save.style.display = isDirty() ? "" : "none"; }
   name.addEventListener("input", updateSave);
   updateSave();
