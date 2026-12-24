@@ -686,6 +686,9 @@ article {
 .huddle-fields-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
 
 .huddle-trailing { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
+.huddle-title-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .huddle-title-line strong { display: inline; }
+.huddle-old-title { color: var(--muted-medium); font-size: 0.8rem; font-weight: 400; }
 .huddle-indicators { display: flex; justify-content: flex-end; align-items: center; gap: 4px; min-height: 22px; }
 .huddle-status-icon { display: flex; color: var(--muted-medium); }
 .huddle-status-icon > .mdi { font-size: 16px; }

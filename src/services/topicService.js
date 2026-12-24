@@ -133,6 +133,7 @@ export class LocalTopicService {
     const topic = {
       ...currentTopic,
       title,
+      previousTitles: currentTopic.title === title ? (currentTopic.previousTitles || []) : [...(currentTopic.previousTitles || []).filter(value => value !== currentTopic.title), currentTopic.title],
       icon: normalizeTopicIcon(input.icon),
       memberIds: nextMemberIds,
       autoArchiveAt: input.autoArchiveAt,

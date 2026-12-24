@@ -56,13 +56,18 @@ function members(connections, selected, query, change) {
   return rail;
 }
 
-function topicRow(topic, open, connections, archived = false, preferences = null) {
+function matchingOldTitle(topic, query) {
+  if (!query || topic.title.toLocaleLowerCase().includes(query)) return "";
+  return [...(topic.previousTitles || [])].reverse().find(title => title.toLocaleLowerCase().includes(query)) || "";
+}
+
+function topicRow(topic, open, connections, archived = false, preferences = null, oldTitle = "") {
   const ids = getConnectionIdsForTopicMemberIds(topic.memberIds, connections);
   const names = connections.filter((c) => ids.includes(c.id)).map(getConnectionDisplayName);
   const row = button("", open, null, "item");
   row.append(
     el("span", archived ? "badge archived-icon" : "badge", topic.icon ? icon(topic.icon) : topic.title[0].toUpperCase()),
-    el("span", "grow", el("strong", "", topic.title), el("small", "", names.join(", "))),
+    el("span", "grow", el("span", "huddle-title-line", el("strong", "", topic.title), oldTitle && el("span", "huddle-old-title", " (" + oldTitle + ")")), el("small", "", names.join(", "))),
   );
   const trailing = el("span", "huddle-trailing");
   const indicators = el("span", "huddle-indicators");
@@ -238,7 +243,7 @@ export async function home({ go, user, connections, filters, signal, signOut }) 
     const visible = all.filter((t) => {
       const ids = getConnectionIdsForTopicMemberIds(t.memberIds, connections);
       return (
-        t.title.toLocaleLowerCase().includes(query) && selected.every((id) => ids.includes(id))
+        (t.title.toLocaleLowerCase().includes(query) || matchingOldTitle(t, query)) && selected.every((id) => ids.includes(id))
       );
     });
     if (!visible.length)
@@ -249,7 +254,7 @@ export async function home({ go, user, connections, filters, signal, signOut }) 
       const cards = el("div", "huddle-group");
       for (const t of group) {
         const path = "/topics/" + t.id;
-        const row = topicRow(t, () => go(path), connections, archived, preferences);
+        const row = topicRow(t, () => go(path), connections, archived, preferences, matchingOldTitle(t, query));
         row.title = "Hold for huddle actions";
         attachActions(row, t);
         cards.append(row);
@@ -327,7 +332,7 @@ export async function abandoned({ go, signal }) {
   function draw() {
     list.replaceChildren();
     const query = search.value.trim().toLocaleLowerCase();
-    const items = all.filter((topic) => topic.title.toLocaleLowerCase().includes(query));
+    const items = all.filter((topic) => topic.title.toLocaleLowerCase().includes(query) || matchingOldTitle(topic, query));
     if (!items.length) list.append(el("p", "center", all.length ? "No matching huddles" : "No abandoned huddles"));
     for (const t of items) {
       const rejoin = async () => {
@@ -335,7 +340,7 @@ export async function abandoned({ go, signal }) {
         await topics.rejoinTopic(t.id);
         if (!signal.aborted) go("/topics/" + t.id, true);
       };
-      list.append(el("div", "row huddle-card", topicRow(t, rejoin, []), tool("Rejoin " + t.title, "login", rejoin)));
+      list.append(el("div", "row huddle-card", topicRow(t, rejoin, [], false, null, matchingOldTitle(t, query)), tool("Rejoin " + t.title, "login", rejoin)));
     }
   }
   search.oninput = draw;

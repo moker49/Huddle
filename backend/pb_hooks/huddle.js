@@ -118,6 +118,7 @@ module.exports = function handle(db, me, action, input) {
     return {
       id: topic,
       title: h.getString("title"),
+      previousTitles: titleHistory(h),
       icon: h.getString("icon"),
       ownerId: h.getString("owner"),
       createdAt: h.getString("stamp"),
@@ -186,6 +187,20 @@ module.exports = function handle(db, me, action, input) {
   function activity(kind, label) {
     append(name + " " + label, kind);
   }
+  function titleHistory(record) {
+    try {
+      const titles = JSON.parse(record.getString("titleHistory") || "[]");
+      return Array.isArray(titles) ? titles.filter((value) => typeof value === "string") : [];
+    } catch (_) { return []; }
+  }
+  function rememberTitle(record, nextTitle) {
+    const previous = record.getString("title");
+    if (previous !== nextTitle) {
+      const history = titleHistory(record).filter((value) => value !== previous);
+      history.push(previous);
+      record.set("titleHistory", JSON.stringify(history));
+    }
+  }
   if (action === "update-details") {
     const title = text(input.title);
     const icon = text(input.icon);
@@ -196,6 +211,7 @@ module.exports = function handle(db, me, action, input) {
     if (title !== h.getString("title")) activity("title_updated", "renamed the huddle to " + title);
     if (icon !== h.getString("icon")) activity("icon_updated", "changed the huddle icon");
     if (archive !== h.getString("archive")) activity("auto_archive_updated", "changed the archive date");
+    rememberTitle(h, title);
     h.set("title", title); h.set("icon", icon); h.set("archive", archive);
     notify();
     return describe(h, mine);
@@ -226,6 +242,7 @@ module.exports = function handle(db, me, action, input) {
       if (icon !== h.getString("icon")) activity("icon_updated", "changed the huddle icon");
       if (archive !== h.getString("archive"))
         activity("auto_archive_updated", "changed the archive date");
+      rememberTitle(h, title);
       h.set("title", title);
       h.set("icon", icon);
       h.set("archive", archive);
