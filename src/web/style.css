@@ -621,20 +621,6 @@ article {
 }
 .huddle-field.member-section { display: flex; flex-direction: column; min-height: 0; }
 .member-picker { position: relative; display: flex; flex: 1; min-height: 0; }
-.member-index-preview:not(:empty) {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 24px;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-}
 .member-scroll { position: relative; flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
 .member-copies:not(:empty) { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--panel); }
 .member-index:not([hidden]) {
@@ -657,6 +643,33 @@ article {
 }
 .member-index .mdi { font-size: 15px; }
 .member-index .has-selection { color: var(--primary); }
+.member-index button:hover { background: transparent; }
+.member-index button > span {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  border-radius: 50%;
+}
+.member-index [data-distance] > span {
+  color: var(--ink);
+  text-shadow: 0 0 3px var(--surface), 0 0 6px var(--surface);
+  background: var(--surface);
+}
+.member-index [data-distance="4"] > span { transform: translateX(-7px) scale(1.08); }
+.member-index [data-distance="3"] > span { transform: translateX(-21px) scale(1.2); }
+.member-index [data-distance="2"] > span { transform: translateX(-40px) scale(1.35); }
+.member-index [data-distance="1"] > span { transform: translateX(-62px) scale(1.55); }
+.member-index [data-distance="0"] > span {
+  transform: translateX(-91px) scale(2.25);
+  background: var(--accent);
+  color: var(--on-accent);
+  text-shadow: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .member-index button > span { transition: transform 110ms ease-out, background-color 110ms; }
+}
 .huddle-field { display: grid; gap: 4px; min-width: 0; }
 .huddle-fields-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
 

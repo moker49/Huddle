@@ -412,9 +412,7 @@ function memberPicker(connections, selected, updateActions, signal) {
   const grid = el("div", "member-grid");
   const scroll = el("div", "member-scroll", copies, grid);
   const index = el("div", "member-index");
-  const preview = el("span", "member-index-preview");
-  preview.ariaHidden = "true";
-  const root = el("div", "member-picker", scroll, index, preview);
+  const root = el("div", "member-picker", scroll, index);
   root.setAttribute("role", "group");
   root.setAttribute("aria-labelledby", "members-label");
   const originals = new Map();
@@ -446,7 +444,7 @@ function memberPicker(connections, selected, updateActions, signal) {
     const key = initial(person);
     if (targets.has(key)) continue;
     targets.set(key, chip);
-    index.append(button(key, () => jump(key)));
+    index.append(button(el("span", "", key), () => jump(key)));
   }
   function syncCopies(anchor) {
     const before = grid.offsetTop;
@@ -462,21 +460,36 @@ function memberPicker(connections, selected, updateActions, signal) {
     scroll.scrollTop = key === null ? 0 : targets.get(key).offsetTop;
   }
   const keys = [null, ...targets.keys()];
-  function scrub(event) {
+  let highlighted = -1;
+  function highlight(position) {
+    if (position === highlighted) return;
+    highlighted = position;
+    // Move only the glyphs so pointer coordinates always map to the same rows.
+    Array.from(index.children).forEach((item, i) => {
+      const distance = Math.abs(i - position);
+      if (position >= 0 && distance <= 4) item.dataset.distance = distance;
+      else delete item.dataset.distance;
+    });
+  }
+  function scrub(event, navigate) {
     const bounds = index.getBoundingClientRect();
     const position = Math.floor((event.clientY - bounds.top) / bounds.height * keys.length);
-    const key = keys[Math.max(0, Math.min(keys.length - 1, position))];
-    preview.textContent = key ?? "✓";
-    jump(key);
+    const current = Math.max(0, Math.min(keys.length - 1, position));
+    highlight(current);
+    if (navigate) jump(keys[current]);
   }
   index.onpointerdown = event => {
     index.setPointerCapture(event.pointerId);
-    scrub(event);
+    scrub(event, true);
   };
   index.onpointermove = event => {
-    if (index.hasPointerCapture(event.pointerId)) scrub(event);
+    const dragging = index.hasPointerCapture(event.pointerId);
+    if (dragging || event.pointerType === "mouse") scrub(event, dragging);
   };
-  index.onlostpointercapture = () => { preview.textContent = ""; };
+  index.onpointerleave = event => {
+    if (!index.hasPointerCapture(event.pointerId)) highlight(-1);
+  };
+  index.onlostpointercapture = () => highlight(-1);
   const observer = new ResizeObserver(() => {
     const overflow = grid.offsetHeight > scroll.clientHeight;
     if (overflow === !index.hidden) return;
