@@ -8,6 +8,13 @@ export function getMessageDayKey(value) {
 export function formatHuddleMessageDate(value, now = new Date()) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
+  const elapsed = Math.max(0, now.getTime() - date.getTime());
+  if (elapsed < 120000) return "now";
+  if (elapsed < 3600000) return Math.floor(elapsed / 60000) + " min";
+  const day = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const daysAgo = Math.round((day(now) - day(date)) / 86400000);
+  if (daysAgo === 0) return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(date).toLowerCase();
+  if (daysAgo > 0 && daysAgo <= 6) return new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(date);
   return new Intl.DateTimeFormat("en-US", {
     month: "short", day: "numeric",
     year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",

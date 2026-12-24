@@ -17,3 +17,15 @@ test("message timestamps show only the time regardless of date", () => {
   assert.equal(formatMessageTimestamp("2026-07-04T14:46:00", now), "2:46 PM");
   assert.equal(formatMessageTimestamp("2025-07-04T14:46:00", now), "2:46 PM");
 });
+
+test("huddle dates transition through relative time and calendar days", () => {
+  const now = new Date(2026, 6, 21, 15, 27);
+  const ago = (minutes) => new Date(now.getTime() - minutes * 60000);
+  assert.equal(formatHuddleMessageDate(ago(1), now), "now");
+  assert.equal(formatHuddleMessageDate(ago(2), now), "2 min");
+  assert.equal(formatHuddleMessageDate(ago(43), now), "43 min");
+  assert.equal(formatHuddleMessageDate(ago(60), now), "2:27 pm");
+  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 20, 12), now), "Mon");
+  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 15, 12), now), "Wed");
+  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 14, 12), now), "Jul 14");
+});

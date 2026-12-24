@@ -85,11 +85,25 @@ function topicRow(topic, open, connections, archived = false, preferences = null
   if (topic.latestMessageAt && !Number.isNaN(new Date(topic.latestMessageAt).getTime())) {
     const date = formatHuddleMessageDate(topic.latestMessageAt);
     const label = el("small", "archive-date", date);
+    label.dataset.messageDate = topic.latestMessageAt;
     label.setAttribute("aria-label", "Latest message: " + date);
     trailing.append(label);
   }
   row.append(trailing);
   return row;
+}
+
+function refreshHuddleDates(list, signal) {
+  const refresh = () => {
+    for (const label of list.querySelectorAll("[data-message-date]")) {
+      const date = formatHuddleMessageDate(label.dataset.messageDate);
+      label.textContent = date;
+      label.setAttribute("aria-label", "Latest message: " + date);
+    }
+  };
+  const interval = setInterval(refresh, 60000);
+  document.addEventListener("visibilitychange", refresh, { signal });
+  signal.addEventListener("abort", () => clearInterval(interval), { once: true });
 }
 
 function confirmLeave(topic, onLeave) {
@@ -116,6 +130,7 @@ function confirmLeave(topic, onLeave) {
 export async function home({ go, user, connections, filters, signal }) {
   const search = input("Search huddles and members", filters.query, "search");
   const list = el("div", "list");
+  refreshHuddleDates(list, signal);
   const create = button("Create huddle", () => go("/topics/new"), "plus", "primary fab");
   const selected = filters.selected;
   const pressTimers = new Set();
@@ -306,6 +321,7 @@ export async function abandoned({ go, signal }) {
   if (signal.aborted) return;
   const search = input("Search huddles", "", "search");
   const list = el("div", "huddle-group");
+  refreshHuddleDates(list, signal);
   function draw() {
     list.replaceChildren();
     const query = search.value.trim().toLocaleLowerCase();
