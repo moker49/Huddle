@@ -531,7 +531,9 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
     updateDateField();
   });
   clearDate.classList.add("archive-date-clear");
-  const dateControl = el("div", "archive-date-control", date, dateCalendar, clearDate);
+  const datePlaceholder = el("span", "archive-date-placeholder", "Optional");
+  datePlaceholder.ariaHidden = "true";
+  const dateControl = el("div", "archive-date-control", date, datePlaceholder, dateCalendar, clearDate);
   const dateLabel = el("label", "", el("strong", "", "Archive date"));
   dateLabel.htmlFor = date.id;
   title.id = "huddle-title";
@@ -597,6 +599,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   title.oninput = updateActions;
   function updateDateField() {
     date.classList.toggle("empty-date", !date.value);
+    datePlaceholder.hidden = !!date.value;
     dateCalendar.hidden = !!date.value;
     clearDate.hidden = !date.value;
     updateActions();

@@ -13,6 +13,8 @@ export async function profile({ user, go, signal, setNavigationGuard }) {
   name.required = true;
   name.maxLength = 80;
   name.autocomplete = "name";
+  const phone = input("Phone number", user.phoneNumber, "text");
+  phone.readOnly = true;
   const isDirty = () => name.value.trim() !== savedName.trim();
 
   function saveChanges() {
@@ -38,7 +40,7 @@ export async function profile({ user, go, signal, setNavigationGuard }) {
     header("Profile", complete ? () => go("/") : null, save),
     el("section", "settings",
       el("label", "settings-field", el("strong", "", "Display name"), name),
-      el("div", "settings-field", el("strong", "", "Phone number"), el("small", "", user.phoneNumber)),
+      el("label", "settings-field", el("strong", "", "Phone number"), phone),
     ),
   );
   function updateName(current) {
