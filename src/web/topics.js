@@ -461,14 +461,29 @@ function memberPicker(connections, selected, updateActions, signal) {
   }
   const keys = [null, ...targets.keys()];
   let highlighted = -1;
+  let scanStart;
+  let fadeTimer;
   function highlight(position) {
     if (position === highlighted) return;
+    clearTimeout(fadeTimer);
+    if (position < 0) {
+      fadeTimer = setTimeout(() => scanStart?.classList.remove("scan-start"), 450);
+    } else {
+      scanStart?.classList.remove("scan-start");
+      scanStart = targets.get(keys[position]);
+      scanStart?.classList.add("scan-start");
+    }
     highlighted = position;
     // Move only the glyphs so pointer coordinates always map to the same rows.
     Array.from(index.children).forEach((item, i) => {
       const distance = Math.abs(i - position);
-      if (position >= 0 && distance <= 4) item.dataset.distance = distance;
-      else delete item.dataset.distance;
+      if (position >= 0 && distance <= 6) {
+        item.dataset.distance = distance;
+        item.style.setProperty("--direction", Math.sign(i - position));
+      } else {
+        delete item.dataset.distance;
+        item.style.removeProperty("--direction");
+      }
     });
   }
   function scrub(event, navigate) {
