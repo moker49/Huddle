@@ -2,7 +2,7 @@ import { connectionService } from "../services/connectionService.js";
 import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import { getConnectionDisplayName, networkMatchesSearch } from "../models/connectionDisplay.js";
-import { app, avatar, button, confirmDiscardChanges, el, form, header, input, personCard, report, showDialog, tool } from "./ui.js";
+import { app, avatar, button, clearable, confirmDiscardChanges, el, form, header, input, personCard, report, showDialog, tool } from "./ui.js";
 import { cachedNotificationState, notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 
@@ -192,7 +192,7 @@ export async function network({ go, signal }) {
   }
   const add = button("Add member", showAddMember, "account-plus", "primary fab");
   draw(connections);
-  app.replaceChildren(header("My Network", () => go("/profile")), search, list, add);
+  app.replaceChildren(header("My Network", () => go("/profile")), clearable(search), list, add);
   const stopCache = onDataUpdate((action) => {
     if (action === "contacts") connectionService.listConnections().then((people) => {
       if (!signal.aborted) draw(people);

@@ -17,6 +17,7 @@ import {
   app,
   avatar,
   button,
+  clearable,
   confirmDiscardChanges,
   confirmDialog,
   dismissOnBackdrop,
@@ -280,7 +281,7 @@ export async function home({ go, user, connections, filters, signal }) {
   draw();
   const bar = el("header", "row home-app-bar",
     tool("Menu", "menu", () => {}),
-    el("div", "home-search", search),
+    el("div", "home-search", clearable(search)),
     tool("Profile", "account-circle", () => go("/profile")),
   );
   app.replaceChildren(
@@ -338,7 +339,7 @@ export async function abandoned({ go, signal }) {
   }
   search.oninput = draw;
   draw();
-  app.replaceChildren(header("Abandoned huddles", () => go("/profile")), search, list);
+  app.replaceChildren(header("Abandoned huddles", () => go("/profile")), clearable(search), list);
   const stopCache = onDataUpdate((action) => {
     if (action === "abandoned") topics.listAbandonedTopics().then((items) => {
       if (!signal.aborted) { all = items; draw(); }
@@ -361,7 +362,7 @@ async function pickIcon(select, signal) {
   const grid = el("div", "grid");
   const dialog = showDialog(
     "Huddle icon",
-    search,
+    clearable(search),
     grid,
     el("div", "row dialog-actions", button("Reset", () => choose(""))),
   );
@@ -510,7 +511,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
       ),
       el("hr", "huddle-settings-divider"),
       el("section", "huddle-settings-section",
-        search,
+        clearable(search),
         grid,
         !connections.length ? button("Add network members", () => go("/network")) : null,
       ),

@@ -573,3 +573,12 @@ article {
 .scroll-bottom-fab { position: absolute; bottom: 12px; left: 50%; width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; background: var(--panel); color: var(--muted); transform: translateX(-50%) scale(0); opacity: 0; pointer-events: none; transition: transform 160ms ease, opacity 160ms ease; }
 .scroll-bottom-fab.visible { transform: translateX(-50%) scale(1); opacity: 1; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .scroll-bottom-fab { transition: none; } }
+
+.clearable-field { position: relative; min-width: 0; width: 100%; }
+.clearable-field > input, .clearable-field > textarea { padding-right: 44px; }
+.clearable-field input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.field-clear { position: absolute; right: 0; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.field-clear .mdi { font-size: 18px; }
+.clearable-field:has(> :placeholder-shown) > .field-clear { display: none; }
+.home-search > .clearable-field { flex: 1; }
+.home-search .clearable-field > input { padding-right: 44px; }

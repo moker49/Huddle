@@ -56,6 +56,18 @@ export function input(placeholder, value = "", type = "text") {
   return field;
 }
 
+export function clearable(field) {
+  const clear = tool("Clear " + (field.ariaLabel || "text"), "close", () => {
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  clear.classList.add("field-clear");
+  clear.addEventListener("pointerdown", (event) => {
+    if (document.activeElement === field) event.preventDefault();
+  });
+  return el("div", "clearable-field", field, clear);
+}
+
 export function form(label, submit, ...fields) {
   const save = el("button", "primary", label);
   const node = el("form", "stack", ...fields, save);
