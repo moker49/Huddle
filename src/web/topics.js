@@ -408,7 +408,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   const dateLabel = el("label", "", el("strong", "", "Archive date"));
   dateLabel.htmlFor = date.id;
   title.id = "huddle-title";
-  const titleLabel = el("label", "", "Title");
+  const titleLabel = el("label", "", "Icon and title");
   titleLabel.htmlFor = title.id;
   const search = input("Search members", "", "search");
   const original = topic ? getConnectionIdsForTopicMemberIds(topic.memberIds, connections) : [];
