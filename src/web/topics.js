@@ -483,8 +483,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
     filters.query = "";
     go("/topics/" + result.id, true);
   }
-  const save = tool("Save huddle", "content-save", saveChanges);
-  save.classList.add("primary", "fab", "huddle-save-fab");
+  const save = button("Save", saveChanges, "content-save", "primary fab");
   const leave = topic ? tool("Leave huddle", "exit-to-app", () => confirmLeave(topic, () => {
     if (!signal.aborted) return go("/", true);
   })) : null;
