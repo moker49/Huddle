@@ -16,7 +16,6 @@ import { openEmojiPicker } from "./emojiPicker.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
-const keyboardHeights = new Map();
 
 export async function chat({ user, go, signal, connections }, topic) {
   const id = topic.id;
@@ -506,83 +505,34 @@ export async function chat({ user, go, signal, connections }, topic) {
   await load(true);
   if (signal.aborted) return;
   const viewport = window.visualViewport;
-  let width = window.innerWidth;
-  let fullHeight = viewport?.height ?? window.innerHeight;
-  let previousCovered = 0;
-  const sheet = el("section", "attachment-sheet",
-    el("div", "sheet-handle"),
-    el("div", "attachment-options",
-      ...[["Photo", "image"], ["Huddle", "forum"]].map(([label, glyph]) => {
-        const option = el("button", "", icon(glyph), label);
-        option.disabled = true;
-        return option;
-      }),
-    ),
-  );
-  sheet.id = "attachment-sheet";
-  sheet.setAttribute("aria-label", "Attachments");
-  sheet.hidden = true;
-  let pendingHeight = 0;
-  let keyboardTimer;
-  function setAttachments(open, waitForKeyboard = false) {
-    const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 1;
-    clearTimeout(keyboardTimer);
-    // Keep the original target while intermediate keyboard frames update the cache.
-    pendingHeight = waitForKeyboard && viewport
-      ? sheet.getBoundingClientRect().height + Math.max(0, fullHeight - viewport.height)
-      : 0;
-    if (pendingHeight) {
-      // A hardware keyboard or blocked focus may never resize the viewport.
-      keyboardTimer = setTimeout(() => setAttachments(false), 650);
-    }
-    sheet.hidden = !open && !pendingHeight;
-    sheet.inert = !open;
+  const menu = el("div", "attachment-menu");
+  menu.id = "attachment-menu";
+  menu.setAttribute("role", "group");
+  menu.setAttribute("aria-label", "Attachments");
+  for (const [label, glyph] of [["Photo", "image"], ["Huddle", "forum"]]) {
+    const option = el("button", "", icon(glyph), label);
+    option.disabled = true;
+    menu.append(option);
+  }
+  const attach = tool("Add attachment", "plus", () => setAttachments(menu.inert));
+  attach.classList.add("attachment-toggle");
+  attach.setAttribute("aria-controls", menu.id);
+  function setAttachments(open) {
+    menu.inert = !open;
     attach.setAttribute("aria-expanded", String(open));
     attach.title = attach.ariaLabel = open ? "Close attachments" : "Add attachment";
-    if (open) text.blur();
-    sizeAttachments();
-    if (atBottom) thread.scrollTop = thread.scrollHeight;
   }
-  function sizeAttachments() {
-    const visible = viewport?.height ?? window.innerHeight;
-    if (width !== window.innerWidth) {
-      width = window.innerWidth;
-      fullHeight = visible;
-    }
-    if (document.activeElement !== text && sheet.hidden) fullHeight = visible;
-    const covered = Math.max(0, fullHeight - visible);
-    if (document.activeElement === text && covered > 100 && covered >= previousCovered) {
-      keyboardHeights.set(width, covered);
-    }
-    previousCovered = covered;
-    if (sheet.hidden) return;
-    const target = pendingHeight || keyboardHeights.get(width) || Math.min(340, fullHeight * 0.4);
-    sheet.style.height = Math.max(0, target - covered) + "px";
-    if (pendingHeight && covered >= target - 1) {
-      clearTimeout(keyboardTimer);
-      pendingHeight = 0;
-      sheet.hidden = true;
-    }
-  }
-  const attach = tool("Add attachment", "plus", () => {
-    const opening = sheet.hidden || Boolean(pendingHeight);
-    setAttachments(opening, !opening);
-    if (!opening) text.focus({ preventScroll: true });
-  });
-  attach.classList.add("attachment-toggle");
-  attach.setAttribute("aria-controls", sheet.id);
-  attach.setAttribute("aria-expanded", "false");
-  attach.onpointerdown = event => event.preventDefault();
-  text.addEventListener("focus", () => {
-    if (!sheet.hidden && !pendingHeight) setAttachments(false, true);
-  });
-  signal.addEventListener("abort", () => clearTimeout(keyboardTimer), { once: true });
-  document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !sheet.hidden && !app.querySelector("dialog[open]")) {
-      setAttachments(false);
-      attach.focus();
-    }
+  setAttachments(false);
+  attach.onpointerdown = menu.onpointerdown = event => event.preventDefault();
+  document.addEventListener("pointerdown", event => {
+    if (!menu.inert && !attach.contains(event.target) && !menu.contains(event.target)) setAttachments(false);
   }, { signal });
+  document.addEventListener("keydown", event => {
+    if (menu.inert) return;
+    if (event.key === "Escape") event.preventDefault();
+    if (event.key === "Escape" || event.key === "Tab") setAttachments(false);
+  }, { signal });
+  text.addEventListener("input", () => setAttachments(false));
   app.replaceChildren(
     el(
       "section",
@@ -595,8 +545,7 @@ export async function chat({ user, go, signal, connections }, topic) {
       pin,
       el("div", "thread-container", thread, scrollBottom),
       context,
-      el("div", "row composer", el("div", "composer-field", text, attach), send),
-      sheet,
+      el("div", "row composer", el("div", "composer-field", text, attach, menu), send),
     ),
   );
   const chatWindow = app.querySelector(".chat");
@@ -607,7 +556,6 @@ export async function chat({ user, go, signal, connections }, topic) {
       const height = thread.clientHeight;
       const atBottom = thread.scrollHeight - thread.scrollTop - height <= 1;
       if (viewport.scale === 1) {
-        sizeAttachments();
         chatWindow.style.position = "fixed";
         chatWindow.style.top = `${viewport.offsetTop}px`;
         chatWindow.style.height = `${viewport.height}px`;

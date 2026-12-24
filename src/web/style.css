@@ -369,16 +369,24 @@ main:has(.chat) {
 @media (prefers-reduced-motion: no-preference) {
   .attachment-toggle .mdi { transition: transform 180ms ease-out; }
 }
-.attachment-sheet {
-  flex: none;
-  margin-inline: calc(50% - 50vw);
-  overflow: auto;
-  background: #18211f;
-  border-radius: 28px 28px 0 0;
+.attachment-menu {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(176px, 100%);
+  padding: 6px;
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: 0 4px 16px #0005;
+  transform-origin: 24px bottom;
 }
-.attachment-options { display: flex; gap: 12px; padding: 20px 24px; max-width: 720px; margin: auto; }
-.attachment-options button { flex-direction: column; width: 88px; padding: 16px 0; background: var(--sheet-card); color: var(--ink); border-radius: 20px; cursor: default; opacity: 1; }
-.attachment-options .mdi { color: var(--primary); font-size: 28px; }
+.attachment-menu[inert] { opacity: 0; transform: translateY(12px) scale(.88); pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .attachment-menu { transition: transform 180ms ease-out, opacity 140ms ease-out; }
+}
+.attachment-menu button { width: 100%; justify-content: flex-start; gap: 12px; min-height: 48px; color: var(--ink); cursor: default; opacity: 1; }
+.attachment-menu .mdi { color: var(--primary); }
 .composer > .tool { width: 48px; height: 48px; }
 .system-message, .message-timestamp { color: var(--muted-strong); }
 article {
