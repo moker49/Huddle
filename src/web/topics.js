@@ -391,6 +391,102 @@ async function pickIcon(select, signal) {
   search.oninput();
 }
 
+function memberPicker(connections, selected, updateActions, signal) {
+  const people = [...connections];
+  const samples = new Set();
+  if (new URLSearchParams(location.search).get("debug") === "true") {
+    for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+      for (let i = 1; i <= 6; i++) {
+        const sample = { displayName: letter + " Test " + i };
+        samples.add(sample);
+        people.push(sample);
+      }
+    }
+  }
+  const name = getConnectionDisplayName;
+  const initial = person => name(person).normalize("NFD").toUpperCase().match(/^[A-Z]/)?.[0] ?? "#";
+  const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+  people.sort((a, b) => initial(a).localeCompare(initial(b)) || collator.compare(name(a), name(b)));
+  const chosen = new Set(people.filter(person => selected.includes(person.id)));
+  const copies = el("div", "member-grid member-copies");
+  const grid = el("div", "member-grid");
+  const scroll = el("div", "member-scroll", copies, grid);
+  const index = el("div", "member-index");
+  const preview = el("span", "member-index-preview");
+  preview.ariaHidden = "true";
+  const root = el("div", "member-picker", scroll, index, preview);
+  const originals = new Map();
+  const targets = new Map();
+  const check = tool("Selected members", "check", () => jump(null));
+  index.append(check);
+  index.hidden = true;
+  function chipFor(person, copy = false) {
+    const chip = button("", () => {
+      if (chosen.has(person)) chosen.delete(person);
+      else chosen.add(person);
+      if (!samples.has(person)) {
+        if (chosen.has(person)) selected.push(person.id);
+        else selected.splice(selected.indexOf(person.id), 1);
+        updateActions();
+      }
+      originals.get(person).setAttribute("aria-pressed", String(chosen.has(person)));
+      syncCopies(!copy);
+    }, null, "chip member-grid-item");
+    chip.setAttribute("aria-pressed", String(chosen.has(person)));
+    chip.onmousedown = event => event.preventDefault();
+    chip.append(avatar(person), el("span", "member-grid-name", name(person)));
+    return chip;
+  }
+  for (const person of people) {
+    const chip = chipFor(person);
+    originals.set(person, chip);
+    grid.append(chip);
+    const key = initial(person);
+    if (targets.has(key)) continue;
+    targets.set(key, chip);
+    index.append(button(key, () => jump(key)));
+  }
+  function syncCopies(anchor) {
+    const before = grid.offsetTop;
+    copies.replaceChildren();
+    if (!index.hidden) {
+      for (const person of chosen) copies.append(chipFor(person, true));
+    }
+    check.classList.toggle("has-selection", chosen.size > 0);
+    // Compensate for whole rows added or removed above the alphabetical list.
+    if (anchor) scroll.scrollTop += grid.offsetTop - before;
+  }
+  function jump(key) {
+    scroll.scrollTop = key === null ? 0 : targets.get(key).offsetTop;
+  }
+  const keys = [null, ...targets.keys()];
+  function scrub(event) {
+    const bounds = index.getBoundingClientRect();
+    const position = Math.floor((event.clientY - bounds.top) / bounds.height * keys.length);
+    const key = keys[Math.max(0, Math.min(keys.length - 1, position))];
+    preview.textContent = key ?? "✓";
+    jump(key);
+  }
+  index.onpointerdown = event => {
+    index.setPointerCapture(event.pointerId);
+    scrub(event);
+  };
+  index.onpointermove = event => {
+    if (index.hasPointerCapture(event.pointerId)) scrub(event);
+  };
+  index.onlostpointercapture = () => { preview.textContent = ""; };
+  const observer = new ResizeObserver(() => {
+    const overflow = grid.offsetHeight > scroll.clientHeight;
+    if (overflow === !index.hidden) return;
+    index.hidden = !overflow;
+    syncCopies(false);
+  });
+  observer.observe(scroll);
+  observer.observe(grid);
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  return root;
+}
+
 export function topicForm({ go, connections, filters, signal, setNavigationGuard }, topic) {
   const title = input("Huddle title", topic?.title ?? filters.query.trim());
   title.required = true;
@@ -410,7 +506,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   title.id = "huddle-title";
   const titleLabel = el("label", "", "Icon and title");
   titleLabel.htmlFor = title.id;
-  const search = input("Search members", "", "search");
+
   const original = topic ? getConnectionIdsForTopicMemberIds(topic.memberIds, connections) : [];
   const selected = [...(topic ? original : filters.selected)];
   const initialSelected = new Set(topic ? selected : []);
@@ -426,25 +522,7 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   guard.hasChanges = changed;
   setNavigationGuard(guard);
 
-  const grid = el("div", "member-grid");
-  function drawMembers() {
-    const query = search.value.trim().toLocaleLowerCase();
-    grid.replaceChildren();
-    for (const member of connections) {
-      if (query && !connectionMatchesText(member, query) && !selected.includes(member.id)) continue;
-      const chip = button("", () => {
-        const index = selected.indexOf(member.id);
-        if (index >= 0) selected.splice(index, 1); else selected.push(member.id);
-        chip.setAttribute("aria-pressed", String(selected.includes(member.id)));
-        updateActions();
-      }, null, "chip member-grid-item");
-      chip.setAttribute("aria-pressed", String(selected.includes(member.id)));
-      chip.onmousedown = (event) => event.preventDefault();
-      chip.append(avatar(member), el("span", "member-grid-name", getConnectionDisplayName(member)));
-      grid.append(chip);
-    }
-  }
-  search.oninput = drawMembers;
+  const members = memberPicker(connections, selected, updateActions, signal);
   const picker = button("", () => pickIcon((name) => {
     glyph = name;
     picker.replaceChildren(icon(name || "shape"));
@@ -493,7 +571,6 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   date.oninput = updateDateField;
   date.onchange = updateDateField;
   updateDateField();
-  drawMembers();
   updateActions();
   app.replaceChildren(
     header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), save),
@@ -503,9 +580,8 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
         el("div", "huddle-field", dateLabel, dateControl),
       ),
       el("hr", "huddle-settings-divider"),
-      el("section", "huddle-settings-section",
-        clearable(search),
-        grid,
+      el("section", "member-section",
+        members,
         !connections.length ? button("Add network members", () => go("/network")) : null,
       ),
     ),
