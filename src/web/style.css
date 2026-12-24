@@ -343,6 +343,9 @@ main:has(.chat) {
   overflow: auto;
   padding: 4px;
   overflow-anchor: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .date-divider { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--muted-dark); font-size: 0.8rem; }
 .date-divider::before, .date-divider::after { content: ""; flex: 1; height: 1px; background: var(--muted-darker); }
@@ -537,7 +540,7 @@ article {
 .drawer-identity .avatar { width: 64px; height: 64px; font-size: 1.5rem; margin-bottom: 8px; }
 .drawer-name { display: flex; align-items: center; font-size: 1.25rem; }
 .drawer-name strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.drawer-name .tool { width: 32px; margin-left: -4px; color: var(--muted-medium); }
+.drawer-name .tool { width: 32px; color: var(--muted-medium); }
 .drawer-name .mdi { font-size: 20px; }
 .drawer-name .tool:is(:hover, :focus-visible) { color: var(--muted-light); }
 .nav-drawer hr, .nav-drawer nav { border: 0; border-top: 1px solid var(--muted-dark); }
