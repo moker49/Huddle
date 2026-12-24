@@ -75,14 +75,17 @@ export function openDrawer({ user, go, signOut, signal }) {
         resolve();
       };
       drawer.addEventListener("animationend", finish, { once: true });
-      signal.addEventListener("abort", finish, { once: true });
       setTimeout(finish, 250);
     });
     return closing;
   }
   async function navigate(path) {
-    await closeDrawer();
-    if (!signal.aborted) return go(path);
+    if (closing || signal.aborted) return;
+    closeDrawer();
+    await go(path);
+    if (location.pathname === path && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      app.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+    }
   }
   const edit = tool("Edit profile", "pencil", () => navigate("/profile"));
   const huddles = button("Huddles", closeDrawer, "forum");
@@ -103,7 +106,11 @@ export function openDrawer({ user, go, signOut, signal }) {
     ),
     logout,
   );
-  app.append(drawer);
+  // Keep the closing drawer mounted while the router replaces the page.
+  document.body.append(drawer);
+  signal.addEventListener("abort", () => {
+    if (!closing && drawer.open) drawer.close();
+  }, { once: true });
   dismissOnBackdrop(drawer, closeDrawer);
   drawer.addEventListener("cancel", (event) => { event.preventDefault(); closeDrawer(); });
   drawer.onclose = () => drawer.remove();
