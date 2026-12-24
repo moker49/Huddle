@@ -124,9 +124,6 @@ button, [role="button"] {
   user-select: none;
   -webkit-touch-callout: none;
 }
-button:hover {
-  background-color: var(--panel);
-}
 button:disabled {
   opacity: 0.6;
   cursor: default;
@@ -355,9 +352,11 @@ main:has(.chat) {
 .unread-divider::before, .unread-divider::after { content: ""; flex: 1; height: 1px; background: currentColor; }
 .pin button {
   max-width: 100%;
-  max-height: 48px;
   overflow: hidden;
   overflow-wrap: anywhere;
+  padding: 0 16px;
+  margin-top: -16px;
+  color: var(--muted-medium);
 }
 .composer {
   padding: 12px 0;
@@ -418,6 +417,7 @@ main:has(.chat) {
   align-items: flex-start;
   padding-inline: calc(var(--thread-inset) + 48px + 12px) var(--thread-inset);
 }
+.message-entry.message-highlight,
 .message-entry.reply-target,
 .message-entry:has(> .message-actions-open),
 .message-entry:active:has(> .bubble:enabled) { background: var(--panel); }
@@ -460,7 +460,6 @@ main:has(.chat) {
 .reply-arrow .mdi { font-size: 1rem; }
 .reply-excerpt { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .reply-preview:hover { background: transparent; }
-.message-highlight { box-shadow: 0 0 0 3px var(--primary); }
 @media (max-width: 400px) {
   main {
     --page-inset: 8px;

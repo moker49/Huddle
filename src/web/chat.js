@@ -99,6 +99,7 @@ export async function chat({ user, go, signal, connections }, topic) {
   };
 
   function actions(m) {
+    if (highlightedMessageId !== m.id) clearJumpHighlight();
     actionMessageId = m.id;
     document.getElementById("msg-" + m.id)?.classList.add("message-actions-open");
     const dialog = el("dialog", "bottom-sheet");
@@ -364,24 +365,27 @@ export async function chat({ user, go, signal, connections }, topic) {
     }, true);
   }
 
-  async function jump(target, highlight = true) {
-    if (highlight) {
-      highlightedMessageId = target;
-      thread.querySelectorAll(".message-highlight").forEach((message) => message.classList.remove("message-highlight"));
-    }
+  function clearJumpHighlight() {
+    highlightedMessageId = undefined;
+    thread.querySelector(".message-highlight")?.classList.remove("message-highlight");
+  }
+
+  async function jump(target) {
+    clearJumpHighlight();
+    highlightedMessageId = target;
     let node = document.getElementById("msg-" + target);
     while (!node) {
       const page = await messages.listMessagePage(id, { limit });
-      if (signal.aborted || (highlight && highlightedMessageId !== target)) return;
+      if (signal.aborted || highlightedMessageId !== target) return;
       if (!page.hasOlderMessages) throw Error("Original message unavailable.");
       limit += 50;
       await load(false, true);
       if (signal.aborted) return;
       node = document.getElementById("msg-" + target);
     }
-    if (highlight && highlightedMessageId !== target) return;
+    if (highlightedMessageId !== target) return;
     node.scrollIntoView({ block: "center", behavior: "smooth" });
-    if (highlight) node.classList.add("message-highlight");
+    node.closest(".message-entry").classList.add("message-highlight");
   }
 
   async function load(initial = false, older = false) {
@@ -409,7 +413,7 @@ export async function chat({ user, go, signal, connections }, topic) {
     const byId = new Map(page.messages.map((m) => [m.id, m]));
     pin.replaceChildren();
     if (pinned)
-      pin.append(button(byId.get(pinned)?.body || "Pinned message", () => jump(pinned, false), "pin"));
+      pin.append(button(byId.get(pinned)?.body || "Pinned message", () => jump(pinned), "pin"));
     // Read receipts and subscription startup often return the same visible messages.
     const unreadIndex = initialUnreadId ? page.messages.findIndex((message) => message.id === initialUnreadId) : -1;
     const displayMessages = page.messages.map((message, index) => ({
@@ -467,10 +471,10 @@ export async function chat({ user, go, signal, connections }, topic) {
       for (const m of group.messages) {
         const entry = el("div", "message-entry");
         if (m.id === reply) entry.classList.add("reply-target");
+        if (m.id === highlightedMessageId) entry.classList.add("message-highlight");
         if (m === first) entry.append(portrait, heading);
         const bubble = button("", () => { }, null, "bubble");
         bubble.id = "msg-" + m.id;
-        if (m.id === highlightedMessageId) bubble.classList.add("message-highlight");
         if (m.id === actionMessageId) bubble.classList.add("message-actions-open");
         bubble.disabled = m.isDeleted || m.status === "sending" || m.status === "failed";
         if (!bubble.disabled) attachMessageActions(entry, m);
