@@ -70,6 +70,8 @@ p {
 label input {
   margin-top: 4px;
 }
+label { color: var(--ink); font-weight: 700; }
+label input, label select, label textarea { font-weight: 400; }
 .row,
 .rail,
 button,
@@ -484,9 +486,10 @@ article {
   align-items: stretch;
   gap: 8px;
   padding: 16px 4px;
-  border-bottom: 1px solid var(--panel);
   color: var(--ink);
 }
+.settings-field { gap: 4px; }
+.settings-field > strong { font-size: 0.875rem; }
 .settings-field input { margin: 0; }
 .settings-row { flex-direction: row; align-items: center; }
 .settings-row small { margin-top: 4px; white-space: normal; }

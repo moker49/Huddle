@@ -38,7 +38,7 @@ export async function profile({ user, go, signal, setNavigationGuard }) {
     header("Profile", complete ? () => go("/") : null, save),
     el("section", "settings",
       el("label", "settings-field", el("strong", "", "Display name"), name),
-      el("div", "settings-row", el("div", "grow", el("strong", "", "Phone number"), el("small", "", user.phoneNumber))),
+      el("div", "settings-field", el("strong", "", "Phone number"), el("small", "", user.phoneNumber)),
     ),
   );
   function updateName(current) {
