@@ -16,6 +16,7 @@ import { openEmojiPicker } from "./emojiPicker.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
+const keyboardHeights = new Map();
 
 export async function chat({ user, go, signal, connections }, topic) {
   const id = topic.id;
@@ -504,6 +505,65 @@ export async function chat({ user, go, signal, connections }, topic) {
 
   await load(true);
   if (signal.aborted) return;
+  const viewport = window.visualViewport;
+  let width = window.innerWidth;
+  let fullHeight = viewport?.height ?? window.innerHeight;
+  let previousCovered = 0;
+  const sheet = el("section", "attachment-sheet",
+    el("div", "sheet-handle"),
+    el("div", "attachment-options",
+      ...[["Photo", "image"], ["Huddle", "forum"]].map(([label, glyph]) => {
+        const option = el("button", "", icon(glyph), label);
+        option.disabled = true;
+        return option;
+      }),
+    ),
+  );
+  sheet.id = "attachment-sheet";
+  sheet.setAttribute("aria-label", "Attachments");
+  sheet.hidden = true;
+  function setAttachments(open) {
+    const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 1;
+    sheet.hidden = !open;
+    attach.setAttribute("aria-expanded", String(open));
+    attach.title = attach.ariaLabel = open ? "Close attachments" : "Add attachment";
+    if (open) text.blur();
+    sizeAttachments();
+    if (atBottom) thread.scrollTop = thread.scrollHeight;
+  }
+  function sizeAttachments() {
+    const visible = viewport?.height ?? window.innerHeight;
+    if (width !== window.innerWidth) {
+      width = window.innerWidth;
+      fullHeight = visible;
+    }
+    if (document.activeElement !== text && sheet.hidden) fullHeight = visible;
+    const covered = Math.max(0, fullHeight - visible);
+    if (document.activeElement === text && covered > 100 && covered >= previousCovered) {
+      keyboardHeights.set(width, covered);
+    }
+    previousCovered = covered;
+    if (sheet.hidden) return;
+    // Fill only the space the keyboard has already released during dismissal.
+    const target = keyboardHeights.get(width) ?? Math.min(340, fullHeight * 0.4);
+    sheet.style.height = Math.max(0, target - covered) + "px";
+  }
+  const attach = tool("Add attachment", "plus", () => {
+    const opening = sheet.hidden;
+    setAttachments(opening);
+    if (!opening) text.focus({ preventScroll: true });
+  });
+  attach.classList.add("attachment-toggle");
+  attach.setAttribute("aria-controls", sheet.id);
+  attach.setAttribute("aria-expanded", "false");
+  attach.onpointerdown = event => event.preventDefault();
+  text.addEventListener("focus", () => { if (!sheet.hidden) setAttachments(false); });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !sheet.hidden && !app.querySelector("dialog[open]")) {
+      setAttachments(false);
+      attach.focus();
+    }
+  }, { signal });
   app.replaceChildren(
     el(
       "section",
@@ -516,18 +576,19 @@ export async function chat({ user, go, signal, connections }, topic) {
       pin,
       el("div", "thread-container", thread, scrollBottom),
       context,
-      el("div", "row composer", text, send),
+      el("div", "row composer", el("div", "composer-field", text, attach), send),
+      sheet,
     ),
   );
   const chatWindow = app.querySelector(".chat");
   resizeComposer();
   window.addEventListener("resize", resizeComposer, { signal });
-  const viewport = window.visualViewport;
   if (viewport) {
     const resizeChat = () => {
       const height = thread.clientHeight;
       const atBottom = thread.scrollHeight - thread.scrollTop - height <= 1;
       if (viewport.scale === 1) {
+        sizeAttachments();
         chatWindow.style.position = "fixed";
         chatWindow.style.top = `${viewport.offsetTop}px`;
         chatWindow.style.height = `${viewport.height}px`;
