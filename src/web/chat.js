@@ -60,12 +60,19 @@ export async function chat({ user, go, signal, connections }, topic) {
   const pin = el("div", "pin");
   let reply,
     highlightedMessageId,
+    actionMessageId,
     pinned = topic.pinnedMessageId,
     initialUnreadId,
     version = 0,
     limit = 50,
     lastPage,
     renderedPage;
+  function clearReply() {
+    thread.querySelector(".reply-target")?.classList.remove("reply-target");
+    reply = undefined;
+    context.replaceChildren();
+    context.hidden = true;
+  }
   const send = tool("Send", "send", () => {
     if (!text.value.trim()) return;
     const body = text.value;
@@ -73,9 +80,7 @@ export async function chat({ user, go, signal, connections }, topic) {
     text.value = "";
     resizeComposer();
     messages.clearDraft(id).catch(report);
-    reply = undefined;
-    context.replaceChildren();
-    context.hidden = true;
+    clearReply();
     outbox.enqueue(user.id, { topicId: id, body: body.trim(), simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
     thread.scrollTop = thread.scrollHeight;
   });
@@ -94,6 +99,8 @@ export async function chat({ user, go, signal, connections }, topic) {
   };
 
   function actions(m) {
+    actionMessageId = m.id;
+    document.getElementById("msg-" + m.id)?.classList.add("message-actions-open");
     const dialog = el("dialog", "bottom-sheet");
     dialog.setAttribute("aria-label", "Message actions");
     const reactions = el("div", "reaction-shortcuts");
@@ -101,7 +108,13 @@ export async function chat({ user, go, signal, connections }, topic) {
     const own = el("div", "huddle-group");
     dialog.append(el("div", "sheet-handle"), reactions, common);
     if (m.authorId === user.id) dialog.append(own);
-    dialog.onclose = () => dialog.remove();
+    dialog.onclose = () => {
+      if (actionMessageId === m.id) {
+        actionMessageId = undefined;
+        document.getElementById("msg-" + m.id)?.classList.remove("message-actions-open");
+      }
+      dialog.remove();
+    };
     dismissOnBackdrop(dialog);
     app.append(dialog);
     dialog.showModal();
@@ -137,12 +150,10 @@ export async function chat({ user, go, signal, connections }, topic) {
         ),
       );
     action("Reply", "reply", () => {
+      clearReply();
       reply = m.id;
-      const cancel = tool("Cancel reply", "close", () => {
-        reply = undefined;
-        context.replaceChildren();
-        context.hidden = true;
-      });
+      document.getElementById("msg-" + reply)?.closest(".message-entry")?.classList.add("reply-target");
+      const cancel = tool("Cancel reply", "close", clearReply);
       cancel.addEventListener("pointerdown", (event) => {
         if (document.activeElement === text) event.preventDefault();
       });
@@ -195,29 +206,32 @@ export async function chat({ user, go, signal, connections }, topic) {
     }
   }
 
-  function attachMessageActions(bubble, message) {
+  function attachMessageActions(entry, message) {
+    const isControl = (event) => event.target.closest("button:not(.bubble)");
     let timer, start, opened = false;
     const cancel = () => { clearTimeout(timer); timer = undefined; };
-    bubble.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
+    entry.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || isControl(event)) return;
       cancel(); opened = false;
       start = { x: event.clientX, y: event.clientY };
       timer = setTimeout(() => {
         timer = undefined;
-        if (signal.aborted || !bubble.isConnected) return;
+        if (signal.aborted || !entry.isConnected) return;
         opened = true;
         actions(message);
       }, 500);
     });
-    bubble.addEventListener("pointermove", (event) => {
+    entry.addEventListener("pointermove", (event) => {
       if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancel();
     });
-    for (const name of ["pointerup", "pointercancel", "pointerleave"]) bubble.addEventListener(name, cancel);
-    bubble.addEventListener("contextmenu", (event) => {
+    for (const name of ["pointerup", "pointercancel", "pointerleave"]) entry.addEventListener(name, cancel);
+    entry.addEventListener("contextmenu", (event) => {
+      if (isControl(event)) return;
       event.preventDefault(); cancel();
       if (!opened) { opened = true; actions(message); }
     });
-    bubble.addEventListener("click", (event) => {
+    entry.addEventListener("click", (event) => {
+      if (isControl(event)) return;
       if (event.detail === 0 && !opened) actions(message);
       opened = false;
     });
@@ -449,16 +463,17 @@ export async function chat({ user, go, signal, connections }, topic) {
       portrait.setAttribute("aria-label", first.authorName);
       portrait.append(avatar(person));
       const author = button(first.authorName, openPerson, null, "author");
-      const messageList = el("div", "message-list");
-      const content = el("div", "message-content", el("div", "row message-heading", author, el("small", "message-timestamp", formatMessageTimestamp(first.createdAt))), messageList);
-      block.append(portrait, content);
+      const heading = el("div", "row message-heading", author, el("small", "message-timestamp", formatMessageTimestamp(first.createdAt)));
       for (const m of group.messages) {
         const entry = el("div", "message-entry");
+        if (m.id === reply) entry.classList.add("reply-target");
+        if (m === first) entry.append(portrait, heading);
         const bubble = button("", () => { }, null, "bubble");
         bubble.id = "msg-" + m.id;
         if (m.id === highlightedMessageId) bubble.classList.add("message-highlight");
+        if (m.id === actionMessageId) bubble.classList.add("message-actions-open");
         bubble.disabled = m.isDeleted || m.status === "sending" || m.status === "failed";
-        if (!bubble.disabled) attachMessageActions(bubble, m);
+        if (!bubble.disabled) attachMessageActions(entry, m);
         if (m.replyToMessageId && !m.isDeleted) {
           const original = byId.get(m.replyToMessageId);
           const preview = button("", () => jump(m.replyToMessageId), null, "reply-preview");
@@ -483,7 +498,7 @@ export async function chat({ user, go, signal, connections }, topic) {
           }, null, "message-send-retry")));
         }
         if (!m.isDeleted && !m.status) renderReactions(entry, m, pendingReactions.get(m.id)?.reactions || m.reactions || []);
-        messageList.append(entry);
+        block.append(entry);
       }
       contentNodes.append(block);
     }
