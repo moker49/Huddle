@@ -21,11 +21,19 @@ test("message timestamps show only the time regardless of date", () => {
 test("huddle dates transition through relative time and calendar days", () => {
   const now = new Date(2026, 6, 21, 15, 27);
   const ago = (minutes) => new Date(now.getTime() - minutes * 60000);
-  assert.equal(formatHuddleMessageDate(ago(1), now), "now");
+  assert.equal(formatHuddleMessageDate(new Date(now.getTime() - 59999), now), "now");
+  assert.equal(formatHuddleMessageDate(ago(1), now), "1 min");
   assert.equal(formatHuddleMessageDate(ago(2), now), "2 min");
   assert.equal(formatHuddleMessageDate(ago(43), now), "43 min");
   assert.equal(formatHuddleMessageDate(ago(60), now), "2:27 pm");
-  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 20, 12), now), "Mon");
+  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 20, 12), now), "Yesterday");
+  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 19, 12), now), "Sun");
   assert.equal(formatHuddleMessageDate(new Date(2026, 6, 15, 12), now), "Wed");
   assert.equal(formatHuddleMessageDate(new Date(2026, 6, 14, 12), now), "Jul 14");
+});
+
+test("recent messages retain minute labels across midnight before showing Yesterday", () => {
+  const now = new Date(2026, 6, 21, 0, 30);
+  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 20, 23, 50), now), "40 min");
+  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 20, 23, 30), now), "Yesterday");
 });
