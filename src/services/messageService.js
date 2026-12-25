@@ -278,8 +278,8 @@ class PocketBaseMessageRepositoryClient {
   listMessageSegment(topicId, messageId, limit, relativeSegment) {
     return request("messages", { topicId, messageId, limit, relativeSegment });
   }
-  createMessage(topicId, body, replyToMessageId, clientRequestId, linkedTopics) {
-    return request("send", { topicId, body, replyToMessageId, clientRequestId, linkedTopics });
+  createMessage(topicId, body, replyToMessageId, clientRequestId, linkedTopics, mediaIds) {
+    return request("send", { topicId, body, replyToMessageId, clientRequestId, linkedTopics, mediaIds });
   }
   updateMessage(messageId, body, topicId) {
     return request("edit", { topicId, messageId, body });
@@ -325,7 +325,9 @@ export class PocketBaseMessageService {
       throw new Error("Message is required.");
     }
     return mapPocketBaseMessage(
-      await this.repository.createMessage(input.topicId, body, input.replyToMessageId, input.clientRequestId, input.attachments?.map((item) => item.id)),
+      await this.repository.createMessage(input.topicId, body, input.replyToMessageId, input.clientRequestId,
+        input.attachments?.filter(item => item.type === "huddle").map(item => item.id),
+        input.attachments?.filter(item => item.type === "photo" || item.type === "video").map(item => item.id)),
     );
   }
   async updateMessage(messageId, body, topicId) {

@@ -166,6 +166,26 @@ try {
   assert.equal(reciprocal.body, "");
   assert.equal(reciprocal.attachments[0].id, topic.id);
   assert.equal((await call(a, "messages", { topicId: linked.id })).filter((m) => m.kind === "user").length, 2);
+  const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KjR6AAAAAElFTkSuQmCC","base64");
+  async function upload(client, data, name) {
+    const form = new FormData();
+    form.append("original", new Blob([data]), name);
+    return client.send("/api/media/" + another.id, { method:"POST", body:form });
+  }
+  await assert.rejects(upload(b,photo,"photo.png"), {status:403});
+  const image = await upload(a,photo,"photo.png");
+  assert.equal(image.type,"photo");
+  const mediaRequest = {topicId:another.id, mediaIds:[image.id],clientRequestId:"photo-only"};
+  await assert.rejects(call(c,"send",mediaRequest), {status:400});
+  const posted = await call(a,"send",mediaRequest);
+  assert.equal(posted.attachments[0].original,image.original);
+  const mediaUrl = async (client) => url + "/api/files/media/" + image.id + "/" + image.original + "?token=" + await client.files.getToken();
+  const allowed = await mediaUrl(c);
+  assert.equal((await fetch(await mediaUrl(b))).ok,false);
+  assert.equal((await fetch(allowed.split("?")[0])).ok,false);
+  assert.equal((await fetch(allowed)).status,200);
+  await call(a,"delete-message",{topicId:another.id,messageId:posted.id});
+  assert.equal((await fetch(allowed)).ok,false);
   const pushCount = queuedPushes.length;
   await b.send("/api/push/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });
   await call(a, "send", { topicId: topic.id, body: "Another message" });

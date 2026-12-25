@@ -10,7 +10,7 @@ routerAdd(
       result = handle(tx, e.auth.getString("principal"), action, input);
     });
     if (action === "send" && result && result.huddle_id && !result.already_sent) {
-      for (const topicId of [result.huddle_id, ...result.attachments.map((link) => link.id)]) {
+      for (const topicId of [result.huddle_id, ...result.attachments.filter((item) => item.type === "huddle").map((link) => link.id)]) {
         try {
           const members = e.app.findRecordsByFilter("memberships", "topic={:topic} && status='active' && person!={:sender}", "", 0, 0, { topic: topicId, sender: e.auth.getString("principal") });
           const notifications = [];

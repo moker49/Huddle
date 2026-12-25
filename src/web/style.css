@@ -368,6 +368,20 @@ dialog.huddle-picker {
 }
 .huddle-picker > div { max-width: var(--page-width); margin: auto; padding: 0 var(--page-inset) 24px; }
 .attachment-tray { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; max-height: 25dvh; overflow: auto; padding-top: 8px; }
+.media-chip { position: relative; display: grid; place-items: center; width: 88px; height: 72px; background: var(--panel); border-radius: 12px; overflow: hidden; }
+.media-chip img, .media-card img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+.media-chip .tool { width: 32px; height: 32px; min-height: 32px; background: #101514de; color: var(--ink); position: relative; }
+.media-chip .tool:last-child { position: absolute; top: 2px; right: 2px; }
+.media-chip small { position: absolute; bottom: 0; background: #101514de; padding: 1px 5px; border-radius: 4px; }
+.media-card { position: relative; width: min(100%, 340px); aspect-ratio: 4 / 3; background: var(--panel); border-radius: 16px; overflow: hidden; margin-block: 3px; padding: 0; }
+.media-card img { object-fit: contain; }
+.media-card .mdi { position: relative; color: white; font-size: 42px; text-shadow: 0 1px 6px #0009; }
+.expired-media { font-style: italic; }
+dialog.media-viewer { width: fit-content; max-width: 100%; max-height: 100dvh; padding: 0; border-radius: 16px; background: var(--surface); }
+.media-viewer .row { justify-content: flex-end; }
+.media-viewer img, .media-viewer video { display: block; max-width: 100vw; max-height: calc(100dvh - 48px); object-fit: contain; }
+.media-viewer img { -webkit-user-select: auto; user-select: auto; }
+.media-viewer p { padding: 16px; }
 .attachment-tray:empty { display: none; }
 .attachment-chip { background: var(--panel); border-radius: 16px; padding-left: 12px; max-width: 100%; font-size: 0.875rem; }
 .attachment-chip > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

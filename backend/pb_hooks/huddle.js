@@ -324,6 +324,12 @@ module.exports = function handle(db, me, action, input) {
       reverse: t.memberIds.filter((id) => !source.includes(id)),
     })) };
   }
+  function mediaFor(row) {
+    return rows("media", "message={:id}", { id: row.id }, "stamp,id").map((file) => ({
+      id: file.id, type: file.getString("kind"), original: file.getString("original"),
+      preview: file.getString("preview"), expired: !file.getString("original"),
+    }));
+  }
   function message(row) {
     const grouped = {};
     if (!row.getString("deleted") && !row.getString("activity")) {
@@ -338,7 +344,7 @@ module.exports = function handle(db, me, action, input) {
       id: row.id,
       huddle_id: topic,
       body: row.getString("body"),
-      attachments: row.getString("deleted") ? [] : JSON.parse(row.getString("linkedTopics") || "[]").map(attachment),
+      attachments: row.getString("deleted") ? [] : JSON.parse(row.getString("linkedTopics") || "[]").map(attachment).concat(mediaFor(row)),
       kind: row.getString("activity") ? "system" : "user",
       activity_type: row.getString("activity") || null,
       author_id: row.getString("author"),
@@ -406,9 +412,20 @@ module.exports = function handle(db, me, action, input) {
     }
     if (reply) check(!getMessage(reply).getString("deleted"), "Cannot reply to a deleted message.");
     const targets = linkTargets();
-    check((body || targets.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
-    check(!targets.length || clientRequestId, "Missing message request identifier.");
+    const media = input.mediaIds ?? [];
+    check(Array.isArray(media) && media.length <= 10 && new Set(media).size === media.length, "Invalid media attachments.");
+    const uploads = media.map((id) => {
+      const file = one("media", "id={:id} && owner={:me} && topic={:topic} && message=''", {id:text(id),me,topic});
+      check(file && file.getString("original"), "Upload unavailable.");
+      return file;
+    });
+    check((body || targets.length || uploads.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
+    check((!targets.length && !uploads.length) || clientRequestId, "Missing message request identifier.");
     const row = append(body, "", reply, clientRequestId, targets.map((t) => t.id));
+    for (const file of uploads) {
+      file.set("message", row.id);
+      db.save(file);
+    }
     notify();
     for (const t of targets) {
       const destination = db.findRecordById("huddles", t.id);
@@ -447,6 +464,7 @@ module.exports = function handle(db, me, action, input) {
     } else {
       row.set("body", "");
       row.set("deleted", now());
+      for (const file of rows("media", "message={:id}", {id:row.id})) db.delete(file);
       for (const reaction of rows("message_reactions", "message={:id}", { id: row.id })) db.delete(reaction);
       if (h.getString("pinnedMessage") === row.id) h.set("pinnedMessage", "");
     }

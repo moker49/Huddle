@@ -28,6 +28,8 @@ const types = {
 };
 
 function allowedApi(method, path) {
+  if (/^\/api\/media\/[a-z0-9]+$/.test(path) || path === "/api/files/token") return method === "POST";
+  if (/^\/api\/files\/media\/[a-z0-9]+\/[a-zA-Z0-9_.-]+$/.test(path)) return method === "GET";
   if (path === "/api/register") return method === "POST";
   if (path === "/api/realtime") return method === "GET" || method === "POST";
   return (
@@ -45,6 +47,7 @@ function api(req, res) {
     "content-type",
     "content-length",
     "accept",
+    "range",
     "last-event-id",
   ]) {
     if (req.headers[key]) headers[key] = req.headers[key];

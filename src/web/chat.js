@@ -1,3 +1,4 @@
+import { chooseMedia, mediaCard, mediaChip, observeMedia } from "./media.js";
 import { connectionService } from "../services/connectionService.js";
 import { messageService as messages } from "../services/messageService.js";
 import { topicService as topics } from "../services/topicService.js";
@@ -28,6 +29,8 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   }
   clearNotification().catch(() => { });
   const thread = el("div", "thread");
+  const previews = observeMedia(thread);
+  signal.addEventListener("abort", () => previews.disconnect(), { once: true });
   let scrollingToBottom = false;
   const scrollBottom = tool("Scroll to bottom", "chevron-down", () => {
     scrollingToBottom = true;
@@ -83,15 +86,17 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   const selected = new Map();
   let checking = false;
   function updateSend() {
-    send.disabled = checking || (!text.value.trim() && !selected.size);
+    send.disabled = checking || [...selected.values()].some(t => !t.id) || (!text.value.trim() && !selected.size);
   }
   function drawTray() {
     tray.replaceChildren();
     for (const t of selected.values()) {
-      const remove = tool("Remove " + t.title, "close", () => {
-        selected.delete(t.id);
+      const remove = tool("Remove " + (t.title || t.name), "close", () => {
+        selected.delete(t.key || t.id);
+        t.dispose?.();
         drawTray();
       });
+      if (t.key) { tray.append(mediaChip(t, remove)); continue; }
       tray.append(el("div", "row attachment-chip", icon(t.icon || "forum"), el("span", "", t.title), remove));
     }
     updateSend();
@@ -128,12 +133,13 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   send.onclick = async () => {
     if (send.disabled) return;
     const attachments = [...selected.values()];
-    if (attachments.length) {
+    const links = attachments.filter(t => t.type === "huddle");
+    if (links.length) {
       checking = true;
       updateSend();
       try {
-        if (!(await confirmLinks(attachments)) || signal.aborted ||
-          attachments.length !== selected.size || attachments.some((t) => selected.get(t.id) !== t)) return;
+        if (!(await confirmLinks(links)) || signal.aborted ||
+          attachments.length !== selected.size || attachments.some((t) => selected.get(t.key || t.id) !== t)) return;
       } catch (error) { report(error); return; }
       finally { checking = false; updateSend(); }
     }
@@ -144,9 +150,14 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     resizeComposer();
     messages.clearDraft(id).catch(report);
     clearReply();
+    const ready = attachments.map(t => {
+      if (!t.key) return t;
+      t.dispose();
+      return { type: t.type, id: t.id, original: t.original, preview: t.preview };
+    });
     selected.clear();
     drawTray();
-    outbox.enqueue(user.id, { topicId: id, attachments, body: body.trim(), simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
+    outbox.enqueue(user.id, { topicId: id, attachments: ready, body: body.trim(), simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
     thread.scrollTop = thread.scrollHeight;
   };
   updateSend();
@@ -166,7 +177,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   };
 
   function messageLabel(m) {
-    return m.body || m.attachments?.map((t) => t.title || "Private huddle").join(", ") || "Huddle link";
+    return m.body || m.attachments?.map((t) => t.type === "video" ? "Video" : t.type === "photo" ? "Photo" : t.title || "Private huddle").join(", ") || "Huddle link";
   }
 
   function actions(m) {
@@ -274,7 +285,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   }
 
   function attachMessageActions(entry, message) {
-    const isControl = (event) => event.target.closest("button:not(.bubble, .huddle-link)");
+    const isControl = (event) => event.target.closest("button:not(.bubble, .huddle-link, .media-card)");
     let timer, start, opened = false;
     const cancel = () => { clearTimeout(timer); timer = undefined; };
     entry.addEventListener("pointerdown", (event) => {
@@ -299,7 +310,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     });
     entry.addEventListener("click", (event) => {
       if (isControl(event)) return;
-      if (event.target.closest(".huddle-link")) {
+      if (event.target.closest(".huddle-link, .media-card")) {
         if (opened) { event.preventDefault(); event.stopImmediatePropagation(); }
       } else if (event.detail === 0 && !opened) actions(message);
       opened = false;
@@ -497,6 +508,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     }));
     const snapshot = JSON.stringify([page.hasOlderMessages, displayMessages]);
     if (snapshot === renderedPage) return;
+    previews.disconnect();
     const contentNodes = document.createDocumentFragment();
     if (page.hasOlderMessages)
       contentNodes.append(
@@ -575,7 +587,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             bubble.setAttribute("aria-label", "Message actions");
           }
           for (const t of m.attachments) {
-            const card = linkCard(t);
+            const card = t.type === "huddle" ? linkCard(t) : mediaCard(t, previews);
             entry.append(card);
           }
         }
@@ -622,9 +634,12 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   menu.id = "attachment-menu";
   menu.setAttribute("role", "group");
   menu.setAttribute("aria-label", "Attachments");
-  for (const [label, glyph] of [["Photo", "image"], ["Huddle", "forum"]]) {
+  for (const [label, glyph] of [["Gallery", "image"], ["Huddle", "forum"]]) {
     const option = el("button", "", icon(glyph), label);
-    option.disabled = label === "Photo";
+    if (label === "Gallery") option.onclick = () => {
+      setAttachments(false);
+      chooseMedia(id, selected, drawTray, signal);
+    };
     if (label === "Huddle") option.onclick = () => {
       setAttachments(false);
       pickHuddle(id, connections, signal, (t) => {
