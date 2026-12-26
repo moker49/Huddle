@@ -20,14 +20,15 @@ export function chooseMedia(topic, selected, redraw, signal) {
         continue;
       }
       const key = crypto.randomUUID();
-      const url = URL.createObjectURL(file);
-      const item = { type: video ? "video" : "photo", key, url, name: file.name };
+      const item = { type: video ? "video" : "photo", key, url: URL.createObjectURL(file), name: file.name };
       selected.set(key, item);
-      let xhr;
+      let xhr, timer, prepared;
+      const active = () => !signal.aborted && selected.has(key);
       item.dispose = () => {
+        clearTimeout(timer);
         xhr?.abort();
         if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
-        URL.revokeObjectURL(url);
+        URL.revokeObjectURL(item.url);
         signal.removeEventListener("abort", item.dispose);
       };
       signal.addEventListener("abort", item.dispose, { once: true });
@@ -35,39 +36,104 @@ export function chooseMedia(topic, selected, redraw, signal) {
         item.error = "";
         item.progress = "Preparing";
         redraw();
-        const { thumb, width, height, duration } = await thumbnail(url, video).catch(() => ({}));
-        if (signal.aborted || !selected.has(key)) return;
-        if (thumb && !item.thumbUrl) {
-          item.thumbUrl = URL.createObjectURL(thumb);
-          redraw();
-        }
-        const form = new FormData();
-        form.append("original", file);
-        if (width && height) { form.append("width", width); form.append("height", height); }
-        if (duration) form.append("duration", duration);
-        if (thumb) form.append("preview", thumb, "preview.jpg");
-        xhr = new XMLHttpRequest();
-        xhr.open("POST", pb.buildURL("/api/media/" + topic));
-        xhr.setRequestHeader("Authorization", pb.authStore.token);
-        xhr.responseType = "json";
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) {
-            item.progress = Math.floor(100 * e.loaded / e.total) + "%";
-            item.label.textContent = item.progress;
+        try {
+          if (!prepared) {
+            // Read small videos once so seeking and uploading don't compete for a mobile picker file.
+            let original = file;
+            if (video && file.size <= 16 * 1048576) {
+              original = new Blob([await file.arrayBuffer()], { type: file.type });
+              if (!active()) return;
+              URL.revokeObjectURL(item.url);
+              item.url = URL.createObjectURL(original);
+            }
+            const metadata = await thumbnail(item.url, video).catch(() => ({}));
+            if (!active()) return;
+            prepared = { original, ...metadata };
+            if (metadata.thumb) item.thumbUrl = URL.createObjectURL(metadata.thumb);
           }
-        };
-        xhr.onloadend = () => {
-          if (signal.aborted || !selected.has(key)) return;
-          if (xhr.status === 200 && xhr.response?.id) Object.assign(item, xhr.response);
-          else item.error = xhr.response?.message || "Upload failed";
-          redraw();
-        };
-        xhr.send(form);
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              Object.assign(item, await upload(attempt));
+              break;
+            } catch (error) {
+              if (!active()) return;
+              if (attempt || !error.retryable) throw error;
+            }
+          }
+        } catch (error) {
+          if (!active()) return;
+          item.error = error.message;
+          report(error);
+        }
+        if (active()) redraw();
       };
+      function upload(attempt) {
+        return new Promise((resolve, reject) => {
+          const { original, thumb, width, height, duration } = prepared;
+          item.progress = attempt ? "Retrying" : "0%";
+          redraw();
+          const form = new FormData();
+          form.append("original", original, file.name);
+          if (width && height) { form.append("width", width); form.append("height", height); }
+          if (duration) form.append("duration", duration);
+          if (thumb) form.append("preview", thumb, "preview.jpg");
+          const request = xhr = new XMLHttpRequest();
+          request.open("POST", pb.buildURL("/api/media/" + topic));
+          request.setRequestHeader("Authorization", pb.authStore.token);
+          request.responseType = "json";
+          let saving = false, loaded = 0;
+          function watch() {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              const error = Error(saving ? "Server did not confirm the upload. Tap retry." : "Upload stalled. Tap retry.");
+              error.retryable = !saving;
+              reject(error);
+              request.abort();
+            }, saving ? 90000 : 20000);
+          }
+          function progress(label) {
+            item.progress = label;
+            item.label.textContent = item.progress;
+            watch();
+          }
+          request.upload.onprogress = e => {
+            if (e.loaded <= loaded || saving) return;
+            loaded = e.loaded;
+            progress(e.lengthComputable ? Math.floor(100 * loaded / e.total) + "%" : "Uploading");
+          };
+          request.upload.onload = () => { saving = true; progress("Saving"); };
+          request.onloadend = () => {
+            clearTimeout(timer);
+            if (request.status === 200 && request.response?.id) resolve(request.response);
+            else {
+              const error = Error(request.response?.message || (request.status
+                ? "Upload failed (HTTP " + request.status + "). Tap retry."
+                : "Upload interrupted. Tap retry."));
+              error.retryable = !request.status && !saving;
+              reject(error);
+            }
+          };
+          request.send(form);
+          watch();
+        });
+      }
       item.start().catch(report);
     }
   };
   picker.click();
+}
+
+async function seekPreview(video, time) {
+  return new Promise(resolve => {
+    const finish = () => {
+      clearTimeout(timer);
+      video.onseeked = video.onerror = null;
+      resolve();
+    };
+    const timer = setTimeout(finish, 2000);
+    video.onseeked = video.onerror = finish;
+    video.currentTime = time;
+  });
 }
 
 async function thumbnail(url, video) {
@@ -77,7 +143,7 @@ async function thumbnail(url, video) {
       const timer = setTimeout(reject, 8000);
       source[video ? "onloadeddata" : "onload"] = () => { clearTimeout(timer); resolve(); };
       source.onerror = () => { clearTimeout(timer); reject(); };
-      if (video) { source.muted = true; source.playsInline = true; }
+      if (video) { source.muted = true; source.playsInline = true; source.preload = "auto"; }
       source.src = url;
     });
     const width = source.videoWidth || source.naturalWidth;
@@ -86,7 +152,22 @@ async function thumbnail(url, video) {
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * ratio));
     canvas.height = Math.max(1, Math.round(height * ratio));
-    canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
+    const context = canvas.getContext("2d");
+    const canSeek = video && Number.isFinite(source.duration) && source.duration > 0;
+    if (canSeek) await seekPreview(source, Math.min(1, source.duration * 0.2));
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
+    if (canSeek) {
+      // A dark opening can last longer than a second. Try a frame midway through.
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let bright = 0;
+      for (let i = 0; i < pixels.length; i += 64) {
+        if (Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) > 30) bright++;
+      }
+      if (bright < pixels.length / 64 * 0.02) {
+        await seekPreview(source, source.duration / 2);
+        context.drawImage(source, 0, 0, canvas.width, canvas.height);
+      }
+    }
     const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
     return { width, height, duration: video ? source.duration : 0, thumb: blob?.size <= 524288 ? blob : null };
   } finally {
@@ -336,6 +417,14 @@ function view(items, index, signal, cards) {
     media = node;
     node.controls = true;
     node.playsInline = true;
+    node.preload = "metadata";
+    const poster = cards[index].querySelector("img")?.src;
+    if (poster) node.poster = poster;
+    else if (item.preview) {
+      fileUrl(item, item.preview).then(url => {
+        if (media === node) node.poster = url;
+      }).catch(() => {});
+    }
     stage.replaceChildren(node);
     gestures.reset();
     let started = Date.now();
