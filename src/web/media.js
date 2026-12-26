@@ -1,5 +1,5 @@
 import { pb } from "../services/pocketbase.js";
-import { app, el, icon, tool, report, dismissOnBackdrop } from "./ui.js";
+import { app, el, icon, tool, report } from "./ui.js";
 
 const formats = /\.(jpe?g|png|gif|webp|heic|heif|avif|mov|mp4|m4v|webm)$/i;
 export function chooseMedia(topic, selected, redraw, signal) {
@@ -35,7 +35,7 @@ export function chooseMedia(topic, selected, redraw, signal) {
         item.error = "";
         item.progress = "Preparing";
         redraw();
-        const thumb = await thumbnail(url, video).catch(() => null);
+        const { thumb, width, height, duration } = await thumbnail(url, video).catch(() => ({}));
         if (signal.aborted || !selected.has(key)) return;
         if (thumb && !item.thumbUrl) {
           item.thumbUrl = URL.createObjectURL(thumb);
@@ -43,6 +43,8 @@ export function chooseMedia(topic, selected, redraw, signal) {
         }
         const form = new FormData();
         form.append("original", file);
+        if (width && height) { form.append("width", width); form.append("height", height); }
+        if (duration) form.append("duration", duration);
         if (thumb) form.append("preview", thumb, "preview.jpg");
         xhr = new XMLHttpRequest();
         xhr.open("POST", pb.buildURL("/api/media/" + topic));
@@ -86,7 +88,7 @@ async function thumbnail(url, video) {
     canvas.height = Math.max(1, Math.round(height * ratio));
     canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
-    return blob?.size <= 524288 ? blob : null;
+    return { width, height, duration: video ? source.duration : 0, thumb: blob?.size <= 524288 ? blob : null };
   } finally {
     source.removeAttribute("src");
     if (video) source.load();
@@ -139,16 +141,29 @@ export function mediaCard(item, observer) {
   if (item.expired) return el("small", "expired-media", label + " expired");
   const card = el("button", "media-card");
   card.ariaLabel = "Open " + label;
-  card.onclick = () => view(item).catch(report);
+  setRatio(card, item.width, item.height);
+  if (!item.width || !item.height) {
+    // Older uploads predate the dimensions stored in message metadata.
+    try {
+      const ratio = Number(localStorage.getItem("huddle:ratio:" + item.id));
+      if (ratio > 0 && Number.isFinite(ratio)) card.style.setProperty("--ratio", ratio);
+    } catch { /* Storage can be disabled. */ }
+  }
+
   const preview = item.preview || (item.type === "photo" && item.original);
   const key = item.id + "/" + preview;
   // A CSS animation would restart when the thread reattaches this card.
   function reveal() {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (item.type === "video" && item.duration) {
+      const seconds = String(item.duration % 60).padStart(2, "0");
+      card.append(el("span", "media-duration", Math.floor(item.duration / 60) + ":" + seconds));
+    }
+    if (cached || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     for (const child of card.children) {
       child.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 190, easing: "ease-out" });
     }
   }
+  const cached = Date.now() < until && recentPreviews.get(key);
   const showFallback = () => {
     recentPreviews.delete(key);
     card.replaceChildren(icon(item.type === "video" ? "play-circle" : "image-off-outline"));
@@ -157,7 +172,6 @@ export function mediaCard(item, observer) {
   if (preview) {
     const img = el("img", "");
     img.alt = "";
-    const cached = Date.now() < until && recentPreviews.get(key);
     img.onload = () => {
       if (account === pb.authStore.token && card.isConnected) {
         recentPreviews.delete(key);
@@ -165,8 +179,13 @@ export function mediaCard(item, observer) {
         if (recentPreviews.size > 32) recentPreviews.delete(recentPreviews.keys().next().value);
       }
       card.replaceChildren(img);
+      if ((!item.width || !item.height) && img.naturalWidth && img.naturalHeight) {
+        setRatio(card, img.naturalWidth, img.naturalHeight);
+        try { localStorage.setItem("huddle:ratio:" + item.id, String(img.naturalWidth / img.naturalHeight)); }
+        catch { /* Use this preview's dimensions in memory. */ }
+      }
       if (item.type === "video") card.append(icon("play-circle"));
-      if (!cached) reveal();
+      reveal();
     };
     img.onerror = showFallback;
     if (cached) img.src = cached;
@@ -178,44 +197,255 @@ export function mediaCard(item, observer) {
   return card;
 }
 
-async function view(item) {
-  const video = item.type === "video";
-  const media = el(video ? "video" : "img", "");
-  if (video) { media.controls = true; media.playsInline = true; media.autoplay = true; }
-  else media.alt = "Photo";
+function setRatio(card, width, height) {
+  if (!width || !height) return;
+  card.style.setProperty("--ratio", width / height);
+}
+
+export function mediaGallery(items, signal) {
+  const gallery = el("div", "media-gallery");
+  gallery.dataset.count = items.length;
+  // Finish larger galleries with complete rows of two or three.
+  if (items.length >= 6) {
+    const pairs = [0, 4, 2][items.length % 3];
+    if (pairs) gallery.classList.add("last-" + pairs + "-wide");
+  }
+  gallery.onclick = event => {
+    const card = event.target.closest(".media-card");
+    if (!card) return;
+    const available = items.filter(item => !item.expired);
+    const cards = [...gallery.querySelectorAll(".media-card")];
+    view(available, cards.indexOf(card), signal, cards);
+  };
+  return gallery;
+}
+
+function view(items, index, signal, cards) {
+  const stage = el("div", "media-stage");
+  const counter = el("span", "grow");
+  counter.ariaLive = "polite";
   const download = tool("Download", "download", async () => {
+    const item = items[index];
     const link = el("a", "");
     link.href = await fileUrl(item, item.original, true);
     link.download = item.original;
     link.click();
   });
-  const dialog = el("dialog", "media-viewer",
-    el("div", "row", download, tool("Close", "close", () => dialog.close())), media);
-  dialog.ariaLabel = video ? "Video" : "Photo";
-  let started = Date.now();
-  media.onerror = async () => {
-    if (video && dialog.open && Date.now() - started >= 60000) {
+  const previous = tool("Previous", "chevron-left", () => show(index - 1));
+  const next = tool("Next", "chevron-right", () => show(index + 1));
+  const close = () => dialog.close();
+  const dialog = el("dialog", "media-viewer", stage,
+    el("div", "row viewer-controls", counter, download, tool("Close", "close", close)), previous, next);
+  dialog.ariaLabel = "Media viewer";
+  let media;
+  const gestures = viewerGestures(stage, delta => show(index + delta), close);
+  // Keep decoded originals only for the open photo and its two neighbors.
+  const photos = new Map();
+  function loadPhoto(position) {
+    if (photos.has(position)) return photos.get(position);
+    const item = items[position];
+    const img = new Image();
+    img.alt = "Photo";
+    img.draggable = false;
+    img.fetchPriority = position === index ? "high" : "low";
+    const entry = { img, ready: false };
+    photos.set(position, entry);
+    entry.loading = fileUrl(item, item.original).then(async url => {
+      if (photos.get(position) !== entry) return;
+      img.src = url;
+      await img.decode();
+      entry.ready = true;
+    }).catch(() => {
+      if (photos.get(position) === entry) photos.delete(position);
+    });
+    return entry;
+  }
+  function trimPhotos(center) {
+    for (const [position, entry] of photos) {
+      if (Math.abs(position - center) <= 1) continue;
+      photos.delete(position);
+      entry.img.removeAttribute("src");
+    }
+  }
+  function showPhoto(item) {
+    const frame = el("div", "viewer-photo");
+    media = frame;
+    const original = loadPhoto(index);
+    original.img.fetchPriority = "high";
+    const thumb = cards[index].querySelector("img");
+    const ratio = item.width && item.height ? item.width / item.height :
+      thumb?.naturalWidth / thumb?.naturalHeight;
+    if (ratio) frame.style.setProperty("--ratio", ratio);
+    if (!original.ready && item.preview) {
+      const preview = new Image();
+      preview.alt = "";
+      preview.draggable = false;
+      preview.onerror = () => preview.remove();
+      if (thumb) preview.src = thumb.src;
+      else fileUrl(item, item.preview).then(url => {
+        if (media === frame && !original.ready) preview.src = url;
+      }).catch(() => preview.remove());
+      frame.append(preview);
+    }
+    stage.replaceChildren(frame);
+    gestures.reset();
+    const reveal = () => {
+      if (media !== frame || !dialog.open) return;
+      if (!original.ready) {
+        if (!frame.querySelector("img")?.naturalWidth)
+          frame.replaceChildren(el("p", "", "Preview unavailable. Try downloading the file."));
+        return;
+      }
+      const img = original.img;
+      if (!ratio) frame.style.setProperty("--ratio", img.naturalWidth / img.naturalHeight);
+      const preview = frame.querySelector("img");
+      frame.append(img);
+      if (preview && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const fade = img.animate([{opacity: 0}, {opacity: 1}], {duration: 140, easing: "ease-out"});
+        fade.onfinish = () => preview.remove();
+      } else preview?.remove();
+      for (const neighbor of [index - 1, index + 1]) {
+        if (items[neighbor]?.type === "photo") loadPhoto(neighbor);
+      }
+    };
+    if (original.ready) reveal();
+    else original.loading.then(reveal);
+  }
+  function stop() {
+    if (media) {
+      media.onerror = null;
+      if (media.tagName === "VIDEO") {
+        media.pause();
+        media.removeAttribute("src");
+        media.load();
+      }
+    }
+    media = null;
+  }
+  function show(position) {
+    if (position < 0 || position >= items.length) return;
+    stop();
+    index = position;
+    trimPhotos(index);
+    previous.hidden = index === 0;
+    next.hidden = index === items.length - 1;
+    counter.textContent = items.length > 1 ? (index + 1) + " / " + items.length : "";
+    const item = items[index];
+    if (item.type === "photo") return showPhoto(item);
+    const node = el("video", "");
+    media = node;
+    node.controls = true;
+    node.playsInline = true;
+    stage.replaceChildren(node);
+    gestures.reset();
+    let started = Date.now();
+    const failed = () => {
+      if (media === node) node.replaceWith(el("p", "", "Preview unavailable. Try downloading the file."));
+    };
+    node.onerror = async () => {
+      if (Date.now() - started < 60000) return failed();
+      const time = node.currentTime;
+      const resume = !node.paused;
       started = Date.now();
-      const position = media.currentTime;
       try {
         const url = await fileUrl(item, item.original);
-        if (!dialog.open) return;
-        media.src = url;
-        media.currentTime = position;
-        return;
-      } catch { /* Keep download available. */ }
-    }
-    if (dialog.open) media.replaceWith(el("p", "", "Preview unavailable. Try downloading the file."));
+        if (media !== node) return;
+        node.src = url;
+        node.currentTime = time;
+        if (resume) node.play().catch(() => {});
+      } catch { failed(); }
+    };
+    fileUrl(item, item.original).then(url => {
+      if (media === node) node.src = url;
+    }).catch(failed);
+  }
+  dialog.onkeydown = event => {
+    if (event.target.tagName === "VIDEO") return;
+    if (event.key === "ArrowRight") show(index + 1);
+    if (event.key === "ArrowLeft") show(index - 1);
   };
   dialog.onclose = () => {
-    if (video) { media.pause(); media.removeAttribute("src"); media.load(); }
+    signal.removeEventListener("abort", close);
+    stop();
+    trimPhotos(Infinity);
     dialog.remove();
   };
-  dismissOnBackdrop(dialog);
+  signal.addEventListener("abort", close, { once: true });
   app.append(dialog);
   dialog.showModal();
-  try {
-    const url = await fileUrl(item, item.original);
-    if (dialog.open) media.src = url;
-  } catch (error) { dialog.close(); throw error; }
+  show(index);
+}
+
+function viewerGestures(stage, move, close) {
+  let zoom, x, y, start, pinch;
+  const pointers = new Map();
+  const clamp = (value, max) => Math.max(-max, Math.min(max, value));
+  function transform() {
+    const image = stage.querySelector(".viewer-photo");
+    if (!image) return;
+    x = clamp(x, Math.max(0, (image.offsetWidth * zoom - stage.clientWidth) / 2));
+    y = clamp(y, Math.max(0, (image.offsetHeight * zoom - stage.clientHeight) / 2));
+    image.style.transform = "translate(" + x + "px," + y + "px) scale(" + zoom + ")";
+  }
+  function reset() {
+    pointers.clear();
+    start = pinch = null;
+    zoom = 1;
+    x = y = 0;
+    transform();
+  }
+  function pair() {
+    const [a,b] = pointers.values();
+    return { x: (a.x + b.x - stage.clientWidth) / 2, y: (a.y + b.y - stage.clientHeight) / 2,
+      distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+  }
+  stage.onwheel = e => {
+    if (!stage.querySelector("img")) return;
+    e.preventDefault();
+    zoom = Math.max(1, Math.min(5, zoom * Math.exp(-e.deltaY * 0.005)));
+    transform();
+  };
+  stage.onpointerdown = e => {
+    if (e.button !== 0) return;
+    if (e.target.tagName === "VIDEO" && e.clientY > e.target.getBoundingClientRect().bottom - 56) return;
+    pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if (e.target.tagName !== "VIDEO") e.target.setPointerCapture(e.pointerId);
+    if (pointers.size === 1) start = { backdrop:e.target === stage, x:e.clientX, y:e.clientY, panX:x, panY:y };
+    else {
+      start = null;
+      if (pointers.size === 2 && stage.querySelector("img")) pinch = { ...pair(), zoom, panX:x, panY:y };
+    }
+  };
+  stage.onpointermove = e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if (pinch && pointers.size === 2) {
+      const current = pair();
+      zoom = Math.max(1, Math.min(5, pinch.zoom * current.distance / pinch.distance));
+      x = current.x - (pinch.x - pinch.panX) * zoom / pinch.zoom;
+      y = current.y - (pinch.y - pinch.panY) * zoom / pinch.zoom;
+      transform();
+    } else if (start && zoom > 1) {
+      x = start.panX + e.clientX - start.x;
+      y = start.panY + e.clientY - start.y;
+      transform();
+    }
+  };
+  stage.onpointercancel = () => { pointers.clear(); start = pinch = null; };
+  stage.onpointerup = e => {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pointers.size) { pinch = null; return; }
+    if (!start || zoom > 1) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    if (dy > 80 && dy > Math.abs(dx)) close();
+    else if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) move(dx < 0 ? 1 : -1);
+    else if (e.target === stage && Math.hypot(dx,dy) < 8 && start.backdrop) close();
+  };
+  stage.ondblclick = e => {
+    if (e.target.tagName !== "IMG") return;
+    zoom = zoom > 1 ? 1 : 2;
+    x = y = 0;
+    transform();
+  };
+  return { reset };
 }

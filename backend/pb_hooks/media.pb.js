@@ -33,6 +33,12 @@ routerAdd("POST", "/api/media/{topic}", (e) => {
     preview.name = "preview_" + $security.randomString(12) + ".jpg";
     record.set("preview", preview);
   }
+  const metadata = e.request.multipartForm.value;
+  for (const key of ["width", "height", "duration"]) {
+    const value = Number(metadata?.[key]?.[0]);
+    if (Number.isFinite(value) && value > 0 && value <= (key === "duration" ? 864000 : 65536))
+      record.set(key, Math.round(value));
+  }
   record.set("original", file);
   record.set("topic", topic);
   record.set("owner", owner);
@@ -40,7 +46,7 @@ routerAdd("POST", "/api/media/{topic}", (e) => {
   record.set("bytes", file.size + (preview ? preview.size : 0));
   record.set("stamp", new Date().toISOString());
   e.app.save(record);
-  return e.json(200, {id: record.id, type: record.getString("kind"), original: record.getString("original"), preview: record.getString("preview")});
+  return e.json(200, {id: record.id, type: record.getString("kind"), width: record.getInt("width"), height: record.getInt("height"), duration: record.getInt("duration"), original: record.getString("original"), preview: record.getString("preview")});
 }, $apis.requireAuth("users"), $apis.bodyLimit(252 * 1048576));
 
 cronAdd("media-cleanup", "*/5 * * * *", () => {

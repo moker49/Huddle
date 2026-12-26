@@ -308,6 +308,9 @@ export class PocketBaseMessageService {
       limit,
     });
     const messages = rows.map(mapPocketBaseMessage);
+    if (messages.length > limit && messages[1]?.galleryRoot && !options.before) {
+      return this.listMessagePage(topicId, { ...options, limit: limit + 50 });
+    }
     const hasOlderMessages = messages.length > limit;
     return {
       messages: hasOlderMessages ? messages.slice(1) : messages,
@@ -368,6 +371,7 @@ export function mapPocketBaseMessage(row) {
   return {
     id: row.id,
     topicId: row.huddle_id,
+    galleryRoot: row.gallery_root || undefined,
     clientRequestId: row.client_request_id ?? undefined,
     body: row.body,
     attachments: row.attachments || [],

@@ -17,6 +17,12 @@ import { disableNotifications, notificationState } from "../services/notificatio
 import { startUnreadBadge, stopUnreadBadge } from "../services/unreadBadge.js";
 import { promptForNotifications } from "./notificationPrompt.js";
 
+// Safari can allow page pinch gestures even with a fixed viewport.
+document.addEventListener("gesturestart", event => event.preventDefault(), { passive: false });
+document.addEventListener("touchmove", event => {
+  if (event.touches.length > 1 && event.cancelable) event.preventDefault();
+}, { passive: false });
+
 let session;
 let route;
 let navigationGuard;

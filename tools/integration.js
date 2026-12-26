@@ -170,6 +170,8 @@ try {
   async function upload(client, data, name) {
     const form = new FormData();
     form.append("original", new Blob([data]), name);
+    form.append("width","720");
+    form.append("height","1280");
     return client.send("/api/media/" + another.id, { method:"POST", body:form });
   }
   await assert.rejects(upload(b,photo,"photo.png"), {status:403});
@@ -184,7 +186,24 @@ try {
   assert.equal((await fetch(await mediaUrl(b))).ok,false);
   assert.equal((await fetch(allowed.split("?")[0])).ok,false);
   assert.equal((await fetch(allowed)).status,200);
-  await call(a,"delete-message",{topicId:another.id,messageId:posted.id});
+  assert.equal(posted.attachments[0].width,720);
+  assert.equal(posted.attachments[0].height,1280);
+  const secondPhoto = await upload(a,photo,"second.png");
+  // Avoid a wall-clock minute rollover during the grouping assertion.
+  await admin.collection("messages").update(posted.id, {stamp:new Date().toISOString()});
+  const secondPost = await call(a,"send",{...mediaRequest,mediaIds:[secondPhoto.id],clientRequestId:"second-photo"});
+  assert.equal(secondPost.gallery_root,posted.id);
+  const galleryTarget = {topicId:another.id,messageId:secondPost.id};
+  const reaction = await call(c,"toggle-reaction",{...galleryTarget,emoji:"👍"});
+  assert.equal(reaction.id,posted.id);
+  const galleryReply = await call(c,"send",{topicId:another.id,body:"Nice photos",replyToMessageId:secondPost.id});
+  assert.equal(galleryReply.reply_to_message_id,posted.id);
+  await call(a,"pin-message",galleryTarget);
+  assert.equal((await call(a,"topic",{topicId:another.id})).topic.pinnedMessageId,posted.id);
+  await call(a,"delete-message",galleryTarget);
+  const deleted = (await call(c,"messages",{topicId:another.id})).filter(m => [posted.id,secondPost.id].includes(m.id));
+  assert.equal(deleted.length,2);
+  assert.ok(deleted.every(m => m.deleted_at && !m.attachments.length));
   assert.equal((await fetch(allowed)).ok,false);
   const pushCount = queuedPushes.length;
   await b.send("/api/push/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });

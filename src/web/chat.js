@@ -1,4 +1,4 @@
-import { chooseMedia, mediaCard, mediaChip, observeMedia } from "./media.js";
+import { chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery } from "./media.js";
 import { connectionService } from "../services/connectionService.js";
 import { messageService as messages } from "../services/messageService.js";
 import { topicService as topics } from "../services/topicService.js";
@@ -7,7 +7,7 @@ import {
   formatMessageTimestamp,
   getMessageDayKey,
 } from "../features/messages/messageDates.js";
-import { groupMessages } from "../features/messages/messageGrouping.js";
+import { groupMessages, groupGalleries } from "../features/messages/messageGrouping.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
@@ -154,7 +154,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     const ready = attachments.map(t => {
       if (!t.key) return t;
       t.dispose();
-      return { type: t.type, id: t.id, original: t.original, preview: t.preview };
+      return { type: t.type, id: t.id, original: t.original, preview: t.preview, width: t.width, height: t.height, duration: t.duration };
     });
     selected.clear();
     drawTray();
@@ -178,6 +178,8 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   };
 
   function messageLabel(m) {
+    if (!m.body && m.attachments?.length > 1 && m.attachments.every(t => t.type !== "huddle"))
+      return "Gallery (" + m.attachments.length + ")";
     return m.body || m.attachments?.map((t) => t.type === "video" ? "Video" : t.type === "photo" ? "Photo" : t.title || "Private huddle").join(", ") || "Huddle link";
   }
 
@@ -275,7 +277,11 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         finally { pendingEdits.delete(m.id); if (!signal.aborted) load().catch(report); }
       });
       action("Delete", "delete", async () => {
-        if (!(await confirmDialog("Delete message?", "Delete this message?", "Delete"))) return;
+        const count = m.attachments?.filter(t => t.type !== "huddle").length || 0;
+        const confirmed = count > 1
+          ? await confirmDialog("Delete gallery?", "Delete this message and all " + count + " attachments?", "Delete")
+          : await confirmDialog("Delete message?", "Delete this message?", "Delete");
+        if (!confirmed) return;
         pendingEdits.set(m.id, { isDeleted: true });
         if (lastPage) renderPage(lastPage);
         try { await messages.deleteMessage(m.id, id); }
@@ -496,12 +502,14 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   signal.addEventListener("abort", () => clearTimeout(archiveTimer));
   function renderPage(sourcePage, older = false) {
     const page = { ...sourcePage, messages: outbox.merge(user.id, id, sourcePage.messages).map((message) => ({ ...message, ...pendingEdits.get(message.id) })) };
+    const unreadRoot = page.messages.find(m => m.id === initialUnreadId)?.galleryRoot || initialUnreadId;
+    page.messages = groupGalleries(page.messages);
     const byId = new Map(page.messages.map((m) => [m.id, m]));
     pin.replaceChildren();
     if (pinned)
       pin.append(button(byId.has(pinned) ? messageLabel(byId.get(pinned)) : "Pinned message", () => jump(pinned), "pin"));
     // Read receipts and subscription startup often return the same visible messages.
-    const unreadIndex = initialUnreadId ? page.messages.findIndex((message) => message.id === initialUnreadId) : -1;
+    const unreadIndex = unreadRoot ? page.messages.findIndex((message) => message.id === unreadRoot) : -1;
     const displayMessages = page.messages.map((message, index) => ({
       ...message,
       isUnread: unreadIndex < 0 ? message.isUnread : index >= unreadIndex,
@@ -509,6 +517,14 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     }));
     const snapshot = JSON.stringify([page.hasOlderMessages, displayMessages]);
     if (snapshot === renderedPage) return;
+    // Measure before moving existing media cards into the new thread.
+    const gap = thread.scrollHeight - thread.scrollTop;
+    const follow = !older && gap - thread.clientHeight <= 1;
+    const top = thread.getBoundingClientRect().top;
+    const anchor = !follow && Array.from(thread.querySelectorAll(".bubble")).find(
+      (node) => node.getBoundingClientRect().bottom > top,
+    );
+    const offset = anchor && anchor.getBoundingClientRect().top;
     const contentNodes = document.createDocumentFragment();
     const currentMedia = new Set();
     if (page.hasOlderMessages)
@@ -587,11 +603,13 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             bubble.classList.add("link-only");
             bubble.setAttribute("aria-label", "Message actions");
           }
+          const media = m.attachments.filter(t => t.type !== "huddle");
+          const gallery = mediaGallery(media, signal);
           for (const t of m.attachments) {
             let card;
             if (t.type === "huddle") card = linkCard(t);
             else {
-              const key = JSON.stringify([t.id, t.type, t.original, t.preview, t.expired]);
+              const key = JSON.stringify([t.id, t.type, t.original, t.preview, t.expired, t.duration]);
               currentMedia.add(key);
               card = mediaCards.get(key);
               if (!card) {
@@ -599,8 +617,10 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
                 mediaCards.set(key, card);
               }
             }
-            entry.append(card);
+            if (t.type === "huddle") entry.append(card);
+            else gallery.append(card);
           }
+          if (media.length) entry.append(gallery);
         }
         if (m.status === "failed") {
           if (m.clientRequestId) entry.append(el("div", "row message-send-status", icon("subdirectory-arrow-right"), button("Try again", () => outbox.retry(m.id), null, "message-send-retry")));
@@ -613,13 +633,6 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       }
       contentNodes.append(block);
     }
-    const gap = thread.scrollHeight - thread.scrollTop;
-    const follow = !older && gap - thread.clientHeight <= 1;
-    const top = thread.getBoundingClientRect().top;
-    const anchor = !follow && Array.from(thread.querySelectorAll(".bubble")).find(
-      (node) => node.getBoundingClientRect().bottom > top,
-    );
-    const offset = anchor && anchor.getBoundingClientRect().top;
     for (const [key, card] of mediaCards) {
       if (!currentMedia.has(key)) {
         previews.unobserve(card);
@@ -750,7 +763,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   const stop = await messages.subscribeToMessages(undefined, async (membership) => {
     if (signal.aborted) return;
     if (membership.topic !== id) {
-      const linked = lastPage?.messages.some((m) => m.attachments?.some((t) => !t.id || t.id === membership.topic));
+      const linked = lastPage?.messages.some((m) => m.attachments?.some((t) => t.type === "huddle" && (!t.id || t.id === membership.topic)));
       if (linked) load().catch(report);
       return;
     }

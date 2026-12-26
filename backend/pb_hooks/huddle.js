@@ -290,6 +290,10 @@ module.exports = function handle(db, me, action, input) {
     check(row, "Message not found in this huddle.");
     return row;
   }
+  function interactionTarget(id) {
+    const row = getMessage(id);
+    return row.getString("galleryRoot") ? getMessage(row.getString("galleryRoot")) : row;
+  }
   const linkCache = new Map();
   function attachment(id) {
     if (linkCache.has(id)) return linkCache.get(id);
@@ -326,7 +330,7 @@ module.exports = function handle(db, me, action, input) {
   }
   function mediaFor(row) {
     return rows("media", "message={:id}", { id: row.id }, "stamp,id").map((file) => ({
-      id: file.id, type: file.getString("kind"), original: file.getString("original"),
+      id: file.id, type: file.getString("kind"), width: file.getInt("width"), height: file.getInt("height"), duration: file.getInt("duration"), original: file.getString("original"),
       preview: file.getString("preview"), expired: !file.getString("original"),
     }));
   }
@@ -343,6 +347,7 @@ module.exports = function handle(db, me, action, input) {
     return {
       id: row.id,
       huddle_id: topic,
+      gallery_root: row.getString("galleryRoot") || null,
       body: row.getString("body"),
       attachments: row.getString("deleted") ? [] : JSON.parse(row.getString("linkedTopics") || "[]").map(attachment).concat(mediaFor(row)),
       kind: row.getString("activity") ? "system" : "user",
@@ -359,7 +364,7 @@ module.exports = function handle(db, me, action, input) {
     };
   }
   if (action === "reaction-overview") {
-    const target = getMessage(text(input.messageId));
+    const target = interactionTarget(text(input.messageId));
     check(!target.getString("deleted") && !target.getString("activity"), "Reactions unavailable.");
     return rows("message_reactions", "message={:message}", { message: target.id }, "emoji").map((reaction) => {
       const member = profile(reaction.getString("person"));
@@ -368,7 +373,7 @@ module.exports = function handle(db, me, action, input) {
     });
   }
   if (action === "toggle-reaction") {
-    const target = getMessage(text(input.messageId));
+    const target = interactionTarget(text(input.messageId));
     check(!target.getString("deleted") && !target.getString("activity"), "Cannot react to this message.");
     const emoji = typeof input.emoji === "string" ? input.emoji : "";
     check(require(__hooks + "/emoji-catalog.js").includes(emoji), "Invalid emoji.");
@@ -400,7 +405,7 @@ module.exports = function handle(db, me, action, input) {
   }
   if (action === "send") {
     const body = text(input.body);
-    const reply = text(input.replyToMessageId);
+    let reply = text(input.replyToMessageId);
     const clientRequestId = text(input.clientRequestId);
     check(!clientRequestId || /^[a-zA-Z0-9-]{1,64}$/.test(clientRequestId), "Invalid message request identifier.");
     if (clientRequestId) {
@@ -410,7 +415,11 @@ module.exports = function handle(db, me, action, input) {
         return { ...message(existing), already_sent: true };
       }
     }
-    if (reply) check(!getMessage(reply).getString("deleted"), "Cannot reply to a deleted message.");
+    if (reply) {
+      const target = interactionTarget(reply);
+      check(!target.getString("deleted"), "Cannot reply to a deleted message.");
+      reply = target.id;
+    }
     const targets = linkTargets();
     const media = input.mediaIds ?? [];
     check(Array.isArray(media) && media.length <= 10 && new Set(media).size === media.length, "Invalid media attachments.");
@@ -422,6 +431,15 @@ module.exports = function handle(db, me, action, input) {
     check((body || targets.length || uploads.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
     check((!targets.length && !uploads.length) || clientRequestId, "Missing message request identifier.");
     const row = append(body, "", reply, clientRequestId, targets.map((t) => t.id));
+    if (uploads.length && !body && !reply && !targets.length) {
+      const prior = one("messages", "topic={:topic} && seq={:seq} && author={:me} && body='' && deleted='' && reply='' && activity='' && linkedTopics=''",
+        {topic, seq:row.getInt("seq") - 1, me});
+      if (prior && prior.getString("stamp").slice(0,16) === row.getString("stamp").slice(0,16) &&
+          one("media", "message={:id}", {id:prior.id})) {
+        row.set("galleryRoot", prior.getString("galleryRoot") || prior.id);
+        db.save(row);
+      }
+    }
     for (const file of uploads) {
       file.set("message", row.id);
       db.save(file);
@@ -435,9 +453,10 @@ module.exports = function handle(db, me, action, input) {
     return message(row);
   }
   if (action === "pin-message") {
-    const id = text(input.messageId);
+    let id = text(input.messageId);
     if (id) {
-      const target = getMessage(id);
+      const target = interactionTarget(id);
+      id = target.id;
       check(
         !target.getString("deleted") && !target.getString("activity"),
         "Cannot pin this message.",
@@ -452,16 +471,22 @@ module.exports = function handle(db, me, action, input) {
     return;
   }
   if (action === "edit" || action === "delete-message") {
-    const row = getMessage(text(input.messageId));
+    const row = interactionTarget(text(input.messageId));
     if (row.getString("author") !== me || row.getString("activity"))
       throw new ForbiddenError("Only the author can change this message.");
     check(!row.getString("deleted"), "Message already deleted.");
     if (action === "edit") {
+      check(row.getString("body"), "Cannot edit a media-only message.");
       const body = text(input.body);
       check(body && body.length <= 12000, "Enter a message up to 12000 characters.");
       row.set("body", body);
       row.set("edited", now());
     } else {
+      for (const part of rows("messages", "topic={:topic} && galleryRoot={:root} && author={:me}", {topic, root:row.id, me})) {
+        for (const file of rows("media", "message={:id}", {id:part.id})) db.delete(file);
+        part.set("deleted", now());
+        db.save(part);
+      }
       row.set("body", "");
       row.set("deleted", now());
       for (const file of rows("media", "message={:id}", {id:row.id})) db.delete(file);

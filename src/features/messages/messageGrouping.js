@@ -28,3 +28,20 @@ function getMessageMinute(createdAt) {
   const timestamp = new Date(createdAt).getTime();
   return Number.isNaN(timestamp) ? createdAt : Math.floor(timestamp / 60_000);
 }
+
+export function groupGalleries(messages) {
+  const roots = new Map();
+  const result = [];
+  for (const message of messages) {
+    const root = roots.get(message.galleryRoot);
+    if (!root) {
+      const row = { ...message };
+      roots.set(row.id, row);
+      result.push(row);
+      continue;
+    }
+    root.attachments = [...root.attachments, ...message.attachments];
+    root.isUnread ||= message.isUnread;
+  }
+  return result;
+}
