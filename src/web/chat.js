@@ -30,6 +30,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   clearNotification().catch(() => { });
   const thread = el("div", "thread");
   const previews = observeMedia(thread);
+  const mediaCards = new Map();
   signal.addEventListener("abort", () => previews.disconnect(), { once: true });
   let scrollingToBottom = false;
   const scrollBottom = tool("Scroll to bottom", "chevron-down", () => {
@@ -508,8 +509,8 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     }));
     const snapshot = JSON.stringify([page.hasOlderMessages, displayMessages]);
     if (snapshot === renderedPage) return;
-    previews.disconnect();
     const contentNodes = document.createDocumentFragment();
+    const currentMedia = new Set();
     if (page.hasOlderMessages)
       contentNodes.append(
         button(
@@ -587,7 +588,17 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             bubble.setAttribute("aria-label", "Message actions");
           }
           for (const t of m.attachments) {
-            const card = t.type === "huddle" ? linkCard(t) : mediaCard(t, previews);
+            let card;
+            if (t.type === "huddle") card = linkCard(t);
+            else {
+              const key = JSON.stringify([t.id, t.type, t.original, t.preview, t.expired]);
+              currentMedia.add(key);
+              card = mediaCards.get(key);
+              if (!card) {
+                card = mediaCard(t, previews);
+                mediaCards.set(key, card);
+              }
+            }
             entry.append(card);
           }
         }
@@ -609,6 +620,12 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       (node) => node.getBoundingClientRect().bottom > top,
     );
     const offset = anchor && anchor.getBoundingClientRect().top;
+    for (const [key, card] of mediaCards) {
+      if (!currentMedia.has(key)) {
+        previews.unobserve(card);
+        mediaCards.delete(key);
+      }
+    }
     thread.replaceChildren(contentNodes);
     renderedPage = snapshot;
     clearTimeout(archiveTimer);

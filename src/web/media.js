@@ -110,9 +110,12 @@ export function mediaChip(item, remove) {
 }
 
 let token, until, account;
+const recentPreviews = new Map();
+pb.authStore.onChange(() => recentPreviews.clear());
 async function fileUrl(item, name, download = false) {
   if (account !== pb.authStore.token || Date.now() >= until || !token) {
     account = pb.authStore.token;
+    recentPreviews.clear();
     until = Date.now() + 60000;
     token = pb.files.getToken().catch(error => { token = undefined; throw error; });
   }
@@ -134,20 +137,44 @@ export function observeMedia(thread) {
 export function mediaCard(item, observer) {
   const label = item.type === "video" ? "Video" : "Photo";
   if (item.expired) return el("small", "expired-media", label + " expired");
-  const card = el("button", "media-card", icon(item.type === "video" ? "play-circle" : "image"));
+  const card = el("button", "media-card");
   card.ariaLabel = "Open " + label;
   card.onclick = () => view(item).catch(report);
   const preview = item.preview || (item.type === "photo" && item.original);
+  const key = item.id + "/" + preview;
+  // A CSS animation would restart when the thread reattaches this card.
+  function reveal() {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const child of card.children) {
+      child.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 190, easing: "ease-out" });
+    }
+  }
+  const showFallback = () => {
+    recentPreviews.delete(key);
+    card.replaceChildren(icon(item.type === "video" ? "play-circle" : "image-off-outline"));
+    reveal();
+  };
   if (preview) {
     const img = el("img", "");
     img.alt = "";
+    const cached = Date.now() < until && recentPreviews.get(key);
     img.onload = () => {
-      if (item.type === "photo") card.replaceChildren(img);
-      else card.prepend(img);
+      if (account === pb.authStore.token && card.isConnected) {
+        recentPreviews.delete(key);
+        recentPreviews.set(key, img.src);
+        if (recentPreviews.size > 32) recentPreviews.delete(recentPreviews.keys().next().value);
+      }
+      card.replaceChildren(img);
+      if (item.type === "video") card.append(icon("play-circle"));
+      if (!cached) reveal();
     };
-    card.loadPreview = () => fileUrl(item, preview).then(url => { img.src = url; }).catch(() => {});
-    observer.observe(card);
-  }
+    img.onerror = showFallback;
+    if (cached) img.src = cached;
+    else {
+      card.loadPreview = () => fileUrl(item, preview).then(url => { img.src = url; }).catch(showFallback);
+      observer.observe(card);
+    }
+  } else showFallback();
   return card;
 }
 
