@@ -2,7 +2,7 @@ import { userService } from "../services/userService.js";
 import { topicService } from "../services/topicService.js";
 import { messageService } from "../services/messageService.js";
 import { connectionService } from "../services/connectionService.js";
-import { pb } from "../services/pocketbase.js";
+import { pb, sendWithTimeout } from "../services/pocketbase.js";
 import { clearInvitation, signIn } from "./auth.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import {
@@ -12,7 +12,6 @@ import {
 import { app, button, el, report } from "./ui.js";
 import { profile, network, notifications } from "./profile.js";
 import { home, abandoned, topicForm } from "./topics.js";
-import { chat } from "./chat.js";
 import { disableNotifications, notificationState } from "../services/notifications.js";
 import { startUnreadBadge, stopUnreadBadge } from "../services/unreadBadge.js";
 import { promptForNotifications } from "./notificationPrompt.js";
@@ -53,9 +52,13 @@ async function render() {
   report();
   try {
     if (!session) return signIn();
-    const user = await userService.getUser();
-    if (signal.aborted) return;
     const path = location.pathname;
+    const [user, contacts, huddles] = await Promise.all([
+      userService.getUser(),
+      path === "/" && connectionService.listConnections(),
+      path === "/" && topicService.listTopics(),
+    ]);
+    if (signal.aborted) return;
     if (!hasCompleteLocalIdentity(user) && path !== "/profile") return go("/profile", true);
     if (path === "/auth") return go("/", true);
     if (path.startsWith("/topics/")) sessionStorage.setItem(lastHuddleRouteStorageKey, path);
@@ -70,10 +73,10 @@ async function render() {
     if (path === "/notifications") return notifications(ctx);
     if (path === "/network") return await network(ctx);
     if (path === "/abandoned-huddles") return await abandoned(ctx);
+    if (path === "/") return await home({ ...ctx, connections: contacts, huddles });
     const connections = await connectionService.listConnections();
     if (signal.aborted) return;
     ctx.connections = connections;
-    if (path === "/") return await home(ctx);
     if (path === "/topics/new") return await topicForm(ctx);
     const match = path.match(/^\/topics\/([^/]+)(\/settings)?$/);
     if (!match) return go("/", true);
@@ -81,6 +84,8 @@ async function render() {
     if (signal.aborted) return;
     if (!topic) throw Error("This huddle is no longer available.");
     if (match[2]) return await topicForm(ctx, topic);
+    const { chat } = await import("./chat.js");
+    if (signal.aborted) return;
     await chat({ ...ctx, openLinkedHuddle, back: () => linkedFrom ? history.back() : go("/", !!history.state?.linkOrigin) }, topic);
   } catch (error) {
     if (signal.aborted) return;
@@ -145,11 +150,14 @@ window.onpopstate = async () => {
   return render();
 };
 pb.authStore.onChange(setSession);
-if (pb.authStore.isValid) {
-  try {
-    await pb.collection("users").authRefresh();
-  } catch (error) {
-    if (error.status === 401 || error.status === 403) pb.authStore.clear();
-  }
-}
 setSession();
+if (pb.authStore.isValid) {
+  // Render with the current token. Ignore a late renewal after sign-out or account changes.
+  const token = pb.authStore.token;
+  sendWithTimeout("/api/collections/users/auth-refresh", { method: "POST" })
+    .then(result => {
+      if (token === pb.authStore.token) pb.authStore.save(result.token, result.record);
+    }).catch(error => {
+      if (token === pb.authStore.token && (error.status === 401 || error.status === 403)) pb.authStore.clear();
+    });
+}

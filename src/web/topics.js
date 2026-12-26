@@ -78,7 +78,8 @@ function topicRow(topic, open, connections, archived = false, preferences = null
     pin.setAttribute("aria-label", "Pinned");
     indicators.append(pin);
   }
-  if (preferences && topic.notificationOverride && (topic.notificationOverride === "on") !== preferences[archived ? "archived" : "active"]) {
+  const categoryDefault = preferences?.[archived ? "archived" : "active"];
+  if (categoryDefault !== undefined && topic.notificationOverride && (topic.notificationOverride === "on") !== categoryDefault) {
     const enabled = topic.notificationOverride === "on";
     const indicator = el("span", "huddle-status-icon", icon(enabled ? "bell" : "bell-off"));
     indicator.setAttribute("role", "img");
@@ -136,7 +137,7 @@ function confirmLeave(topic, onLeave) {
   );
 }
 
-export async function home({ go, user, connections, filters, signal, signOut }) {
+export async function home({ go, user, connections, filters, signal, signOut, huddles }) {
   const search = input("Search huddles and members", filters.query, "search");
   const list = el("div", "huddle-list");
   refreshHuddleDates(list, signal);
@@ -144,7 +145,7 @@ export async function home({ go, user, connections, filters, signal, signOut }) 
   const selected = filters.selected;
   const pressTimers = new Set();
   const pendingTopics = new Map();
-  let all = [], preferences,
+  let all = huddles, preferences = {},
     timer,
     version = 0;
   function updateTopicOptimistically(topic, values, send) {
@@ -174,7 +175,7 @@ export async function home({ go, user, connections, filters, signal, signOut }) 
       await fn();
     }, glyph, "item sheet-action " + style);
     const category = isTopicArchived(topic.autoArchiveAt) ? "archived" : "active";
-    const enabled = topic.notificationOverride ? topic.notificationOverride === "on" : preferences[category];
+    const enabled = topic.notificationOverride ? topic.notificationOverride === "on" : preferences?.[category];
     const notificationAction = action(enabled ? "Disable notifications" : "Enable notifications", enabled ? "bell-off" : "bell", async () => {
       const value = enabled ? "off" : "on";
       updateTopicOptimistically(topic, { notificationOverride: value }, () => setNotificationOverride(topic.id, value));
@@ -187,7 +188,7 @@ export async function home({ go, user, connections, filters, signal, signOut }) 
     sheet.append(
       el("div", "sheet-handle"),
       el("div", "huddle-group",
-      notificationRow,
+      enabled === undefined ? null : notificationRow,
       action(topic.isPinned ? "Unpin" : "Pin", "pin", async () => {
         const pinned = !topic.isPinned;
         updateTopicOptimistically(topic, { isPinned: pinned }, () => topics.setTopicPinned(topic.id, pinned));
@@ -284,7 +285,6 @@ export async function home({ go, user, connections, filters, signal, signOut }) 
     draw();
   }
   search.oninput = draw;
-  [all, preferences] = await Promise.all([topics.listTopics(), getNotificationPreferences()]);
   if (signal.aborted) return;
   draw();
   const bar = el("header", "row home-app-bar",
@@ -296,9 +296,16 @@ export async function home({ go, user, connections, filters, signal, signOut }) 
     list,
   );
   if (connections.length) app.append(create);
+  async function refreshPreferences() {
+    const updated = await getNotificationPreferences();
+    if (signal.aborted) return;
+    preferences = updated;
+    draw();
+  }
+  refreshPreferences().catch(report);
   const stopCache = onDataUpdate((action) => {
     if (action === "topics") load().catch(report);
-    if (action === "notification-preferences") getNotificationPreferences().then((updated) => { if (!signal.aborted) { preferences = updated; draw(); } }).catch(report);
+    if (action === "notification-preferences") refreshPreferences().catch(report);
     if (action === "contacts") {
       connectionService.listConnections().then((updated) => {
         if (signal.aborted) return;

@@ -14,7 +14,17 @@
     <script type="module" src="/src/web/main.js"></script>
   </head>
   <body>
-    <main id="app" aria-label="Huddle">Loading Huddle…</main>
+    <main id="app" aria-label="Huddle"><span id="startup">Loading Huddle&#8230;</span></main>
+    <script>
+      setTimeout(() => {
+        const startup = document.getElementById("startup");
+        if (!startup) return;
+        const retry = document.createElement("button");
+        retry.textContent = "Retry";
+        retry.onclick = () => location.reload();
+        startup.replaceChildren("Taking longer than expected.", retry);
+      }, 8000);
+    </script>
     <div id="error" role="alert" hidden></div>
   </body>
 </html>

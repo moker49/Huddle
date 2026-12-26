@@ -37,12 +37,25 @@ export function primeTopicFromList(topicId) {
   if (topic) cache.seed("topic", { topicId }, { topic });
 }
 
+export async function sendWithTimeout(path, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    return await pb.send(path, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function request(action, body = {}) {
   const token = pb.authStore.token;
   try {
     const fetcher = async () => {
-      try { return await pb.send("/api/huddle/" + action, { method: "POST", body }); }
-      catch (error) {
+      const options = { method: "POST", body };
+      const path = "/api/huddle/" + action;
+      try {
+        return await (cachedActions.has(action) ? sendWithTimeout(path, options) : pb.send(path, options));
+      } catch (error) {
         if (error.status === 401 && token === pb.authStore.token) pb.authStore.clear();
         throw error;
       }
