@@ -35,6 +35,7 @@ if ($PSCmdlet.ShouldProcess($Destination, 'Update backend files and the server l
     Copy-Item -LiteralPath (Join-Path $root 'backend/push/package.json'), (Join-Path $root 'backend/push/package-lock.json'), (Join-Path $root 'backend/push/server.cjs') -Destination (Join-Path $target 'push') -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-backend-container.ps1') -Destination $target -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run_container.bat') -Destination $Destination -Force
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'diagnose-upload.bat'), (Join-Path $PSScriptRoot 'diagnose-upload.ps1') -Destination $Destination -Force
     & (Join-Path $PSScriptRoot 'deploy.ps1') -Destination $WebDestination
     Write-Host "Backend files deployed to $target. Run run_container.bat on the server."
 }

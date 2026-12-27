@@ -6,6 +6,7 @@ npm-debug.log*
 !.env.example
 .prototype-backup/
 output/playwright/
+output/native/
 .playwright-cli/
 backend/pb_data/
 backend/pocketbase

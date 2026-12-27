@@ -317,13 +317,6 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
     }
   });
   signal.addEventListener("abort", stopCache, { once: true });
-  connectionService.listConnections().then((updated) => {
-    if (signal.aborted) return;
-    connections = updated;
-    if (connections.length && !create.isConnected) app.append(create);
-    if (!connections.length) create.remove();
-    draw();
-  }).catch(report);
   signal.addEventListener("abort", () => { clearTimeout(timer); for (const id of pressTimers) clearTimeout(id); pressTimers.clear(); }, { once: true });
   const stop = await topics.subscribeToTopicChanges(() => load().catch(report));
   if (signal.aborted) return stop();

@@ -1,0 +1,12 @@
+<service>
+  <id>HuddlePocketBase</id>
+  <name>Huddle PocketBase</name>
+  <description>Hosts the Huddle API, database and attachments for IIS.</description>
+  <executable>%BASE%\pocketbase.exe</executable>
+  <arguments>serve --http=127.0.0.1:8090 --dir="%BASE%\..\pb_data" --hooksDir="%BASE%\pb_hooks" --migrationsDir="%BASE%\pb_migrations" --hooksWatch=false --dev=false</arguments>
+  <serviceaccount><domain>NT AUTHORITY</domain><user>LocalService</user></serviceaccount>
+  <startmode>Manual</startmode>
+  <onfailure action="restart" delay="10 sec"/>
+  <logpath>%BASE%\..\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>2048</sizeThreshold><keepFiles>3</keepFiles></log>
+</service>

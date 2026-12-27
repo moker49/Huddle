@@ -3,9 +3,12 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const webpush = require('web-push');
 
-fs.mkdirSync('/pb_data', { recursive: true });
-const keyPath = '/pb_data/push-vapid.json';
+// Windows runs PocketBase independently and must reuse the migrated signing keys.
+const nativeData = process.env.HUDDLE_NATIVE_DATA;
+if (!nativeData) fs.mkdirSync('/pb_data', { recursive: true });
+const keyPath = require('node:path').join(nativeData || '/pb_data', 'push-vapid.json');
 if (!fs.existsSync(keyPath)) {
+  if (nativeData) throw Error('Missing migrated push-vapid.json');
   fs.writeFileSync(keyPath, JSON.stringify(webpush.generateVAPIDKeys()), { mode: 0o600, flag: 'wx' });
 }
 const keys = JSON.parse(fs.readFileSync(keyPath, 'utf8'));
@@ -38,6 +41,7 @@ const server = http.createServer((req, res) => {
   });
 });
 server.listen(8092, '127.0.0.1', () => {
+  if (nativeData) return;
   const pb = spawn('/app/pocketbase', ['serve', '--http=0.0.0.0:8090', '--dir=/pb_data', '--hooksDir=/app/pb_hooks', '--migrationsDir=/app/pb_migrations', '--dev=false'], { stdio: 'inherit' });
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => pb.kill(signal));
   pb.on('error', error => { console.error('PocketBase failed to start:', error.message); process.exit(1); });

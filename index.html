@@ -23,6 +23,12 @@
         retry.textContent = "Retry";
         retry.onclick = () => location.reload();
         startup.replaceChildren("Taking longer than expected.", retry);
+        if (location.pathname.startsWith("/topics/")) {
+          const home = document.createElement("button");
+          home.textContent = "Open huddle list";
+          home.onclick = () => location.replace("/");
+          startup.append(home);
+        }
       }, 8000);
     </script>
     <div id="error" role="alert" hidden></div>

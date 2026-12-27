@@ -2,6 +2,8 @@ import { pb } from "../services/pocketbase.js";
 import { app, el, icon, tool, report } from "./ui.js";
 
 const formats = /\.(jpe?g|png|gif|webp|heic|heif|avif|mov|mp4|m4v|webm)$/i;
+// Keep multiple picker selections from preparing and sending large files in parallel.
+let uploadQueue = Promise.resolve();
 export function chooseMedia(topic, selected, redraw, signal) {
   const picker = el("input", "");
   picker.type = "file";
@@ -22,18 +24,34 @@ export function chooseMedia(topic, selected, redraw, signal) {
       const key = crypto.randomUUID();
       const item = { type: video ? "video" : "photo", key, url: URL.createObjectURL(file), name: file.name };
       selected.set(key, item);
-      let xhr, timer, prepared;
-      const active = () => !signal.aborted && selected.has(key);
+      let xhr, timer, prepared, reader;
+      const controller = new AbortController();
+      const active = () => !controller.signal.aborted && selected.has(key);
       item.dispose = () => {
+        if (controller.signal.aborted) return;
+        controller.abort();
         clearTimeout(timer);
+        reader?.abort();
         xhr?.abort();
+        prepared = undefined;
         if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
         URL.revokeObjectURL(item.url);
         signal.removeEventListener("abort", item.dispose);
+        window.removeEventListener("pagehide", onHide);
       };
+      function onHide(event) {
+        if (!event.persisted) item.dispose();
+      }
+      window.addEventListener("pagehide", onHide);
       signal.addEventListener("abort", item.dispose, { once: true });
-      item.start = async () => {
+      item.start = () => {
         item.error = "";
+        item.progress = "Queued";
+        redraw();
+        uploadQueue = uploadQueue.then(sendFile).catch(report);
+      };
+      async function sendFile() {
+        if (!active()) return;
         item.progress = "Preparing";
         redraw();
         try {
@@ -41,36 +59,35 @@ export function chooseMedia(topic, selected, redraw, signal) {
             // Read small videos once so seeking and uploading don't compete for a mobile picker file.
             let original = file;
             if (video && file.size <= 16 * 1048576) {
-              original = new Blob([await file.arrayBuffer()], { type: file.type });
+              const bytes = await new Promise((resolve, reject) => {
+                reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () => reject(reader.error);
+                reader.onabort = () => reject(controller.signal.reason);
+                reader.readAsArrayBuffer(file);
+              }).finally(() => { reader = undefined; });
               if (!active()) return;
+              original = new Blob([bytes], { type: file.type });
               URL.revokeObjectURL(item.url);
               item.url = URL.createObjectURL(original);
             }
-            const metadata = await thumbnail(item.url, video).catch(() => ({}));
+            const metadata = await thumbnail(item.url, video, controller.signal).catch(() => ({}));
             if (!active()) return;
             prepared = { original, ...metadata };
             if (metadata.thumb) item.thumbUrl = URL.createObjectURL(metadata.thumb);
           }
-          for (let attempt = 0; attempt < 2; attempt++) {
-            try {
-              Object.assign(item, await upload(attempt));
-              break;
-            } catch (error) {
-              if (!active()) return;
-              if (attempt || !error.retryable) throw error;
-            }
-          }
+          Object.assign(item, await upload());
         } catch (error) {
           if (!active()) return;
           item.error = error.message;
           report(error);
         }
         if (active()) redraw();
-      };
-      function upload(attempt) {
+      }
+      function upload() {
         return new Promise((resolve, reject) => {
           const { original, thumb, width, height, duration } = prepared;
-          item.progress = attempt ? "Retrying" : "0%";
+          item.progress = "0%";
           redraw();
           const form = new FormData();
           form.append("original", original, file.name);
@@ -86,7 +103,6 @@ export function chooseMedia(topic, selected, redraw, signal) {
             clearTimeout(timer);
             timer = setTimeout(() => {
               const error = Error(saving ? "Server did not confirm the upload. Tap retry." : "Upload stalled. Tap retry.");
-              error.retryable = !saving;
               reject(error);
               request.abort();
             }, saving ? 90000 : 20000);
@@ -109,7 +125,6 @@ export function chooseMedia(topic, selected, redraw, signal) {
               const error = Error(request.response?.message || (request.status
                 ? "Upload failed (HTTP " + request.status + "). Tap retry."
                 : "Upload interrupted. Tap retry."));
-              error.retryable = !request.status && !saving;
               reject(error);
             }
           };
@@ -117,32 +132,43 @@ export function chooseMedia(topic, selected, redraw, signal) {
           watch();
         });
       }
-      item.start().catch(report);
+      item.start();
     }
   };
   picker.click();
 }
 
-async function seekPreview(video, time) {
-  return new Promise(resolve => {
+async function seekPreview(video, time, signal) {
+  return new Promise((resolve, reject) => {
     const finish = () => {
       clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
       video.onseeked = video.onerror = null;
-      resolve();
+      if (signal.aborted) reject(signal.reason);
+      else resolve();
     };
     const timer = setTimeout(finish, 2000);
+    signal.addEventListener("abort", finish);
     video.onseeked = video.onerror = finish;
     video.currentTime = time;
   });
 }
 
-async function thumbnail(url, video) {
+async function thumbnail(url, video, signal) {
   const source = document.createElement(video ? "video" : "img");
   try {
     await new Promise((resolve, reject) => {
-      const timer = setTimeout(reject, 8000);
-      source[video ? "onloadeddata" : "onload"] = () => { clearTimeout(timer); resolve(); };
-      source.onerror = () => { clearTimeout(timer); reject(); };
+      const ready = video ? "onloadeddata" : "onload";
+      const finish = (event) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", finish);
+        source[ready] = source.onerror = null;
+        if (event && "on" + event.type === ready) resolve();
+        else reject();
+      };
+      const timer = setTimeout(finish, 8000);
+      signal.addEventListener("abort", finish);
+      source[ready] = source.onerror = finish;
       if (video) { source.muted = true; source.playsInline = true; source.preload = "auto"; }
       source.src = url;
     });
@@ -154,7 +180,7 @@ async function thumbnail(url, video) {
     canvas.height = Math.max(1, Math.round(height * ratio));
     const context = canvas.getContext("2d");
     const canSeek = video && Number.isFinite(source.duration) && source.duration > 0;
-    if (canSeek) await seekPreview(source, Math.min(1, source.duration * 0.2));
+    if (canSeek) await seekPreview(source, Math.min(1, source.duration * 0.2), signal);
     context.drawImage(source, 0, 0, canvas.width, canvas.height);
     if (canSeek) {
       // A dark opening can last longer than a second. Try a frame midway through.
@@ -164,7 +190,7 @@ async function thumbnail(url, video) {
         if (Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) > 30) bright++;
       }
       if (bright < pixels.length / 64 * 0.02) {
-        await seekPreview(source, source.duration / 2);
+        await seekPreview(source, source.duration / 2, signal);
         context.drawImage(source, 0, 0, canvas.width, canvas.height);
       }
     }
