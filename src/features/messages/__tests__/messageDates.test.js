@@ -27,8 +27,8 @@ test("huddle dates transition through relative time and calendar days", () => {
   assert.equal(formatHuddleMessageDate(ago(43), now), "43 min");
   assert.equal(formatHuddleMessageDate(ago(60), now), "2:27 pm");
   assert.equal(formatHuddleMessageDate(new Date(2026, 6, 20, 12), now), "Yesterday");
-  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 19, 12), now), "Sun");
-  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 15, 12), now), "Wed");
+  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 19, 12), now), "Sunday");
+  assert.equal(formatHuddleMessageDate(new Date(2026, 6, 15, 12), now), "Wednesday");
   assert.equal(formatHuddleMessageDate(new Date(2026, 6, 14, 12), now), "Jul 14");
 });
 

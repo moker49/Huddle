@@ -15,7 +15,7 @@ export function formatHuddleMessageDate(value, now = new Date()) {
   const daysAgo = Math.round((day(now) - day(date)) / 86400000);
   if (daysAgo === 0) return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(date).toLowerCase();
   if (daysAgo === 1) return "Yesterday";
-  if (daysAgo > 0 && daysAgo <= 6) return new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(date);
+  if (daysAgo > 0 && daysAgo <= 6) return new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(date);
   return new Intl.DateTimeFormat("en-US", {
     month: "short", day: "numeric",
     year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
