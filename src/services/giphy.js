@@ -11,7 +11,7 @@ function requestUrl(path, params = {}) {
 
 async function get(url, signal) {
   const response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
-  if (response.status === 429) throw Error("GIPHY's hourly limit has been reached. Try again later.");
+  if (response.status === 429) throw Object.assign(Error("GIPHY's hourly limit has been reached. Try again later."), { status: 429 });
   if (!response.ok) throw Error("Couldn't load GIFs from GIPHY.");
   return response.json();
 }
@@ -39,8 +39,20 @@ export function trackGiphy(analytics, action) {
   } catch { /* Analytics must never interrupt messaging. */ }
 }
 
-export async function getGiphy(id, signal) {
-  if (!/^[a-zA-Z0-9]+$/.test(id)) throw Error("Invalid GIF ID.");
-  const result = await get(requestUrl("/" + id), signal);
-  return result.data;
+export function createGifLoader(signal) {
+  let batch;
+  return async function load(id) {
+    if (!/^[a-zA-Z0-9]+$/.test(id)) throw Error("Invalid GIF ID.");
+    if (!batch || batch.ids.size >= 20) {
+      const ids = new Set();
+      const items = Promise.resolve().then(async () => {
+        if (batch.ids === ids) batch = null;
+        const result = await get(requestUrl("", { ids: [...ids].join(",") }), signal);
+        return new Map(result.data.map(item => [item.id, item]));
+      });
+      batch = { ids, items };
+    }
+    batch.ids.add(id);
+    return (await batch.items).get(id);
+  };
 }

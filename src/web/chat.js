@@ -18,7 +18,7 @@ import { onDataUpdate, request } from "../services/pocketbase.js";
 import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
 import { openEmojiPicker } from "./emojiPicker.js";
 import { openGifPicker } from "./gifPicker.js";
-import { getGiphy, trackGiphy } from "../services/giphy.js";
+import { createGifLoader, trackGiphy } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
 
@@ -35,6 +35,20 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   const thread = el("div", "thread");
   const previews = observeMedia(thread);
   const mediaCards = new Map();
+  const getGif = createGifLoader(signal);
+  const gifPreviews = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      gifPreviews.unobserve(target);
+      target.loadGif();
+    }
+  }, { root: thread, rootMargin: "400px" });
+  signal.addEventListener("abort", () => gifPreviews.disconnect(), { once: true });
+  window.addEventListener("online", () => {
+    for (const card of mediaCards.values()) {
+      if (card.retryGif) gifPreviews.observe(card);
+    }
+  }, { signal });
   signal.addEventListener("abort", () => previews.disconnect(), { once: true });
   let scrollingToBottom = false;
   const scrollBottom = tool("Scroll to bottom", "chevron-down", () => {
@@ -137,16 +151,32 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       card.style.visibility = "";
       if (!reduced) card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
     }
-    const unavailable = () => reveal("GIF unavailable");
-    getGiphy(id, signal).then(item => {
-      if (signal.aborted || !card.isConnected) return;
-      const image = el("img", "");
-      image.alt = item.title || "GIF";
-      image.referrerPolicy = "no-referrer";
-      image.onload = () => reveal(image);
-      image.onerror = unavailable;
-      image.src = (reduced ? item.images.fixed_width_still : item.images.fixed_width).url;
-    }).catch(unavailable);
+    card.loadGif = async () => {
+      if (signal.aborted || !card.isConnected || card.loadingGif) return;
+      card.loadingGif = true;
+      card.retryGif = false;
+      try {
+        const item = await getGif(id);
+        if (signal.aborted || !card.isConnected) return;
+        if (!item) return reveal("GIF unavailable");
+        const image = el("img", "");
+        image.alt = item.title || "GIF";
+        image.referrerPolicy = "no-referrer";
+        await new Promise((resolve, reject) => {
+          image.onload = resolve;
+          image.onerror = reject;
+          image.src = (reduced ? item.images.fixed_width_still : item.images.fixed_width).url;
+        });
+        reveal(image);
+      } catch (error) {
+        card.retryGif = error.status !== 429;
+        const label = card.retryGif ? "Retry GIF" : "GIPHY limit reached. Retry later";
+        reveal(button(label, card.loadGif, "refresh"));
+      } finally {
+        card.loadingGif = false;
+      }
+    };
+    gifPreviews.observe(card);
     return card;
   }
 
@@ -691,6 +721,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     for (const [key, card] of mediaCards) {
       if (!currentMedia.has(key)) {
         previews.unobserve(card);
+        gifPreviews.unobserve(card);
         mediaCards.delete(key);
       }
     }
