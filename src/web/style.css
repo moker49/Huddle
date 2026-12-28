@@ -444,7 +444,7 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
   align-items: flex-end;
 }
 .composer-field { position: relative; flex: 1; min-width: 0; background: var(--panel); border-radius: 24px; }
-.composer-input { min-height: 48px; max-height: 30dvh; overflow-y: auto; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
+.composer-input { min-height: 48px; line-height: 24px; max-height: 30dvh; overflow-y: auto; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
 .composer-input * { -webkit-user-select: text; user-select: text; }
 .composer-input.empty::before { content: attr(aria-label); position: absolute; color: var(--muted-medium); pointer-events: none; }
 .composer-reply { padding: 4px 8px 0 16px; gap: 4px; }
@@ -530,7 +530,14 @@ dialog.canvas-editor {
 .canvas-editor[open] { display: flex; flex-direction: column; }
 .canvas-editor header { flex: none; width: 100%; padding-inline: 8px; gap: 0; }
 .canvas-editor .canvas-save { color: var(--primary); }
-.canvas-workspace { display: block; flex: 1; min-height: 0; width: 100%; touch-action: none; }
+.canvas-workspace {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  touch-action: none;
+  background: repeating-conic-gradient(var(--surface) 0 25%, #19211f 0 50%) center / 24px 24px;
+}
 .canvas-status { text-align: center; padding: 8px; color: var(--muted-light); }
 .canvas-tools { padding: 8px 4px; gap: 0; justify-content: center; background: var(--panel); }
 .canvas-tools button { padding: 4px 8px; flex-direction: column; gap: 0; min-width: 44px; color: var(--ink); }

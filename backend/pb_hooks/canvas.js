@@ -1,5 +1,6 @@
 // Called inside the authenticated huddle transaction. Only the editor gets the lease token.
 module.exports = function canvas({db, row, action, input, me, name, check, one, notify, message}) {
+  const maxScale = 20;
   const author = row.getString("author");
   const revision = row.getInt("canvasRevision");
   const lease = JSON.parse(row.getString("canvasLease") || "null");
@@ -27,7 +28,7 @@ module.exports = function canvas({db, row, action, input, me, name, check, one, 
     row.set("canvasLease", JSON.stringify({person:me, name, token, until:Date.now()+45000}));
     db.save(row);
     notify();
-    return {token, revision, message:original};
+    return {token, revision, maxScale, message:original};
   }
   check(owns && input.revision === revision, "Canvas changed or taken over. Reopen it to edit the latest version.");
   // An expired token can only renew if no other session has claimed the canvas.
@@ -58,7 +59,7 @@ module.exports = function canvas({db, row, action, input, me, name, check, one, 
       check(Number.isFinite(l[key]) && Math.abs(l[key]) <= 4096, "Invalid position.");
       layer[key] = l[key];
     }
-    check(l.scale >= 0.1 && l.scale <= 5, "Invalid scale.");
+    check(l.scale >= 0.1 && l.scale <= maxScale, "Invalid scale.");
     if (!base) {
       check(/^[a-zA-Z0-9-]{8,64}$/.test(l.id), "Invalid layer ID.");
       if (prior?.file || l.file) {

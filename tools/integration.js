@@ -109,10 +109,12 @@ try {
   await assert.rejects(openCanvas(b), {status:400});
   assert.ok((await call(b,"canvas-renew",editB)).until > Date.now());
   const base = {id:"body",x:0,y:0,scale:1,angle:0};
-  const added = {...base,id:"test-layer",text:"hello",color:"#82d5c7",owner:sent.author_id};
+  const added = {...base,id:"test-layer",text:"hello",color:"#82d5c7",owner:sent.author_id,scale:20};
   const commit = (client,edit,...layers) => call(client,"canvas-save",{...edit,layers});
   await assert.rejects(commit(b,editB,{...base,x:10},added),{status:400});
+  await assert.rejects(commit(b,editB,base,{...added,scale:20.01}),{status:400});
   const decorated = await commit(b,editB,base,added);
+  assert.equal(decorated.canvas[1].scale,20);
   assert.notEqual(decorated.canvas[1].owner,sent.author_id);
   assert.equal(decorated.canvas[1].color,added.color);
   assert.equal(decorated.body,sent.body);

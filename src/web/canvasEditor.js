@@ -14,6 +14,7 @@ export function supportsCanvas(m) {
 export async function editCanvas(target, user, route, refresh, setNavigationGuard) {
   const key = {topicId:target.topicId,messageId:target.id};
   const opened = await request("canvas-open", key);
+  const maxScale = opened.maxScale ?? 5;
   const session = {...key,token:opened.token,revision:opened.revision};
   const release = () => request("canvas-release",session).catch(() => {});
   if (route.aborted) return release();
@@ -120,7 +121,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     Object.assign(current(), {
       x:clamp(l.x+(g.x-start.x)/zoom,-2048,2048),
       y:clamp(l.y+(g.y-start.y)/zoom,-2048,2048),
-      scale:clamp(l.scale*g.d/start.d,0.1,5),
+      scale:clamp(l.scale*g.d/start.d,0.1,maxScale),
       angle:(Math.abs(angle-snap)<0.06 ? snap : angle)%(2*Math.PI),
     });
     draw();
@@ -135,7 +136,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     e.preventDefault();
     change(() => {
       if (e.shiftKey) current().angle += Math.sign(e.deltaY)*Math.PI/36;
-      else current().scale = clamp(current().scale*Math.exp(-e.deltaY/500),0.1,5);
+      else current().scale = clamp(current().scale*Math.exp(-e.deltaY/500),0.1,maxScale);
     });
   };
   stage.ondblclick = () => { if (current()?.text) textLayer(current()); };
