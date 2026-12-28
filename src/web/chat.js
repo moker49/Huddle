@@ -1,4 +1,4 @@
-import { addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery } from "./media.js";
+import { addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, rememberSticker } from "./media.js";
 import { createComposer, composerText } from "./composer.js";
 import { onKeyboardImage } from "./native.js";
 import { connectionService } from "../services/connectionService.js";
@@ -229,6 +229,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         report(Error("Sticker was not sent. Choose it again to retry."));
         return;
       }
+      rememberSticker(item.id);
       if (reply === replyTo) clearReply();
       enqueue("", [item], replyTo);
     }, signal);

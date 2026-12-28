@@ -34,6 +34,8 @@ The Android entry point is android/MainActivity.kt. The web entry point is src/w
 
 ## Device checks for each release
 
+Chat displays keyboard stickers at up to 144 CSS pixels on their longest side and uses the original image to preserve transparency. The sender remembers sticker IDs for this session. Other clients and older messages use a transparency check on PNG and WebP photos up to 1024 pixels per side because the server stores no sticker flag.
+
 1. Sign in, relaunch, rotate, and test drawer and backdrop coverage on both gesture and three-button navigation. Check composer placement with the keyboard open and closed.
 2. Type a draft, queue a gallery image, then choose a keyboard sticker. Expect one separate message and an unchanged draft and tray. Choose a keyboard GIF and verify it stays in the tray until Send. Try a reply, repeated stickers and a focus change during delivery.
 3. In Canvas, add text and select a keyboard sticker. Check layer placement, Save, Cancel and an animated sticker appearing as a still. Verify that chat received no separate message.

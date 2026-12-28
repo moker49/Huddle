@@ -403,6 +403,16 @@ dialog.huddle-picker {
 .media-gallery:is(.last-2-wide, .last-4-wide) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .media-gallery:is(.last-2-wide, .last-4-wide) > * { grid-column: span 2; }
 .media-gallery.last-4-wide > :nth-last-child(-n+4), .media-gallery.last-2-wide > :nth-last-child(-n+2) { grid-column: span 3; aspect-ratio: 3/2; }
+.media-gallery:has(> .sticker) { border-radius: 0; }
+.media-gallery:not(:has(> :not(.sticker))) { display: flex; flex-wrap: wrap; gap: 8px; }
+.media-gallery .media-card.sticker {
+  width: min(100%, 144px, 144px * var(--ratio, 1));
+  aspect-ratio: var(--ratio, 1);
+  border-radius: 0;
+  background: transparent;
+  place-self: center;
+}
+.media-card.sticker img { object-fit: contain; }
 .media-card .mdi { position: relative; color: white; font-size: 32px; line-height: 1; background: #0006; padding: 4px; border-radius: 50%; }
 .media-duration { position: absolute; bottom: 6px; right: 6px; font-size: 12px; padding: 1px 5px; border-radius: 5px; background: #000a; color: white; }
 .expired-media { font-style: italic; display: grid; place-items: center; text-align: center; min-height: 44px; }

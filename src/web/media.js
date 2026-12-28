@@ -249,11 +249,41 @@ export function observeMedia(thread) {
   return observer;
 }
 
+export function rememberSticker(id) {
+  try { sessionStorage.setItem("huddle:sticker:" + id, "1"); }
+  catch { /* Storage can be disabled. */ }
+}
+
+// Keyboard images are stored as photos. Check a small sample of the original
+// for transparent pixels, which are discarded by the JPEG thumbnail.
+function hasTransparentBackground(img) {
+  const sample = document.createElement("canvas");
+  sample.width = sample.height = 16;
+  const context = sample.getContext("2d");
+  try {
+    context.drawImage(img, 0, 0, 16, 16);
+    const pixels = context.getImageData(0, 0, 16, 16).data;
+    let clear = 0;
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (pixels[i] < 32 && ++clear >= 12) return true;
+    }
+  } catch { /* Cross-origin images can still display as ordinary photos. */ }
+  return false;
+}
+
 export function mediaCard(item, observer) {
   const label = item.type === "video" ? "Video" : "Photo";
   if (item.expired) return el("small", "expired-media", label + " expired");
   const card = el("button", "media-card");
   card.ariaLabel = "Open " + label;
+  function styleSticker() {
+    card.classList.add("sticker");
+    card.ariaLabel = "Open sticker";
+  }
+  let knownSticker = false;
+  try { knownSticker = sessionStorage.getItem("huddle:sticker:" + item.id) === "1"; }
+  catch { /* Storage can be disabled. */ }
+  if (knownSticker) styleSticker();
   setRatio(card, item.width, item.height);
   if (!item.width || !item.height) {
     // Older uploads predate the dimensions stored in message metadata.
@@ -264,7 +294,9 @@ export function mediaCard(item, observer) {
   }
 
   const animate = /\.(gif|webp)$/i.test(item.original) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const preview = animate ? item.original : item.preview || (item.type === "photo" && item.original);
+  const stickerCandidate = item.type === "photo" && /\.(png|webp)$/i.test(item.original) &&
+    Math.max(item.width, item.height) <= 1024;
+  const preview = animate || knownSticker || stickerCandidate ? item.original : item.preview || (item.type === "photo" && item.original);
   const key = item.id + "/" + preview;
   // A CSS animation would restart when the thread reattaches this card.
   function reveal() {
@@ -291,6 +323,10 @@ export function mediaCard(item, observer) {
         recentPreviews.delete(key);
         recentPreviews.set(key, img.src);
         if (recentPreviews.size > 32) recentPreviews.delete(recentPreviews.keys().next().value);
+      }
+      if (!knownSticker && stickerCandidate && hasTransparentBackground(img)) {
+        rememberSticker(item.id);
+        styleSticker();
       }
       card.replaceChildren(img);
       if ((!item.width || !item.height) && img.naturalWidth && img.naturalHeight) {
