@@ -1,4 +1,4 @@
-import { fileUrl, viewComposition } from "./media.js";
+import { fileUrl, isSticker, viewComposition } from "./media.js";
 import { el, button } from "./ui.js";
 
 export const identity = { x:0, y:0, angle:0, scale:1 };
@@ -38,6 +38,8 @@ function textBox(text) {
 // All clients use the same logical coordinates. Only the final viewport fit changes.
 export function scene(message, redraw, local = new Map()) {
   const pictures = new Map(), labels = new Map();
+  const photo = message.attachments[0];
+  let photoSize = photo && isSticker(photo) ? 144 : 320;
   function label(text) {
     if (!labels.has(text)) labels.set(text,textBox(text));
     return labels.get(text);
@@ -46,7 +48,10 @@ export function scene(message, redraw, local = new Map()) {
     if (!pictures.has(file.id)) {
       const img = new Image();
       pictures.set(file.id,img);
-      img.onload = redraw;
+      img.onload = () => {
+        if (file === photo && isSticker(file, img)) photoSize = 144;
+        redraw();
+      };
       img.onerror = redraw;
       if (local.has(file.id)) img.src = local.get(file.id);
       else fileUrl(file,file.original).then(url => { img.src = url; }).catch(() => {
@@ -58,17 +63,16 @@ export function scene(message, redraw, local = new Map()) {
   }
   function layout(layers, measureOnly = false) {
     const caption = message.body && label(message.body);
-    const photo = message.attachments[0];
     const boxes = layers.map(layer => {
       const file = layer.id === "photo" ? photo : layer.file;
       let box;
       if (file) {
         const img = measureOnly ? null : picture(file);
         const ratio = file.width / file.height || img?.naturalWidth / img?.naturalHeight || 1;
-        const size = layer.id === "photo" ? 320 : 150;
+        const size = layer.id === "photo" ? photoSize : 150;
         box = {img,w:size * Math.min(1,ratio),h:size / Math.max(1,ratio)};
       } else box = layer.id === "body" ? caption : label(layer.text);
-      const y = layer.y - (layer.id === "body" && photo ? caption.h/2 + 168 : 0);
+      const y = layer.y - (layer.id === "body" && photo ? caption.h/2 + photoSize/2 + 8 : 0);
       return {...box,...layer,y};
     });
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -140,6 +144,7 @@ export function composition(message, signal, previews) {
     canvas.height = Math.ceil(height*zoom);
     card.style.width = "min(100%, 390px, " + Math.ceil(width) + "px)";
     paint(canvas,boxes,zoom,-left*zoom,-top*zoom);
+    canvas.dispatchEvent(new Event("paint"));
   }
   if (message.attachments.length || message.canvas.some(l => l.file)) {
     const bounds = model.layout(message.canvas,true);

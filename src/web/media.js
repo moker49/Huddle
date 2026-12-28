@@ -226,7 +226,6 @@ let token, until, account;
 const recentPreviews = new Map();
 pb.authStore.onChange(() => recentPreviews.clear());
 export async function fileUrl(item, name, download = false) {
-  if (item.compositionUrl) return item.compositionUrl;
   if (item.type === "giphy") return gifMediaUrl(item, matchMedia("(prefers-reduced-motion: reduce)").matches ? "poster" : "original");
   if (account !== pb.authStore.token || Date.now() >= until || !token) {
     account = pb.authStore.token;
@@ -252,6 +251,20 @@ export function observeMedia(thread) {
 export function rememberSticker(id) {
   try { sessionStorage.setItem("huddle:sticker:" + id, "1"); }
   catch { /* Storage can be disabled. */ }
+}
+
+function stickerCandidate(item) {
+  return item.type === "photo" && /\.(png|webp)$/i.test(item.original) &&
+    Math.max(item.width, item.height) <= 1024;
+}
+
+export function isSticker(item, img) {
+  try {
+    if (sessionStorage.getItem("huddle:sticker:" + item.id) === "1") return true;
+  } catch { /* Storage can be disabled. */ }
+  if (!img || !stickerCandidate(item) || !hasTransparentBackground(img)) return false;
+  rememberSticker(item.id);
+  return true;
 }
 
 // Keyboard images are stored as photos. Check a small sample of the original
@@ -280,9 +293,7 @@ export function mediaCard(item, observer) {
     card.classList.add("sticker");
     card.ariaLabel = "Open sticker";
   }
-  let knownSticker = false;
-  try { knownSticker = sessionStorage.getItem("huddle:sticker:" + item.id) === "1"; }
-  catch { /* Storage can be disabled. */ }
+  const knownSticker = isSticker(item);
   if (knownSticker) styleSticker();
   setRatio(card, item.width, item.height);
   if (!item.width || !item.height) {
@@ -294,9 +305,7 @@ export function mediaCard(item, observer) {
   }
 
   const animate = /\.(gif|webp)$/i.test(item.original) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const stickerCandidate = item.type === "photo" && /\.(png|webp)$/i.test(item.original) &&
-    Math.max(item.width, item.height) <= 1024;
-  const preview = animate || knownSticker || stickerCandidate ? item.original : item.preview || (item.type === "photo" && item.original);
+  const preview = animate || knownSticker || stickerCandidate(item) ? item.original : item.preview || (item.type === "photo" && item.original);
   const key = item.id + "/" + preview;
   // A CSS animation would restart when the thread reattaches this card.
   function reveal() {
@@ -324,10 +333,7 @@ export function mediaCard(item, observer) {
         recentPreviews.set(key, img.src);
         if (recentPreviews.size > 32) recentPreviews.delete(recentPreviews.keys().next().value);
       }
-      if (!knownSticker && stickerCandidate && hasTransparentBackground(img)) {
-        rememberSticker(item.id);
-        styleSticker();
-      }
+      if (!knownSticker && isSticker(item, img)) styleSticker();
       card.replaceChildren(img);
       if ((!item.width || !item.height) && img.naturalWidth && img.naturalHeight) {
         setRatio(card, img.naturalWidth, img.naturalHeight);
@@ -375,12 +381,7 @@ export function bindMediaViewer(entry, attachments, signal) {
 }
 
 export function viewComposition(canvas, signal) {
-  canvas.toBlob(blob => {
-    if (!blob || signal.aborted) return;
-    const compositionUrl = URL.createObjectURL(blob);
-    const dialog = view([{type:"photo", original:"canvas.png", compositionUrl, width:canvas.width, height:canvas.height}], 0, signal, [canvas]);
-    dialog.addEventListener("close", () => URL.revokeObjectURL(compositionUrl), {once:true});
-  });
+  if (!signal.aborted) view([{type:"canvas", canvas}], 0, signal, [canvas]);
 }
 
 function view(items, index, signal, cards) {
@@ -390,6 +391,15 @@ function view(items, index, signal, cards) {
   const download = tool("Download", "download", async () => {
     const item = items[index];
     const link = el("a", "");
+    if (item.type === "canvas") {
+      const blob = await new Promise(resolve => item.canvas.toBlob(resolve));
+      if (!blob || signal.aborted) return;
+      link.href = URL.createObjectURL(blob);
+      link.download = "canvas.png";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      return;
+    }
     if (item.type === "giphy") {
       const url = gifMediaUrl(item, "original");
       try {
@@ -515,6 +525,22 @@ function view(items, index, signal, cards) {
     next.hidden = index === items.length - 1;
     counter.textContent = items.length > 1 ? (index + 1) + " / " + items.length : "";
     const item = items[index];
+    if (item.type === "canvas") {
+      const source = item.canvas;
+      const frame = media = el("canvas", "viewer-photo");
+      function sync() {
+        frame.width = source.width;
+        frame.height = source.height;
+        frame.style.setProperty("--ratio", source.width / source.height);
+        frame.getContext("2d").drawImage(source, 0, 0);
+      }
+      sync();
+      source.addEventListener("paint", sync);
+      dialog.addEventListener("close", () => source.removeEventListener("paint", sync), {once:true});
+      stage.replaceChildren(frame);
+      gestures.reset();
+      return;
+    }
     if (item.type === "photo" || item.type === "giphy") return showPhoto(item);
     const node = el("video", "");
     media = node;
@@ -593,7 +619,7 @@ function viewerGestures(stage, move, close) {
       distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
   }
   stage.onwheel = e => {
-    if (!stage.querySelector("img")) return;
+    if (!stage.querySelector(".viewer-photo")) return;
     e.preventDefault();
     zoom = Math.max(1, Math.min(5, zoom * Math.exp(-e.deltaY * 0.005)));
     transform();
@@ -606,7 +632,7 @@ function viewerGestures(stage, move, close) {
     if (pointers.size === 1) start = { backdrop:e.target === stage, x:e.clientX, y:e.clientY, panX:x, panY:y };
     else {
       start = null;
-      if (pointers.size === 2 && stage.querySelector("img")) pinch = { ...pair(), zoom, panX:x, panY:y };
+      if (pointers.size === 2 && stage.querySelector(".viewer-photo")) pinch = { ...pair(), zoom, panX:x, panY:y };
     }
   };
   stage.onpointermove = e => {
@@ -635,7 +661,7 @@ function viewerGestures(stage, move, close) {
     else if (e.target === stage && Math.hypot(dx,dy) < 8 && start.backdrop) close();
   };
   stage.ondblclick = e => {
-    if (e.target.tagName !== "IMG") return;
+    if (!e.target.closest(".viewer-photo")) return;
     zoom = zoom > 1 ? 1 : 2;
     x = y = 0;
     transform();
