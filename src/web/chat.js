@@ -142,6 +142,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       src: "/giphy-attribution.png", alt: "Powered By GIPHY",
     });
     const card = el("div", "giphy-message", frame, attribution);
+    if (attachment.ratio > 0) card.style.setProperty("--ratio", attachment.ratio);
     card.style.visibility = "hidden";
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     function reveal(content) {
@@ -688,7 +689,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             if (t.type === "huddle") card = linkCard(t);
             else {
               const key = t.type === "giphy"
-                ? JSON.stringify([t.id, t.type, m.id, t.url, t.poster])
+                ? JSON.stringify([t.id, t.type, m.id, t.url, t.poster, t.ratio])
                 : JSON.stringify([t.id, t.type, t.original, t.preview, t.expired, t.duration]);
               currentMedia.add(key);
               card = mediaCards.get(key);
@@ -756,7 +757,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       openGifPicker(item => {
         const error = mediaLimitError(selected, [{ size: 0 }]);
         if (error) return report(Error(error));
-        selected.set("giphy:" + item.id, { type: "giphy", id: item.id, url: item.preview, poster: item.poster });
+        selected.set("giphy:" + item.id, { type: "giphy", id: item.id, url: item.preview, poster: item.poster, ratio: item.ratio });
         drawTray();
       }, signal);
     };

@@ -450,7 +450,9 @@ module.exports = function handle(db, me, action, input) {
         /^https:\/\/media\d*\.giphy\.com\/media\/[^\s\\#]+$/.test(value) &&
         value.split("?")[0].includes("/" + giphyIds[i] + "/");
       check(source && valid(source.url) && valid(source.poster), "Invalid GIF URL.");
-      return { url: source.url, poster: source.poster };
+      const media = { url: source.url, poster: source.poster };
+      if (Number.isFinite(source.ratio) && source.ratio > 0) media.ratio = source.ratio;
+      return media;
     });
     const media = input.mediaIds ?? [];
     check(Array.isArray(media) && media.length <= 30, "Choose up to 30 photos or videos per message.");

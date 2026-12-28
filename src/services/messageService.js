@@ -281,7 +281,7 @@ class PocketBaseMessageRepositoryClient {
   createMessage(topicId, body, replyToMessageId, clientRequestId, linkedTopics, mediaIds, gifs) {
     return request("send", { topicId, body, replyToMessageId, clientRequestId, linkedTopics, mediaIds,
       giphyIds: gifs?.map(item => item.id),
-      giphyMedia: gifs?.every(item => item.url && item.poster) ? gifs.map(({ url, poster }) => ({ url, poster })) : undefined });
+      giphyMedia: gifs?.every(item => item.url && item.poster) ? gifs.map(({ url, poster, ratio }) => ({ url, poster, ratio })) : undefined });
   }
   updateMessage(messageId, body, topicId) {
     return request("edit", { topicId, messageId, body });
