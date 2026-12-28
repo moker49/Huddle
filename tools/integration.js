@@ -170,6 +170,10 @@ try {
   assert.equal(reciprocal.body, "");
   assert.equal(reciprocal.attachments[0].id, topic.id);
   assert.equal(reciprocal.attachments[0].backlink, true);
+  const giphy = await call(a, "send", {topicId:topic.id, clientRequestId:"giphy-test", giphyIds:["abc123"]});
+  assert.deepEqual(giphy.attachments, [{type:"giphy",id:"abc123"}]);
+  assert.deepEqual((await call(b, "messages", {topicId:topic.id})).at(-1).attachments, [{type:"giphy",id:"abc123"}]);
+  await assert.rejects(call(a, "send", {topicId:topic.id, clientRequestId:"bad-giphy", giphyIds:["../bad"]}), {status:400});
   assert.equal((await call(a, "messages", { topicId: linked.id })).filter((m) => m.kind === "user").length, 2);
   const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KjR6AAAAAElFTkSuQmCC","base64");
   async function upload(client, data, name, preview) {

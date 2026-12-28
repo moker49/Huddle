@@ -18,6 +18,8 @@ import { onDataUpdate, request } from "../services/pocketbase.js";
 import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
 import { openEmojiPicker } from "./emojiPicker.js";
 import { openGifPicker } from "./gifPicker.js";
+import { getGiphy, trackGiphy } from "../services/giphy.js";
+import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
@@ -95,11 +97,15 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     tray.replaceChildren();
     for (const t of selected.values()) {
       const remove = tool("Remove " + (t.title || t.name), "close", () => {
-        selected.delete(t.key || t.id);
+        selected.delete(t.key || (t.type === "giphy" ? "giphy:" + t.id : t.id));
         t.dispose?.();
         drawTray();
       });
       if (t.key) { tray.append(mediaChip(t, remove)); continue; }
+      if (t.type === "giphy") {
+        tray.append(el("div", "row attachment-chip", icon("file-gif-box"), el("span", "", "GIF"), remove));
+        continue;
+      }
       tray.append(el("div", "row attachment-chip", icon(t.icon || "forum"), el("span", "", t.title), remove));
     }
     updateSend();
@@ -155,7 +161,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       updateSend();
       try {
         if (!(await confirmLinks(links)) || signal.aborted ||
-          attachments.length !== selected.size || attachments.some((t) => selected.get(t.key || t.id) !== t)) return;
+          attachments.length !== selected.size || attachments.some((t) => selected.get(t.key || (t.type === "giphy" ? "giphy:" + t.id : t.id)) !== t)) return;
       } catch (error) { report(error); return; }
       finally { checking = false; updateSend(); }
     }
@@ -166,6 +172,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     messages.clearDraft(id).catch(report);
     clearReply();
     const ready = attachments.map(t => {
+      if (t.type === "giphy") { trackGiphy(t.analytics, "onsent"); return { type: "giphy", id: t.id }; }
       if (!t.key) return t;
       t.dispose();
       return { type: t.type, id: t.id, original: t.original, preview: t.preview, width: t.width, height: t.height, duration: t.duration };
@@ -189,7 +196,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   function messageLabel(m) {
     if (!m.body && m.attachments?.length > 1 && m.attachments.every(t => t.type !== "huddle"))
       return "Gallery (" + m.attachments.length + ")";
-    return m.body || m.attachments?.map((t) => t.type === "video" ? "Video" : t.type === "photo" ? "Photo" : t.title || "Private huddle").join(", ") || "Huddle link";
+    return m.body || m.attachments?.map((t) => t.type === "video" ? "Video" : t.type === "photo" ? "Photo" : t.type === "giphy" ? "GIF" : t.title || "Private huddle").join(", ") || "Huddle link";
   }
 
   function actions(m) {
@@ -612,11 +619,23 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             bubble.classList.add("link-only");
             bubble.setAttribute("aria-label", "Message actions");
           }
-          const media = m.attachments.filter(t => t.type !== "huddle");
+          const media = m.attachments.filter(t => t.type !== "huddle" && t.type !== "giphy");
           const gallery = mediaGallery(media, signal);
           for (const t of m.attachments) {
             let card;
             if (t.type === "huddle") card = linkCard(t);
+            else if (t.type === "giphy") {
+              card = el("div", "giphy-message", el("span", "", "Loading GIF..."));
+              getGiphy(t.id, signal).then(item => {
+                if (!card.isConnected || signal.aborted) return;
+                const image = el("img", "");
+                image.alt = item.title || "GIF";
+                image.referrerPolicy = "no-referrer";
+                image.onerror = () => card.replaceChildren("GIF unavailable");
+                image.src = matchMedia("(prefers-reduced-motion: reduce)").matches ? item.images.fixed_width_still.url : item.images.fixed_width.url;
+                card.replaceChildren(image, Object.assign(el("img", "giphy-attribution"), { src: "/giphy-attribution.png", alt: "Powered By GIPHY" }));
+              }).catch(() => { if (card.isConnected) card.replaceChildren("GIF unavailable"); });
+            }
             else {
               const key = JSON.stringify([t.id, t.type, t.original, t.preview, t.expired, t.duration]);
               currentMedia.add(key);
@@ -626,7 +645,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
                 mediaCards.set(key, card);
               }
             }
-            if (t.type === "huddle") entry.append(card);
+            if (t.type === "huddle" || t.type === "giphy") entry.append(card);
             else gallery.append(card);
           }
           if (media.length) entry.append(gallery);
@@ -681,7 +700,12 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     };
     if (label === "GIF") option.onclick = () => {
       setAttachments(false);
-      openGifPicker(file => addMedia([file], id, selected, drawTray, signal), signal);
+      openGifPicker(item => {
+        const error = mediaLimitError(selected, [{ size: 0 }]);
+        if (error) return report(Error(error));
+        selected.set("giphy:" + item.id, { type: "giphy", id: item.id, analytics: item.analytics });
+        drawTray();
+      }, signal);
     };
     if (label === "Huddle") option.onclick = () => {
       setAttachments(false);

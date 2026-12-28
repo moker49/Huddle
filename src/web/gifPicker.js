@@ -1,5 +1,5 @@
 import { app, button, clearable, dismissOnBackdrop, el, input } from "./ui.js";
-import { gifFile, gifPage } from "../services/gifsnap.js";
+import { searchGiphy, trackGiphy } from "../services/giphy.js";
 
 export function openGifPicker(attach, signal) {
   const dialog = el("dialog", "bottom-sheet gif-picker");
@@ -15,34 +15,20 @@ export function openGifPicker(attach, signal) {
   const status = el("span", "");
   status.setAttribute("role", "status");
   dialog.append(handle, clearable(search), scroll,
-    el("div", "gif-footer", status, el("span", "", "Powered by GifSnap")));
+    el("div", "gif-footer", status, Object.assign(el("img", "giphy-attribution"), { src: "/giphy-attribution.png", alt: "Powered By GIPHY" })));
 
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const seen = new Set();
-  let query = "", timer, listing, selection;
+  let displayed = 0;
+  let query = "", timer, listing;
   const paging = new IntersectionObserver(entries => {
     if (entries.some(entry => entry.isIntersecting)) load();
   }, { root: scroll, rootMargin: "240px" });
-  let page = 1;
+  let page = 0;
 
-  async function choose(item, tile) {
-    if (selection) return;
-    const request = selection = new AbortController();
-    const timeout = setTimeout(() => request.abort(), 20000);
-    tile.classList.add("loading");
-    status.textContent = "Adding GIF...";
-    try {
-      const file = await gifFile(item, request.signal);
-      if (!dialog.open || selection !== request || signal.aborted) return;
-      dialog.close();
-      attach(file);
-    } catch (error) {
-      if (selection === request) status.textContent = error.name === "AbortError" ? "GIF timed out. Try again." : error.message;
-    } finally {
-      clearTimeout(timeout);
-      tile.classList.remove("loading");
-      if (selection === request) selection = null;
-    }
+  function choose(item) {
+    trackGiphy(item.analytics, "onclick");
+    dialog.close();
+    attach(item);
   }
 
   function addTile(item) {
@@ -51,6 +37,7 @@ export function openGifPicker(attach, signal) {
     tile.style.setProperty("--ratio", item.ratio);
     const img = el("img", "");
     img.alt = "";
+    img.onload = () => trackGiphy(item.analytics, "onload");
     img.loading = "lazy";
     img.referrerPolicy = "no-referrer";
     img.onerror = () => {
@@ -69,23 +56,21 @@ export function openGifPicker(attach, signal) {
   }
 
   async function load() {
-    if (!dialog.open || listing || !page || timer) return;
+    if (!dialog.open || listing || page === null || timer) return;
     paging.unobserve(more);
     more.textContent = "Loading GIFs...";
     const request = listing = new AbortController();
     const timeout = setTimeout(() => request.abort(), 15000);
     try {
-      const result = await gifPage(query, page, request.signal);
+      const result = await searchGiphy(query, page, request.signal);
       if (listing !== request || !dialog.open) return;
-      const before = seen.size;
       for (const item of result.items) {
-        if (seen.has(item.id)) continue;
-        seen.add(item.id);
         addTile(item);
       }
-      page = seen.size > before ? result.next : null;
-      more.textContent = seen.size ? "" : "No GIFs found. Try another search.";
-      if (page) paging.observe(more);
+      displayed += result.items.length;
+      page = result.items.length ? result.next : null;
+      more.textContent = displayed ? "" : "No GIFs found. Try another search.";
+      if (page !== null) paging.observe(more);
     } catch {
       if (listing === request) more.replaceChildren("Couldn't load GIFs.", button("Retry", load));
     } finally {
@@ -98,19 +83,18 @@ export function openGifPicker(attach, signal) {
     clearTimeout(timer);
     paging.disconnect();
     listing?.abort();
-    selection?.abort();
-    listing = selection = null;
+    listing = null;
   }
   search.oninput = () => {
     cancel();
     query = search.value.trim();
     status.textContent = query ? "" : "Trending";
     grid.replaceChildren();
-    seen.clear();
-    page = 1;
+    displayed = 0;
+    page = 0;
     scroll.scrollTop = 0;
     more.textContent = "Loading GIFs...";
-    timer = setTimeout(() => { timer = null; load(); }, query ? 300 : 0);
+    timer = setTimeout(() => { timer = null; load(); }, query ? 500 : 0);
   };
   const close = () => dialog.close();
   signal.addEventListener("abort", close, { once: true });

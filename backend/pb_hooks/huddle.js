@@ -356,7 +356,7 @@ module.exports = function handle(db, me, action, input) {
       huddle_id: topic,
       gallery_root: row.getString("galleryRoot") || null,
       body: row.getString("body"),
-      attachments: row.getString("deleted") ? [] : attachments.concat(mediaFor(row)),
+      attachments: row.getString("deleted") ? [] : attachments.concat(mediaFor(row), JSON.parse(row.getString("giphyIds") || "[]").map(id => ({ type: "giphy", id }))),
       kind: row.getString("activity") ? "system" : "user",
       activity_type: row.getString("activity") || null,
       author_id: row.getString("author"),
@@ -428,6 +428,8 @@ module.exports = function handle(db, me, action, input) {
       reply = target.id;
     }
     const targets = linkTargets();
+    const giphyIds = input.giphyIds ?? [];
+    check(Array.isArray(giphyIds) && giphyIds.length <= 30 && giphyIds.every(id => typeof id === "string" && /^[a-zA-Z0-9]{1,80}$/.test(id)), "Invalid GIPHY attachments.");
     const media = input.mediaIds ?? [];
     check(Array.isArray(media) && media.length <= 30, "Choose up to 30 photos or videos per message.");
     check(new Set(media.map(text)).size === media.length, "Invalid media attachments.");
@@ -447,9 +449,11 @@ module.exports = function handle(db, me, action, input) {
         check(total <= maxBytes, "Photos and videos must total 250 MB or less per message.");
       } finally { storage.close(); }
     }
-    check((body || targets.length || uploads.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
-    check((!targets.length && !uploads.length) || clientRequestId, "Missing message request identifier.");
+    check(media.length + giphyIds.length <= 30, "Choose up to 30 photos or videos per message.");
+    check((body || targets.length || uploads.length || giphyIds.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
+    check((!targets.length && !uploads.length && !giphyIds.length) || clientRequestId, "Missing message request identifier.");
     const row = append(body, "", reply, clientRequestId, targets.map((t) => t.id));
+    if (giphyIds.length) { row.set("giphyIds", JSON.stringify(giphyIds)); db.save(row); }
     if (uploads.length && !body && !reply && !targets.length) {
       const prior = one("messages", "topic={:topic} && seq={:seq} && author={:me} && body='' && deleted='' && reply='' && activity='' && linkedTopics=''",
         {topic, seq:row.getInt("seq") - 1, me});
