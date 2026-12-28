@@ -17,6 +17,7 @@ import { isTopicArchived, getNextTopicArchiveTime } from "../features/topics/top
 import { onDataUpdate, request } from "../services/pocketbase.js";
 import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
 import { openEmojiPicker } from "./emojiPicker.js";
+import { openGifPicker } from "./gifPicker.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
@@ -672,11 +673,15 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   menu.id = "attachment-menu";
   menu.setAttribute("role", "group");
   menu.setAttribute("aria-label", "Attachments");
-  for (const [label, glyph] of [["Gallery", "image"], ["Huddle", "forum"]]) {
+  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "file-gif-box"], ["Huddle", "forum"]]) {
     const option = el("button", "", icon(glyph), label);
     if (label === "Gallery") option.onclick = () => {
       setAttachments(false);
       chooseMedia(id, selected, drawTray, signal);
+    };
+    if (label === "GIF") option.onclick = () => {
+      setAttachments(false);
+      openGifPicker(file => addMedia([file], id, selected, drawTray, signal), signal);
     };
     if (label === "Huddle") option.onclick = () => {
       setAttachments(false);

@@ -259,7 +259,7 @@ export function mediaCard(item, observer) {
     } catch { /* Storage can be disabled. */ }
   }
 
-  const animate = /\.gif$/i.test(item.original) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const animate = /\.(gif|webp)$/i.test(item.original) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const preview = animate ? item.original : item.preview || (item.type === "photo" && item.original);
   const key = item.id + "/" + preview;
   // A CSS animation would restart when the thread reattaches this card.
