@@ -140,10 +140,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     const frame = el("button", "giphy-frame");
     frame.type = "button";
     frame.ariaLabel = "Open GIF";
-    const attribution = Object.assign(el("img", "giphy-attribution"), {
-      src: "/giphy-attribution.png", alt: "Powered By GIPHY",
-    });
-    const card = el("div", "giphy-message", frame, attribution);
+    const card = el("div", "giphy-message", frame);
     if (attachment.ratio > 0) card.style.setProperty("--ratio", attachment.ratio);
     card.style.visibility = "hidden";
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -656,6 +653,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       portrait.append(avatar(person));
       const author = button(first.authorName, openPerson, null, "author");
       const heading = el("div", "row message-heading", author, el("small", "message-timestamp", formatMessageTimestamp(first.createdAt)));
+      let lastGif;
       for (const m of group.messages) {
         const entry = el("div", "message-entry");
         if (m.id === reply) entry.classList.add("reply-target");
@@ -704,6 +702,10 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
                 mediaCards.set(key, card);
               }
             }
+            if (t.type === "giphy") {
+              lastGif?.querySelector(".giphy-attribution")?.remove();
+              lastGif = card;
+            }
             if (t.type === "huddle" || t.type === "giphy") entry.append(card);
             else gallery.append(card);
           }
@@ -718,6 +720,11 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         }
         if (!m.isDeleted && !m.status) renderReactions(entry, m, pendingReactions.get(m.id)?.reactions || m.reactions || []);
         block.append(entry);
+      }
+      if (lastGif && !lastGif.querySelector(".giphy-attribution")) {
+        lastGif.append(Object.assign(el("img", "giphy-attribution"), {
+          src: "/giphy-attribution.png", alt: "Powered By GIPHY",
+        }));
       }
       contentNodes.append(block);
     }
