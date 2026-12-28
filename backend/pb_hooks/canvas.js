@@ -77,11 +77,16 @@ module.exports = function canvas({db, row, action, input, me, name, check, one, 
       } else {
         check(typeof l.text === "string" && l.text.trim() && l.text.length <= 500, "Enter up to 500 characters.");
         layer.text = l.text;
+        const color = l.color ?? prior?.color;
+        if (color != null) {
+          check(typeof color === "string" && /^#[0-9a-fA-F]{6}$/.test(color), "Invalid text color.");
+          layer.color = color;
+        }
       }
     }
     if (owner !== me) {
       const locked = prior || {x:0,y:0,scale:1,angle:0};
-      check(["x","y","angle","scale","text"].every(key => locked[key] === layer[key]), "Only the layer creator can change it.");
+      check(["x","y","angle","scale","text","color"].every(key => locked[key] === layer[key]), "Only the layer creator can change it.");
     }
     return layer;
   });

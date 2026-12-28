@@ -109,11 +109,12 @@ try {
   await assert.rejects(openCanvas(b), {status:400});
   assert.ok((await call(b,"canvas-renew",editB)).until > Date.now());
   const base = {id:"body",x:0,y:0,scale:1,angle:0};
-  const added = {...base,id:"test-layer",text:"hello",owner:sent.author_id};
+  const added = {...base,id:"test-layer",text:"hello",color:"#82d5c7",owner:sent.author_id};
   const commit = (client,edit,...layers) => call(client,"canvas-save",{...edit,layers});
   await assert.rejects(commit(b,editB,{...base,x:10},added),{status:400});
   const decorated = await commit(b,editB,base,added);
   assert.notEqual(decorated.canvas[1].owner,sent.author_id);
+  assert.equal(decorated.canvas[1].color,added.color);
   assert.equal(decorated.body,sent.body);
   const editC = await openCanvas(c);
   await assert.rejects(commit(c,editC,base),{status:400});
@@ -122,6 +123,7 @@ try {
   const editA = await openCanvas(a);
   await assert.rejects(commit(b,editB,base),{status:400});
   await assert.rejects(commit(a,editA,base,{...added,text:"changed"}),{status:400});
+  await assert.rejects(commit(a,editA,base,{...added,color:"#ffffff"}),{status:400});
   await assert.rejects(commit(a,{...editA,revision:0},base),{status:400});
   assert.equal((await commit(a,editA,base)).canvas,null);
   await assert.rejects(call(a,"canvas-open",{...targetCanvas,revision:editB.revision}),{status:400});

@@ -1,4 +1,4 @@
-import { app, button, confirmDialog, confirmDiscardChanges, dismissOnBackdrop, editTextDialog, el, header, icon, tool } from "./ui.js";
+import { app, button, confirmDialog, confirmDiscardChanges, dismissOnBackdrop, el, header, icon, tool } from "./ui.js";
 import { pb, request } from "../services/pocketbase.js";
 import { mapPocketBaseMessage } from "../services/messageService.js";
 import { addMedia } from "./media.js";
@@ -95,7 +95,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     if (w<=32 || h<=32) return;
     if (!pointers.size) zoom = Math.min((w-32)/Math.max(400,-2*left,2*(left+width)),
       (h-32)/Math.max(400,-2*top,2*(top+height)));
-    paint(stage,boxes,zoom*pixel,stage.width/2,stage.height/2,pointers.size ? null : selected);
+    paint(stage,boxes.filter(box => box.id !== writingId),zoom*pixel,stage.width/2,stage.height/2,pointers.size || cancelText ? null : selected);
   }
   function gesture() {
     const [a,b=a] = pointers.values();
@@ -144,13 +144,89 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       layers.push({id:selected,owner:user.id,name:user.displayName,...identity,...props});
     });
   }
-  async function textLayer(layer) {
-    if (!layer && layers.length >= 32) { status.textContent = "Up to 32 layers"; return; }
-    const value = await editTextDialog(layer ? "Edit text" : "Add text",layer?.text || "");
-    if (!value?.trim() || signal.aborted) return;
-    if (value.length > 500) { status.textContent = "Use up to 500 characters"; return; }
-    if (layer) change(() => { layer.text = value.trim(); });
-    else add({text:value.trim()});
+  let cancelText, writingId;
+  function textLayer(layer) {
+    if (cancelText || saving) return;
+    if (!layer && layers.length + uploads.size >= 32) { status.textContent = "Up to 32 layers"; return; }
+    const field = el("textarea","canvas-text");
+    field.ariaLabel = layer ? "Edit text" : "Add text";
+    field.rows = 1;
+    field.maxLength = 500;
+    field.value = layer?.text || "";
+    const done = tool("Done","check",() => finish(true));
+    const palette = el("div","canvas-palette");
+    palette.setAttribute("role","group");
+    palette.ariaLabel = "Text color";
+    let color = layer?.color || "#e0e9e6";
+    function chooseColor(value) {
+      color = value;
+      field.style.color = color;
+      for (const swatch of palette.children) swatch.ariaPressed = String(swatch.value === color);
+    }
+    for (const [name,value] of Object.entries({
+      Pearl:"hsl(160, 17%, 90%)",
+      Black:"hsl(160, 17%, 12%)",
+      Red:"#ff6262",
+      Yellow:"#ffe066",
+      Green:"#89e889",
+      Blue:"#6699ff",
+      Violet:"#bd92ff",
+    })) {
+      const swatch = button("",() => chooseColor(value));
+      swatch.ariaLabel = name;
+      swatch.value = value;
+      swatch.style.setProperty("--swatch",value);
+      palette.append(swatch);
+    }
+    chooseColor(color);
+    const controls = el("div","row canvas-tools canvas-text-tools",tool("Cancel","close",() => finish(false)),palette,done);
+    controls.onpointerdown = event => event.preventDefault();
+    const overlay = el("div","canvas-writing",el("div","canvas-text-area",field),controls);
+    const viewport = window.visualViewport;
+    function resizeText() {
+      field.style.height = "auto";
+      field.style.height = field.scrollHeight + 1 + "px";
+      done.disabled = !field.value.trim();
+    }
+    function fit() {
+      if (viewport) {
+        overlay.style.top = viewport.offsetTop + "px";
+        overlay.style.height = viewport.height + "px";
+      }
+      resizeText();
+    }
+    function finish(apply) {
+      viewport?.removeEventListener("resize",fit);
+      viewport?.removeEventListener("scroll",fit);
+      cancelText = undefined;
+      writingId = undefined;
+      overlay.remove();
+      for (const child of dialog.children) child.inert = false;
+      dialog.classList.remove("writing");
+      const value = field.value.trim();
+      if (!apply || !value) return draw();
+      if (layer) change(() => { layer.text = value; layer.color = color; });
+      else add({text:value,color});
+    }
+    cancelText = () => finish(false);
+    writingId = layer?.id;
+    draw();
+    field.oninput = resizeText;
+    field.onkeydown = event => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+        event.preventDefault();
+        if (!done.disabled) finish(true);
+      }
+    };
+    for (const child of dialog.children) child.inert = true;
+    dialog.classList.add("writing");
+    dialog.append(overlay);
+    palette.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest",inline:"center"});
+    viewport?.addEventListener("resize",fit);
+    viewport?.addEventListener("scroll",fit);
+    fit();
+    field.focus({preventScroll:true});
+    field.setSelectionRange(field.value.length,field.value.length);
   }
   function insert(files) {
     if (!files.length || saving) return;
@@ -179,6 +255,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     },signal);
   }
   dialog.onpaste = event => {
+    if (cancelText) return;
     if (!event.clipboardData.files.length) return;
     event.preventDefault();
     insert([...event.clipboardData.files]);
@@ -286,6 +363,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     }
   }
   async function cancel() {
+    if (cancelText) return cancelText();
     if (!saving && (!(busy() || changed()) || await confirmDiscardChanges())) dialog.close();
   }
   dialog.oncancel = e => { e.preventDefault(); cancel(); };
@@ -307,6 +385,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   guard.hasChanges = () => dialog.open;
   setNavigationGuard(guard);
   dialog.onclose = async () => {
+    cancelText?.();
     route.removeEventListener("abort",close);
     if (!route.aborted) setNavigationGuard(undefined);
     clearInterval(tick);

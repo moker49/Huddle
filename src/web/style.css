@@ -525,6 +525,26 @@ dialog.canvas-editor {
 .canvas-tools { padding: 8px 4px; gap: 0; justify-content: center; background: var(--panel); }
 .canvas-tools button { padding: 4px 8px; flex-direction: column; gap: 0; min-width: 44px; color: var(--ink); }
 .canvas-tools button[hidden] { display: none; }
+.canvas-editor.writing > :is(header, .canvas-status, .canvas-tools) { visibility: hidden; }
+.canvas-writing {
+  position: fixed; inset: 0 0 auto; height: 100dvh;
+  display: flex; flex-direction: column; background: #10151433;
+}
+.canvas-text-area { flex: 1; min-height: 0; display: grid; place-items: center; grid-template-rows: minmax(0,1fr); }
+.canvas-text {
+  width: min(80%, 340px); max-height: 90%; padding: 4px 0;
+  border-radius: 0; border-bottom: 1px solid var(--muted-dark); background: transparent;
+  font: 20px/28px system-ui, sans-serif; text-align: center; caret-color: var(--primary); resize: none;
+}
+.canvas-text-tools { justify-content: space-between; padding: 8px 16px max(8px, env(safe-area-inset-bottom)); }
+.canvas-text-tools > button:last-child { color: var(--primary); }
+.canvas-palette { display: flex; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; }
+.canvas-palette button { flex: 0 0 44px; }
+.canvas-palette button::before {
+  content: ""; width: 26px; height: 26px; border-radius: 50%; background: var(--swatch);
+  box-shadow: inset 0 0 0 1px #ffffff33;
+}
+.canvas-palette button[aria-pressed="true"]::before { outline: 2px solid var(--ink); outline-offset: 3px; }
 .canvas-layers .item { gap: 2px; padding-inline: 8px; }
 .canvas-layers .item.chosen { background: var(--accent); }
 .canvas-layers .item.drop { outline: 1px solid var(--primary); outline-offset: -2px; }

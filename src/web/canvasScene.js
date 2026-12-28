@@ -99,7 +99,7 @@ export function paint(canvas, boxes, zoom, x, y, selected) {
     const {w,h,img} = box;
     if (box.lines) {
       ctx.font = font;
-      ctx.fillStyle = "#e0e9e6";
+      ctx.fillStyle = box.color || "#e0e9e6";
       ctx.textBaseline = "middle";
       box.lines.forEach((line,i) => ctx.fillText(line,-w/2+3,-h/2+16+i*28));
     } else if (img?.naturalWidth) ctx.drawImage(img,-w/2,-h/2,w,h);
