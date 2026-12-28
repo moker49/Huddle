@@ -57,7 +57,15 @@ module.exports = function handle(db, me, action, input) {
     return prefs;
   }
   if (action === "reaction-favorites") {
-    return rows("reaction_usage", "person={:me}", { me }, "-uses,emoji", 5).map((row) => row.getString("emoji"));
+    const cutoff = Date.now() - 30 * 86400000;
+    const usage = rows("reaction_usage", "person={:me}", { me });
+    const recent = (row) => {
+      try { return JSON.parse(row.getString("recentUses") || "[]").filter((time) => time >= cutoff).length; }
+      catch (_) { return 0; }
+    };
+    const byRecent = usage.filter((row) => recent(row)).sort((a, b) => recent(b) - recent(a) || b.getInt("uses") - a.getInt("uses") || a.getString("emoji").localeCompare(b.getString("emoji")));
+    const byTotal = usage.slice().sort((a, b) => b.getInt("uses") - a.getInt("uses") || a.getString("emoji").localeCompare(b.getString("emoji")));
+    return [...new Set([...byRecent, ...byTotal].map((row) => row.getString("emoji")))].slice(0, 6);
   }
   function linked(person, friend) {
     return one("contacts", "person={:person} && friend={:friend}", { person, friend });
@@ -389,7 +397,11 @@ module.exports = function handle(db, me, action, input) {
     else {
       save("message_reactions", null, { topic, message: target.id, person: me, emoji });
       const usage = one("reaction_usage", "person={:person} && emoji={:emoji}", { person: me, emoji });
-      save("reaction_usage", usage, { person: me, emoji, uses: (usage ? usage.getInt("uses") : 0) + 1 });
+      let recent = [];
+      try { recent = JSON.parse(usage ? usage.getString("recentUses") || "[]" : "[]"); } catch (_) {}
+      recent = recent.filter((time) => time >= Date.now() - 30 * 86400000);
+      recent.push(Date.now());
+      save("reaction_usage", usage, { person: me, emoji, uses: (usage ? usage.getInt("uses") : 0) + 1, recentUses: JSON.stringify(recent) });
     }
     notify();
     return message(target);

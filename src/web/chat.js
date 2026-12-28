@@ -232,7 +232,12 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     return m.body || m.attachments?.map((t) => t.type === "video" ? "Video" : t.type === "photo" ? "Photo" : t.type === "giphy" ? "GIF" : t.title || "Private huddle").join(", ") || "Huddle link";
   }
 
-  function actions(m) {
+  let favoritesReady = messages.reactionFavorites().catch(() => []);
+  let actionsRequest = 0;
+  async function actions(m) {
+    const requestId = ++actionsRequest;
+    const favorites = await favoritesReady;
+    if (signal.aborted || requestId !== actionsRequest) return;
     clearJumpHighlight();
     actionMessageId = m.id;
     document.getElementById("msg-" + m.id)?.classList.add("message-actions-open");
@@ -251,11 +256,8 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       dialog.remove();
     };
     dismissOnBackdrop(dialog);
-    app.append(dialog);
-    dialog.showModal();
     function react(emoji) { toggleReaction(m, emoji); }
     function drawShortcuts(favorites = []) {
-      if (!dialog.open) return;
       reactions.replaceChildren();
       const defaults = ["❤️", "😂", "😭", "🔥", "👀", "💀"];
       for (const emoji of [...new Set([...favorites, ...defaults])].slice(0, 6)) {
@@ -270,8 +272,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       more.classList.add("reaction-more");
       reactions.append(more);
     }
-    drawShortcuts();
-    messages.reactionFavorites().then(drawShortcuts).catch(() => { });
+    drawShortcuts(favorites);
     const action = (label, glyph, fn) =>
       (label === "Edit" || label === "Delete" ? own : common).append(
         button(
@@ -338,6 +339,8 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         finally { pendingEdits.delete(m.id); if (!signal.aborted) load().catch(report); }
       });
     }
+    app.append(dialog);
+    dialog.showModal();
   }
 
   function attachMessageActions(entry, message) {
@@ -423,6 +426,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       try {
         const updated = await messages.toggleReaction(id, messageId, emoji);
         state.confirmed = updated.reactions;
+        favoritesReady = messages.reactionFavorites().catch(() => []);
       } catch (error) { if (!signal.aborted) report(error); }
       state.queue.shift();
       if (!signal.aborted) updateOptimisticReactions(messageId, state);
