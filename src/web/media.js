@@ -1,4 +1,5 @@
 import { pb } from "../services/pocketbase.js";
+import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { app, el, icon, tool, report } from "./ui.js";
 
@@ -224,6 +225,7 @@ let token, until, account;
 const recentPreviews = new Map();
 pb.authStore.onChange(() => recentPreviews.clear());
 async function fileUrl(item, name, download = false) {
+  if (item.type === "giphy") return gifMediaUrl(item, matchMedia("(prefers-reduced-motion: reduce)").matches ? "poster" : "original");
   if (account !== pb.authStore.token || Date.now() >= until || !token) {
     account = pb.authStore.token;
     recentPreviews.clear();
@@ -312,7 +314,7 @@ function setRatio(card, width, height) {
   card.style.setProperty("--ratio", width / height);
 }
 
-export function mediaGallery(items, signal) {
+export function mediaGallery(items) {
   const gallery = el("div", "media-gallery");
   gallery.dataset.count = items.length;
   // Finish larger galleries with complete rows of two or three.
@@ -320,14 +322,18 @@ export function mediaGallery(items, signal) {
     const pairs = [0, 4, 2][items.length % 3];
     if (pairs) gallery.classList.add("last-" + pairs + "-wide");
   }
-  gallery.onclick = event => {
-    const card = event.target.closest(".media-card");
-    if (!card) return;
-    const available = items.filter(item => !item.expired);
-    const cards = [...gallery.querySelectorAll(".media-card")];
-    view(available, cards.indexOf(card), signal, cards);
-  };
   return gallery;
+}
+
+export function bindMediaViewer(entry, attachments, signal) {
+  const items = attachments.filter(item => item.type === "giphy");
+  items.push(...attachments.filter(item => !item.expired && (item.type === "photo" || item.type === "video")));
+  entry.addEventListener("click", event => {
+    const card = event.target.closest(".media-card, .giphy-frame");
+    if (!card || event.defaultPrevented) return;
+    const cards = [...entry.querySelectorAll(".media-card, .giphy-frame")];
+    view(items, cards.indexOf(card), signal, cards);
+  });
 }
 
 function view(items, index, signal, cards) {
@@ -337,6 +343,24 @@ function view(items, index, signal, cards) {
   const download = tool("Download", "download", async () => {
     const item = items[index];
     const link = el("a", "");
+    if (item.type === "giphy") {
+      const url = gifMediaUrl(item, "original");
+      try {
+        const response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer" });
+        if (!response.ok) throw Error("GIF download failed.");
+        const blobUrl = URL.createObjectURL(await response.blob());
+        link.href = blobUrl;
+        link.download = item.id + ".gif";
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      } catch {
+        if (signal.aborted) return;
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+      link.click();
+      return;
+    }
     link.href = await fileUrl(item, item.original, true);
     link.download = item.original;
     link.click();
@@ -355,7 +379,8 @@ function view(items, index, signal, cards) {
     if (photos.has(position)) return photos.get(position);
     const item = items[position];
     const img = new Image();
-    img.alt = "Photo";
+    img.alt = item.type === "giphy" ? "GIF" : "Photo";
+    if (item.type === "giphy") img.referrerPolicy = "no-referrer";
     img.draggable = false;
     img.fetchPriority = position === index ? "high" : "low";
     const entry = { img, ready: false };
@@ -384,9 +409,11 @@ function view(items, index, signal, cards) {
     original.img.fetchPriority = "high";
     const thumb = cards[index].querySelector("img");
     const ratio = item.width && item.height ? item.width / item.height :
-      thumb?.naturalWidth / thumb?.naturalHeight;
+      item.ratio || thumb?.naturalWidth / thumb?.naturalHeight;
     if (ratio) frame.style.setProperty("--ratio", ratio);
-    if (!original.ready && item.preview) {
+    if (!original.ready && item.type === "giphy" && thumb) {
+      frame.append(thumb.cloneNode());
+    } else if (!original.ready && item.preview) {
       const preview = new Image();
       preview.alt = "";
       preview.draggable = false;
@@ -415,7 +442,7 @@ function view(items, index, signal, cards) {
         fade.onfinish = () => preview.remove();
       } else preview?.remove();
       for (const neighbor of [index - 1, index + 1]) {
-        if (items[neighbor]?.type === "photo") loadPhoto(neighbor);
+        if (["photo", "giphy"].includes(items[neighbor]?.type)) loadPhoto(neighbor);
       }
     };
     if (original.ready) reveal();
@@ -441,7 +468,7 @@ function view(items, index, signal, cards) {
     next.hidden = index === items.length - 1;
     counter.textContent = items.length > 1 ? (index + 1) + " / " + items.length : "";
     const item = items[index];
-    if (item.type === "photo") return showPhoto(item);
+    if (item.type === "photo" || item.type === "giphy") return showPhoto(item);
     const node = el("video", "");
     media = node;
     node.controls = true;

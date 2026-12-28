@@ -174,10 +174,12 @@ try {
   assert.deepEqual(giphy.attachments, [{type:"giphy",id:"abc123"}]);
   assert.deepEqual((await call(b, "messages", {topicId:topic.id})).at(-1).attachments, [{type:"giphy",id:"abc123"}]);
   const source = {url:"https://media1.giphy.com/media/v1.token/abc123/200w.gif?rid=200w.gif&ct=g",poster:"https://media2.giphy.com/media/abc123/200w_s.gif",ratio:200/113};
+  source.originalUrl = "https://media3.giphy.com/media/v1.token/abc123/giphy.gif?rid=giphy.gif&ct=g";
   const gifInput = {topicId:topic.id, clientRequestId:"gif-media-test", giphyIds:["abc123"], giphyMedia:[source]};
   await call(a, "send", gifInput);
   assert.deepEqual((await call(b, "messages", {topicId:topic.id})).at(-1).attachments, [{type:"giphy",id:"abc123",...source}]);
   await assert.rejects(call(a, "send", {...gifInput, clientRequestId:"bad-gif-url", giphyMedia:[{...source,url:"https://example.org/media/abc123/200w.gif"}]}));
+  await assert.rejects(call(a, "send", {...gifInput, clientRequestId:"bad-original", giphyMedia:[{...source,originalUrl:"https://media.giphy.com/media/other/giphy.gif"}]}), {status:400});
   await assert.rejects(call(a, "send", {topicId:topic.id, clientRequestId:"bad-giphy", giphyIds:["../bad"]}), {status:400});
   assert.equal((await call(a, "messages", { topicId: linked.id })).filter((m) => m.kind === "user").length, 2);
   const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KjR6AAAAAElFTkSuQmCC","base64");

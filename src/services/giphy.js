@@ -39,9 +39,10 @@ export function trackGiphy(analytics, action) {
   } catch { /* Analytics must never interrupt messaging. */ }
 }
 
-export function gifMediaUrl({ id, url, poster }, reduced) {
+export function gifMediaUrl({ id, url, poster, originalUrl }, rendition = "preview") {
   if (!/^[a-zA-Z0-9]{1,80}$/.test(id)) throw Error("Invalid GIF ID.");
-  const source = reduced ? poster : url;
+  const reduced = rendition === "poster";
+  const source = reduced ? poster : rendition === "original" ? originalUrl || url : url;
   if (source && /^https:\/\/media\d*\.giphy\.com\/media\//.test(source)) return source;
   return `https://media.giphy.com/media/${id}/${reduced ? "200w_s" : "200w"}.gif`;
 }

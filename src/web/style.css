@@ -277,7 +277,7 @@ textarea {
 .gif-footer { display: flex; justify-content: space-between; gap: 12px; color: var(--muted-light); font-size: 0.8rem; }
 .gif-footer > :last-child { flex: none; }
 .giphy-message { width: min(100%, 200px, 50svh * var(--ratio, 1)); color: var(--muted-light); }
-.giphy-frame { position: relative; display: grid; place-items: center; aspect-ratio: var(--ratio, 1); }
+.giphy-frame { position: relative; display: grid; place-items: center; width: 100%; min-height: 0; padding: 0; background: transparent; aspect-ratio: var(--ratio, 1); }
 .giphy-frame img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; border-radius: 12px; }
 .giphy-message .giphy-attribution { display: block; max-width: 100%; }
 .giphy-attribution { width: 120px; height: auto; aspect-ratio: 641 / 85; border-radius: 0; }

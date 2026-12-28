@@ -1,4 +1,4 @@
-import { addMedia, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery } from "./media.js";
+import { addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery } from "./media.js";
 import { createComposer, composerText } from "./composer.js";
 import { connectionService } from "../services/connectionService.js";
 import { messageService as messages } from "../services/messageService.js";
@@ -137,7 +137,9 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     return labels.join(", ") + (ids.length > 3 ? " +" + (ids.length - 3) : "");
   }
   function gifCard(attachment) {
-    const frame = el("div", "giphy-frame");
+    const frame = el("button", "giphy-frame");
+    frame.type = "button";
+    frame.ariaLabel = "Open GIF";
     const attribution = Object.assign(el("img", "giphy-attribution"), {
       src: "/giphy-attribution.png", alt: "Powered By GIPHY",
     });
@@ -162,12 +164,16 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         await new Promise((resolve, reject) => {
           image.onload = resolve;
           image.onerror = reject;
-          image.src = gifMediaUrl(attachment, reduced);
+          image.src = gifMediaUrl(attachment, reduced ? "poster" : "preview");
         });
+        frame.onclick = null;
+        frame.ariaLabel = "Open GIF";
         reveal(image);
       } catch {
         card.retryGif = true;
-        reveal(button("Retry GIF", card.loadGif, "refresh"));
+        frame.ariaLabel = "Retry GIF";
+        frame.onclick = event => { event.preventDefault(); card.loadGif(); };
+        reveal("Retry GIF");
       } finally {
         card.loadingGif = false;
       }
@@ -370,7 +376,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   }
 
   function attachMessageActions(entry, message) {
-    const isControl = (event) => event.target.closest("button:not(.bubble, .huddle-link, .media-card)");
+    const isControl = (event) => event.target.closest("button:not(.bubble, .huddle-link, .media-card, .giphy-frame)");
     let timer, start, opened = false;
     const cancel = () => { clearTimeout(timer); timer = undefined; };
     entry.addEventListener("pointerdown", (event) => {
@@ -395,7 +401,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     });
     entry.addEventListener("click", (event) => {
       if (isControl(event)) return;
-      if (event.target.closest(".huddle-link, .media-card")) {
+      if (event.target.closest(".huddle-link, .media-card, .giphy-frame")) {
         if (opened) { event.preventDefault(); event.stopImmediatePropagation(); }
       } else if (event.detail === 0 && !opened) actions(message);
       opened = false;
@@ -683,7 +689,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             bubble.setAttribute("aria-label", "Message actions");
           }
           const media = m.attachments.filter(t => t.type !== "huddle" && t.type !== "giphy");
-          const gallery = mediaGallery(media, signal);
+          const gallery = mediaGallery(media);
           for (const t of m.attachments) {
             let card;
             if (t.type === "huddle") card = linkCard(t);
@@ -702,6 +708,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             else gallery.append(card);
           }
           if (media.length) entry.append(gallery);
+          bindMediaViewer(entry, m.attachments, signal);
         }
         if (m.status === "failed") {
           if (m.clientRequestId) entry.append(el("div", "row message-send-status", icon("subdirectory-arrow-right"), button("Try again", () => outbox.retry(m.id), null, "message-send-retry")));
@@ -757,7 +764,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       openGifPicker(item => {
         const error = mediaLimitError(selected, [{ size: 0 }]);
         if (error) return report(Error(error));
-        selected.set("giphy:" + item.id, { type: "giphy", id: item.id, url: item.preview, poster: item.poster, ratio: item.ratio });
+        selected.set("giphy:" + item.id, { type: "giphy", id: item.id, url: item.preview, originalUrl: item.url, poster: item.poster, ratio: item.ratio });
         drawTray();
       }, signal);
     };

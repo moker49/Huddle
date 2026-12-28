@@ -451,6 +451,10 @@ module.exports = function handle(db, me, action, input) {
         value.split("?")[0].includes("/" + giphyIds[i] + "/");
       check(source && valid(source.url) && valid(source.poster), "Invalid GIF URL.");
       const media = { url: source.url, poster: source.poster };
+      if (source.originalUrl != null) {
+        check(valid(source.originalUrl), "Invalid original GIF URL.");
+        media.originalUrl = source.originalUrl;
+      }
       if (Number.isFinite(source.ratio) && source.ratio > 0) media.ratio = source.ratio;
       return media;
     });
