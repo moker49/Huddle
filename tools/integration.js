@@ -167,9 +167,10 @@ try {
   assert.equal(reciprocal.attachments[0].id, topic.id);
   assert.equal((await call(a, "messages", { topicId: linked.id })).filter((m) => m.kind === "user").length, 2);
   const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KjR6AAAAAElFTkSuQmCC","base64");
-  async function upload(client, data, name) {
+  async function upload(client, data, name, preview) {
     const form = new FormData();
     form.append("original", new Blob([data]), name);
+    if (preview) form.append("preview", new Blob([preview], {type:"image/jpeg"}), "preview.jpg");
     form.append("width","720");
     form.append("height","1280");
     return client.send("/api/media/" + another.id, { method:"POST", body:form });
@@ -205,6 +206,19 @@ try {
   assert.equal(deleted.length,2);
   assert.ok(deleted.every(m => m.deleted_at && !m.attachments.length));
   assert.equal((await fetch(allowed)).ok,false);
+  const preview = Buffer.from([255, 216, 255, 224, ...Array(1000).fill(0)]);
+  const batch = [await upload(a, photo, "previewed.png", preview)];
+  while (batch.length < 30) batch.push(await upload(a, photo, "small.png"));
+  const batchRequest = {topicId:another.id, mediaIds:batch.map(file => file.id), clientRequestId:"limit-test"};
+  await assert.rejects(call(a, "send", {...batchRequest, mediaIds:[...batchRequest.mediaIds, image.id]}),
+    error => error.status === 400 && error.response.message.includes("30"));
+  // Simulate the boundary using server-side byte counts without uploading 250 MB in every test.
+  const remaining = 250 * 1048576 - 29 * photo.length;
+  await admin.collection("media").update(batch[1].id, {bytes:remaining + 1});
+  await assert.rejects(call(a, "send", batchRequest),
+    error => error.status === 400 && error.response.message.includes("250 MB"));
+  await admin.collection("media").update(batch[1].id, {bytes:remaining});
+  assert.equal((await call(a, "send", batchRequest)).attachments.length, 30);
   const pushCount = queuedPushes.length;
   await b.send("/api/push/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });
   await call(a, "send", { topicId: topic.id, body: "Another message" });

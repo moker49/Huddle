@@ -422,12 +422,24 @@ module.exports = function handle(db, me, action, input) {
     }
     const targets = linkTargets();
     const media = input.mediaIds ?? [];
-    check(Array.isArray(media) && media.length <= 10 && new Set(media).size === media.length, "Invalid media attachments.");
+    check(Array.isArray(media) && media.length <= 30, "Choose up to 30 photos or videos per message.");
+    check(new Set(media.map(text)).size === media.length, "Invalid media attachments.");
     const uploads = media.map((id) => {
       const file = one("media", "id={:id} && owner={:me} && topic={:topic} && message=''", {id:text(id),me,topic});
       check(file && file.getString("original"), "Upload unavailable.");
       return file;
     });
+    // Storage accounting includes generated previews. Only originals count toward the message limit.
+    const maxBytes = 250 * 1048576;
+    if (uploads.reduce((sum, file) => sum + file.getInt("bytes"), 0) > maxBytes) {
+      const storage = db.newFilesystem();
+      try {
+        const total = uploads.reduce((sum, file) => sum + (file.getString("preview")
+          ? storage.attributes(file.baseFilesPath() + "/" + file.getString("original")).size
+          : file.getInt("bytes")), 0);
+        check(total <= maxBytes, "Photos and videos must total 250 MB or less per message.");
+      } finally { storage.close(); }
+    }
     check((body || targets.length || uploads.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
     check((!targets.length && !uploads.length) || clientRequestId, "Missing message request identifier.");
     const row = append(body, "", reply, clientRequestId, targets.map((t) => t.id));

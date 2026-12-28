@@ -1,4 +1,5 @@
 import { pb } from "../services/pocketbase.js";
+import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { app, el, icon, tool, report } from "./ui.js";
 
 const formats = /\.(jpe?g|png|gif|webp|heic|heif|avif|mov|mp4|m4v|webm)$/i;
@@ -12,8 +13,8 @@ export function chooseMedia(topic, selected, redraw, signal) {
   picker.onchange = () => {
     if (signal.aborted) return;
     const files = Array.from(picker.files);
-    if (files.length + [...selected.values()].filter(t => t.type !== "huddle").length > 10)
-      return report(Error("Choose up to 10 photos or videos per message."));
+    const limitError = mediaLimitError(selected, files);
+    if (limitError) return report(Error(limitError));
     for (const file of files) {
       const video = /\.(mp4|m4v|mov|webm)$/i.test(file.name);
       const limit = video ? 250 : 10;
@@ -22,7 +23,7 @@ export function chooseMedia(topic, selected, redraw, signal) {
         continue;
       }
       const key = crypto.randomUUID();
-      const item = { type: video ? "video" : "photo", key, url: URL.createObjectURL(file), name: file.name };
+      const item = { type: video ? "video" : "photo", key, url: URL.createObjectURL(file), name: file.name, size: file.size };
       selected.set(key, item);
       let xhr, timer, prepared, reader;
       const controller = new AbortController();
