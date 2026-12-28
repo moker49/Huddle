@@ -343,6 +343,7 @@ module.exports = function handle(db, me, action, input) {
     }));
   }
   function message(row) {
+    const gifMedia = JSON.parse(row.getString("giphyMedia") || "[]");
     // User-sent links always have a request ID. Only the generated return
     // links omit it. Determine direction before redacting other users' IDs.
     const links = row.getString("deleted") ? [] : JSON.parse(row.getString("linkedTopics") || "[]");
@@ -364,7 +365,7 @@ module.exports = function handle(db, me, action, input) {
       huddle_id: topic,
       gallery_root: row.getString("galleryRoot") || null,
       body: row.getString("body"),
-      attachments: row.getString("deleted") ? [] : attachments.concat(mediaFor(row), JSON.parse(row.getString("giphyIds") || "[]").map(id => ({ type: "giphy", id }))),
+      attachments: row.getString("deleted") ? [] : attachments.concat(mediaFor(row), JSON.parse(row.getString("giphyIds") || "[]").map((id, i) => ({ type: "giphy", id, ...(gifMedia[i] || {}) }))),
       kind: row.getString("activity") ? "system" : "user",
       activity_type: row.getString("activity") || null,
       author_id: row.getString("author"),
@@ -441,7 +442,16 @@ module.exports = function handle(db, me, action, input) {
     }
     const targets = linkTargets();
     const giphyIds = input.giphyIds ?? [];
+    const sources = input.giphyMedia ?? [];
+    check(Array.isArray(sources) && (!sources.length || sources.length === giphyIds.length), "Invalid GIF sources.");
     check(Array.isArray(giphyIds) && giphyIds.length <= 30 && giphyIds.every(id => typeof id === "string" && /^[a-zA-Z0-9]{1,80}$/.test(id)), "Invalid GIPHY attachments.");
+    const gifMedia = sources.map((source, i) => {
+      const valid = value => typeof value === "string" && value.length <= 2048 &&
+        /^https:\/\/media\d*\.giphy\.com\/media\/[^\s\\#]+$/.test(value) &&
+        value.split("?")[0].includes("/" + giphyIds[i] + "/");
+      check(source && valid(source.url) && valid(source.poster), "Invalid GIF URL.");
+      return { url: source.url, poster: source.poster };
+    });
     const media = input.mediaIds ?? [];
     check(Array.isArray(media) && media.length <= 30, "Choose up to 30 photos or videos per message.");
     check(new Set(media.map(text)).size === media.length, "Invalid media attachments.");
@@ -465,7 +475,11 @@ module.exports = function handle(db, me, action, input) {
     check((body || targets.length || uploads.length || giphyIds.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
     check((!targets.length && !uploads.length && !giphyIds.length) || clientRequestId, "Missing message request identifier.");
     const row = append(body, "", reply, clientRequestId, targets.map((t) => t.id));
-    if (giphyIds.length) { row.set("giphyIds", JSON.stringify(giphyIds)); db.save(row); }
+    if (giphyIds.length) {
+      row.set("giphyIds", JSON.stringify(giphyIds));
+      if (gifMedia.length) row.set("giphyMedia", JSON.stringify(gifMedia));
+      db.save(row);
+    }
     if (uploads.length && !body && !reply && !targets.length) {
       const prior = one("messages", "topic={:topic} && seq={:seq} && author={:me} && body='' && deleted='' && reply='' && activity='' && linkedTopics=''",
         {topic, seq:row.getInt("seq") - 1, me});

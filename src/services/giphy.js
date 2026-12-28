@@ -39,20 +39,9 @@ export function trackGiphy(analytics, action) {
   } catch { /* Analytics must never interrupt messaging. */ }
 }
 
-export function createGifLoader(signal) {
-  let batch;
-  return async function load(id) {
-    if (!/^[a-zA-Z0-9]+$/.test(id)) throw Error("Invalid GIF ID.");
-    if (!batch || batch.ids.size >= 20) {
-      const ids = new Set();
-      const items = Promise.resolve().then(async () => {
-        if (batch.ids === ids) batch = null;
-        const result = await get(requestUrl("", { ids: [...ids].join(",") }), signal);
-        return new Map(result.data.map(item => [item.id, item]));
-      });
-      batch = { ids, items };
-    }
-    batch.ids.add(id);
-    return (await batch.items).get(id);
-  };
+export function gifMediaUrl({ id, url, poster }, reduced) {
+  if (!/^[a-zA-Z0-9]{1,80}$/.test(id)) throw Error("Invalid GIF ID.");
+  const source = reduced ? poster : url;
+  if (source && /^https:\/\/media\d*\.giphy\.com\/media\//.test(source)) return source;
+  return `https://media.giphy.com/media/${id}/${reduced ? "200w_s" : "200w"}.gif`;
 }

@@ -18,7 +18,7 @@ import { onDataUpdate, request } from "../services/pocketbase.js";
 import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
 import { openEmojiPicker } from "./emojiPicker.js";
 import { openGifPicker } from "./gifPicker.js";
-import { createGifLoader, trackGiphy } from "../services/giphy.js";
+import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
 
@@ -35,7 +35,6 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   const thread = el("div", "thread");
   const previews = observeMedia(thread);
   const mediaCards = new Map();
-  const getGif = createGifLoader(signal);
   const gifPreviews = new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting) continue;
@@ -137,7 +136,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     });
     return labels.join(", ") + (ids.length > 3 ? " +" + (ids.length - 3) : "");
   }
-  function gifCard(id) {
+  function gifCard(attachment) {
     const frame = el("div", "giphy-frame");
     const attribution = Object.assign(el("img", "giphy-attribution"), {
       src: "/giphy-attribution.png", alt: "Powered By GIPHY",
@@ -156,22 +155,18 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       card.loadingGif = true;
       card.retryGif = false;
       try {
-        const item = await getGif(id);
-        if (signal.aborted || !card.isConnected) return;
-        if (!item) return reveal("GIF unavailable");
         const image = el("img", "");
-        image.alt = item.title || "GIF";
+        image.alt = "GIF";
         image.referrerPolicy = "no-referrer";
         await new Promise((resolve, reject) => {
           image.onload = resolve;
           image.onerror = reject;
-          image.src = (reduced ? item.images.fixed_width_still : item.images.fixed_width).url;
+          image.src = gifMediaUrl(attachment, reduced);
         });
         reveal(image);
-      } catch (error) {
-        card.retryGif = error.status !== 429;
-        const label = card.retryGif ? "Retry GIF" : "GIPHY limit reached. Retry later";
-        reveal(button(label, card.loadGif, "refresh"));
+      } catch {
+        card.retryGif = true;
+        reveal(button("Retry GIF", card.loadGif, "refresh"));
       } finally {
         card.loadingGif = false;
       }
@@ -235,7 +230,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     messages.clearDraft(id).catch(report);
     clearReply();
     const ready = attachments.map(t => {
-      if (t.type === "giphy") { trackGiphy(t.analytics, "onsent"); return { type: "giphy", id: t.id }; }
+      if (t.type === "giphy") return t;
       if (!t.key) return t;
       t.dispose();
       return { type: t.type, id: t.id, original: t.original, preview: t.preview, width: t.width, height: t.height, duration: t.duration };
@@ -693,12 +688,12 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             if (t.type === "huddle") card = linkCard(t);
             else {
               const key = t.type === "giphy"
-                ? JSON.stringify([t.id, t.type, m.id])
+                ? JSON.stringify([t.id, t.type, m.id, t.url, t.poster])
                 : JSON.stringify([t.id, t.type, t.original, t.preview, t.expired, t.duration]);
               currentMedia.add(key);
               card = mediaCards.get(key);
               if (!card) {
-                card = t.type === "giphy" ? gifCard(t.id) : mediaCard(t, previews);
+                card = t.type === "giphy" ? gifCard(t) : mediaCard(t, previews);
                 mediaCards.set(key, card);
               }
             }
@@ -761,7 +756,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       openGifPicker(item => {
         const error = mediaLimitError(selected, [{ size: 0 }]);
         if (error) return report(Error(error));
-        selected.set("giphy:" + item.id, { type: "giphy", id: item.id, poster: item.poster, analytics: item.analytics });
+        selected.set("giphy:" + item.id, { type: "giphy", id: item.id, url: item.preview, poster: item.poster });
         drawTray();
       }, signal);
     };
