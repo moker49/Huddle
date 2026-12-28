@@ -78,7 +78,8 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   let pendingPin = false;
   const draft = await messages.getDraft(id);
   if (signal.aborted) return;
-  const text = createComposer(draft, files => addMedia(files, id, selected, drawTray, signal), report);
+  const attachFiles = files => addMedia(files, id, selected, drawTray, signal);
+  const text = createComposer(draft, attachFiles, report);
   const context = el("div", "row composer-reply");
   context.hidden = true;
   context.addEventListener("pointerdown", (event) => {
@@ -216,6 +217,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     return !lines.length || confirmDialog("Member access", lines.join(" "), "Send anyway");
   }
   onKeyboardImage(text, file => {
+    if (file.type === "image/gif") return attachFiles([file]);
     const upload = new Map();
     const replyTo = reply;
     addMedia([file], id, upload, () => {

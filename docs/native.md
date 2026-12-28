@@ -30,11 +30,11 @@ The Android entry point is android/MainActivity.kt. The web entry point is src/w
 - Host to web `{"type":"image","target":"<uuid>","data":"image/png;base64,<bytes>"}`. Only a focused registered field consumes this as a File. The host never receives the account token or chooses a huddle.
 - In src/web/chat.js the sticker uploads independently and enters the normal outbox automatically as a separate message, including any active reply. Draft text and queued attachments stay intact. Leaving the chat during upload cancels that upload. A failed upload requires choosing the sticker again. After upload the normal message retry rules apply.
 - In src/web/canvasEditor.js the text editor finishes any nonempty text and adds the sticker as an image layer. GIF and WebP are flattened to a still PNG. Save publishes the composition and Cancel can discard it. No separate chat message is sent.
-- Ordinary paste, drag and drop, gallery selection and the in-app GIF picker retain their existing behavior. The Android keyboard delivers image content without a reliable sticker classification, so keyboard GIFs and other images committed through this channel also send immediately.
+- In chat, keyboard GIF files go into the attachment tray and wait for Send. Other keyboard images still send immediately. The bridge identifies the file format from its bytes, so a keyboard that delivers a GIF as WebP will trigger instant send. Ordinary paste, drag and drop, gallery selection and the in-app GIF picker retain their existing behavior.
 
 ## Device checks for each release
 
 1. Sign in, relaunch, rotate, and test drawer and backdrop coverage on both gesture and three-button navigation. Check composer placement with the keyboard open and closed.
-2. Type a draft, queue a gallery image, then choose a keyboard sticker. Expect one separate message and an unchanged draft and tray. Try a reply, repeated stickers and a focus change during delivery.
+2. Type a draft, queue a gallery image, then choose a keyboard sticker. Expect one separate message and an unchanged draft and tray. Choose a keyboard GIF and verify it stays in the tray until Send. Try a reply, repeated stickers and a focus change during delivery.
 3. In Canvas, add text and select a keyboard sticker. Check layer placement, Save, Cancel and an animated sticker appearing as a still. Verify that chat received no separate message.
 4. Test picker cancellation, multiple media, video playback, Back in dialogs, unsaved changes and linked huddles. Confirm that the browser and PWA still behave independently.
