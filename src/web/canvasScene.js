@@ -102,15 +102,14 @@ export function paint(canvas, boxes, zoom, x, y, selected) {
       ctx.fillStyle = box.color || "#e0e9e6";
       ctx.textBaseline = "middle";
       box.lines.forEach((line,i) => ctx.fillText(line,-w/2+3,-h/2+16+i*28));
-    } else if (img?.naturalWidth) ctx.drawImage(img,-w/2,-h/2,w,h);
-    else {
+    } else if (img?.complete && img.naturalWidth) ctx.drawImage(img,-w/2,-h/2,w,h);
+    else if (!img || (img.src && img.complete)) {
+      // Leave pending layers transparent so they never obscure layers below.
       ctx.fillStyle = "#202b29";
       ctx.fillRect(-w/2,-h/2,w,h);
-      if (!img || (img.src && img.complete)) {
-        ctx.fillStyle = "#bccbc7";
-        ctx.textAlign = "center";
-        ctx.fillText("Image unavailable",0,0,w);
-      }
+      ctx.fillStyle = "#bccbc7";
+      ctx.textAlign = "center";
+      ctx.fillText("Image unavailable",0,0,w);
     }
     ctx.restore();
   }
