@@ -1,0 +1,4 @@
+-keep public class org.efren.huddle.stickertest.MainActivity { public <init>(); }
+-dontwarn org.jetbrains.annotations.**
+-keepattributes RuntimeVisibleAnnotations
+-keep class org.efren.huddle.stickertest.MainActivity$* { @android.webkit.JavascriptInterface <methods>; }
