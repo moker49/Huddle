@@ -410,7 +410,7 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
 .attachment-chip { background: var(--panel); border-radius: 16px; padding-left: 12px; max-width: 100%; font-size: 0.875rem; }
 .attachment-chip > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .attachment-chip .tool { min-height: 36px; width: 36px; height: 36px; color: var(--muted-light); }
-.message-entry .huddle-link { flex: none; margin-block: 3px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--muted-darker); border-radius: 16px; max-width: 360px; }
+.message-entry .huddle-link.item { flex: none; margin-block: 3px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--muted-darker); border-radius: 16px; max-width: 360px; }
 .huddle-link:hover { filter: brightness(1.15); }
 .huddle-link > .mdi, .huddle-link.unavailable { color: var(--muted-light); }
 .huddle-link .private-huddle-icon { background: #41484c; color: #d0d9dc; }
@@ -517,6 +517,11 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
 .reply-arrow .mdi { font-size: 1rem; }
 .reply-excerpt { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .reply-preview:hover { background: transparent; }
+.reply-preview.backlink { width: 100%; justify-content: flex-start; white-space: nowrap; }
+.backlink-icon { display: inline-flex; margin-left: 3px; }
+.backlink-icon.active { color: var(--primary); }
+.backlink .mdi { font-size: 1rem; }
+button.backlink .reply-excerpt { color: var(--ink); font-weight: 600; }
 @media (max-width: 400px) {
   main {
     --page-inset: 8px;

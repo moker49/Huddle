@@ -335,6 +335,13 @@ module.exports = function handle(db, me, action, input) {
     }));
   }
   function message(row) {
+    // User-sent links always have a request ID. Only the generated return
+    // links omit it. Determine direction before redacting other users' IDs.
+    const links = row.getString("deleted") ? [] : JSON.parse(row.getString("linkedTopics") || "[]");
+    const attachments = links.map(id => {
+      const link = attachment(id);
+      return row.getString("clientRequestId") ? link : { ...link, backlink: true };
+    });
     const grouped = {};
     if (!row.getString("deleted") && !row.getString("activity")) {
       for (const reaction of rows("message_reactions", "message={:id}", { id: row.id })) {
@@ -349,7 +356,7 @@ module.exports = function handle(db, me, action, input) {
       huddle_id: topic,
       gallery_root: row.getString("galleryRoot") || null,
       body: row.getString("body"),
-      attachments: row.getString("deleted") ? [] : JSON.parse(row.getString("linkedTopics") || "[]").map(attachment).concat(mediaFor(row)),
+      attachments: row.getString("deleted") ? [] : attachments.concat(mediaFor(row)),
       kind: row.getString("activity") ? "system" : "user",
       activity_type: row.getString("activity") || null,
       author_id: row.getString("author"),

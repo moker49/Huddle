@@ -147,9 +147,13 @@ try {
   assert.equal((await call(a, "send", linkRequest)).id, shared.id);
   assert.equal(queuedPushes.length, pushBeforeLinks + 2);
   assert.equal(shared.attachments[0].title, "Linked");
+  assert.equal(shared.attachments[0].backlink, undefined);
+  const fromOther = (await call(b, "messages", { topicId: topic.id })).at(-1);
+  assert.equal(fromOther.attachments[0].backlink, undefined);
   const backLinks = (await call(b, "messages", { topicId: linked.id })).filter((m) => m.kind === "user");
   assert.equal(backLinks.length, 1);
   assert.equal(backLinks[0].attachments[0].id, topic.id);
+  assert.equal(backLinks[0].attachments[0].backlink, true);
   assert.equal(backLinks[0].is_unread, true);
   assert.deepEqual((await call(c, "messages", { topicId: topic.id })).at(-1).attachments, [{ type: "huddle" }]);
   await assert.rejects(call(c, "send", { ...linkRequest, clientRequestId: "no-access" }), { status: 400 });
@@ -165,6 +169,7 @@ try {
   const reciprocal = (await call(c, "messages", { topicId: another.id })).at(-1);
   assert.equal(reciprocal.body, "");
   assert.equal(reciprocal.attachments[0].id, topic.id);
+  assert.equal(reciprocal.attachments[0].backlink, true);
   assert.equal((await call(a, "messages", { topicId: linked.id })).filter((m) => m.kind === "user").length, 2);
   const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KjR6AAAAAElFTkSuQmCC","base64");
   async function upload(client, data, name, preview) {

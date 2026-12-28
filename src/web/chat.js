@@ -110,6 +110,19 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     return labels.join(", ") + (ids.length > 3 ? " +" + (ids.length - 3) : "");
   }
   function linkCard(t) {
+    if (t.backlink) {
+      const style = "huddle-link reply-preview backlink";
+      const line = t.id ? button("", () => openLinkedHuddle(t.id), null, style) : el("div", style + " unavailable");
+      line.append(
+        el("span", "reply-arrow", icon("subdirectory-arrow-right")),
+        el("span", "", "Linked from"),
+        el("span", t.id && !isTopicArchived(t.autoArchiveAt) ? "backlink-icon active" : "backlink-icon",
+          icon(t.id ? t.icon || "forum" : "help")),
+        el("span", "reply-excerpt", t.title || "Private huddle"),
+      );
+      if (!t.id) line.append(icon("lock"));
+      return line;
+    }
     const card = t.id ? button("", () => openLinkedHuddle(t.id), null, "item huddle-link") : el("div", "row item huddle-link unavailable");
     const badge = el("span", !t.id ? "badge private-huddle-icon" : isTopicArchived(t.autoArchiveAt) ? "badge archived-icon" : "badge",
       !t.id ? icon("help") : t.icon ? icon(t.icon) : t.title[0].toUpperCase());
