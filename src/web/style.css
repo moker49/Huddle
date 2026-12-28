@@ -132,8 +132,9 @@ button:disabled {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
 }
-input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 0; }
+input:focus-visible, textarea:focus-visible, select:focus-visible, .composer-input:focus-visible { outline: 0; }
 input,
+.composer-input,
 textarea {
   -webkit-user-select: text;
   user-select: text;
@@ -420,14 +421,16 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
   align-items: flex-end;
 }
 .composer-field { position: relative; flex: 1; min-width: 0; background: var(--panel); border-radius: 24px; }
-.composer textarea { display: block; resize: none; min-height: 48px; overflow-y: auto; background: transparent; }
+.composer-input { min-height: 48px; max-height: 30dvh; overflow-y: auto; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
+.composer-input * { -webkit-user-select: text; user-select: text; }
+.composer-input.empty::before { content: attr(aria-label); position: absolute; color: var(--muted-medium); pointer-events: none; }
 .composer-reply { padding: 4px 8px 0 16px; gap: 4px; }
 .composer-reply[hidden] { display: none; }
 .composer-reply .reply-preview { padding: 0; max-width: none; justify-content: flex-start; }
 .composer-reply .tool { width: 32px; height: 32px; min-height: 32px; color: var(--muted-medium); }
 .composer-reply .tool .mdi { font-size: 18px; }
 /* Allow for the space before the first visible glyph. */
-.composer textarea, .huddle-title-control input { padding-left: calc(var(--field-leading-width) - 1px); }
+.composer-input, .huddle-title-control input { padding-left: calc(var(--field-leading-width) - 1px); }
 .attachment-toggle, .huddle-icon-picker {
   position: absolute;
   left: 0;

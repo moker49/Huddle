@@ -10,133 +10,134 @@ export function chooseMedia(topic, selected, redraw, signal) {
   picker.type = "file";
   picker.accept = "image/*,video/*";
   picker.multiple = true;
-  picker.onchange = () => {
-    if (signal.aborted) return;
-    const files = Array.from(picker.files);
-    const limitError = mediaLimitError(selected, files);
-    if (limitError) return report(Error(limitError));
-    for (const file of files) {
-      const video = /\.(mp4|m4v|mov|webm)$/i.test(file.name);
-      const limit = video ? 250 : 10;
-      if (!formats.test(file.name) || file.size > limit * 1048576 || !file.size) {
-        report(Error(file.name + ": choose a supported photo up to 10 MB or video up to 250 MB."));
-        continue;
-      }
-      const key = crypto.randomUUID();
-      const item = { type: video ? "video" : "photo", key, url: URL.createObjectURL(file), name: file.name, size: file.size };
-      selected.set(key, item);
-      let xhr, timer, prepared, reader;
-      const controller = new AbortController();
-      const active = () => !controller.signal.aborted && selected.has(key);
-      item.dispose = () => {
-        if (controller.signal.aborted) return;
-        controller.abort();
-        clearTimeout(timer);
-        reader?.abort();
-        xhr?.abort();
-        prepared = undefined;
-        if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
-        URL.revokeObjectURL(item.url);
-        signal.removeEventListener("abort", item.dispose);
-        window.removeEventListener("pagehide", onHide);
-      };
-      function onHide(event) {
-        if (!event.persisted) item.dispose();
-      }
-      window.addEventListener("pagehide", onHide);
-      signal.addEventListener("abort", item.dispose, { once: true });
-      item.start = () => {
-        item.error = "";
-        item.progress = "Queued";
-        redraw();
-        uploadQueue = uploadQueue.then(sendFile).catch(report);
-      };
-      async function sendFile() {
-        if (!active()) return;
-        item.progress = "Preparing";
-        redraw();
-        try {
-          if (!prepared) {
-            // Read small videos once so seeking and uploading don't compete for a mobile picker file.
-            let original = file;
-            if (video && file.size <= 16 * 1048576) {
-              const bytes = await new Promise((resolve, reject) => {
-                reader = new FileReader();
-                reader.onload = () => resolve(reader.result);
-                reader.onerror = () => reject(reader.error);
-                reader.onabort = () => reject(controller.signal.reason);
-                reader.readAsArrayBuffer(file);
-              }).finally(() => { reader = undefined; });
-              if (!active()) return;
-              original = new Blob([bytes], { type: file.type });
-              URL.revokeObjectURL(item.url);
-              item.url = URL.createObjectURL(original);
-            }
-            const metadata = await thumbnail(item.url, video, controller.signal).catch(() => ({}));
-            if (!active()) return;
-            prepared = { original, ...metadata };
-            if (metadata.thumb) item.thumbUrl = URL.createObjectURL(metadata.thumb);
-          }
-          Object.assign(item, await upload());
-        } catch (error) {
-          if (!active()) return;
-          item.error = error.message;
-          report(error);
-        }
-        if (active()) redraw();
-      }
-      function upload() {
-        return new Promise((resolve, reject) => {
-          const { original, thumb, width, height, duration } = prepared;
-          item.progress = "0%";
-          redraw();
-          const form = new FormData();
-          form.append("original", original, file.name);
-          if (width && height) { form.append("width", width); form.append("height", height); }
-          if (duration) form.append("duration", duration);
-          if (thumb) form.append("preview", thumb, "preview.jpg");
-          const request = xhr = new XMLHttpRequest();
-          request.open("POST", pb.buildURL("/api/media/" + topic));
-          request.setRequestHeader("Authorization", pb.authStore.token);
-          request.responseType = "json";
-          let saving = false, loaded = 0;
-          function watch() {
-            clearTimeout(timer);
-            timer = setTimeout(() => {
-              const error = Error(saving ? "Server did not confirm the upload. Tap retry." : "Upload stalled. Tap retry.");
-              reject(error);
-              request.abort();
-            }, saving ? 90000 : 20000);
-          }
-          function progress(label) {
-            item.progress = label;
-            item.label.textContent = item.progress;
-            watch();
-          }
-          request.upload.onprogress = e => {
-            if (e.loaded <= loaded || saving) return;
-            loaded = e.loaded;
-            progress(e.lengthComputable ? Math.floor(100 * loaded / e.total) + "%" : "Uploading");
-          };
-          request.upload.onload = () => { saving = true; progress("Saving"); };
-          request.onloadend = () => {
-            clearTimeout(timer);
-            if (request.status === 200 && request.response?.id) resolve(request.response);
-            else {
-              const error = Error(request.response?.message || (request.status
-                ? "Upload failed (HTTP " + request.status + "). Tap retry."
-                : "Upload interrupted. Tap retry."));
-              reject(error);
-            }
-          };
-          request.send(form);
-          watch();
-        });
-      }
-      item.start();
-    }
-  };
+  picker.onchange = () => addMedia(Array.from(picker.files), topic, selected, redraw, signal);
   picker.click();
+}
+
+export function addMedia(files, topic, selected, redraw, signal) {
+  if (signal.aborted) return;
+  const limitError = mediaLimitError(selected, files);
+  if (limitError) return report(Error(limitError));
+  for (const file of files) {
+    const video = /\.(mp4|m4v|mov|webm)$/i.test(file.name);
+    const limit = video ? 250 : 10;
+    if (!formats.test(file.name) || file.size > limit * 1048576 || !file.size) {
+      report(Error(file.name + ": choose a supported photo up to 10 MB or video up to 250 MB."));
+      continue;
+    }
+    const key = crypto.randomUUID();
+    const item = { type: video ? "video" : "photo", key, url: URL.createObjectURL(file), name: file.name, size: file.size };
+    selected.set(key, item);
+    let xhr, timer, prepared, reader;
+    const controller = new AbortController();
+    const active = () => !controller.signal.aborted && selected.has(key);
+    item.dispose = () => {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      clearTimeout(timer);
+      reader?.abort();
+      xhr?.abort();
+      prepared = undefined;
+      if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
+      URL.revokeObjectURL(item.url);
+      signal.removeEventListener("abort", item.dispose);
+      window.removeEventListener("pagehide", onHide);
+    };
+    function onHide(event) {
+      if (!event.persisted) item.dispose();
+    }
+    window.addEventListener("pagehide", onHide);
+    signal.addEventListener("abort", item.dispose, { once: true });
+    item.start = () => {
+      item.error = "";
+      item.progress = "Queued";
+      redraw();
+      uploadQueue = uploadQueue.then(sendFile).catch(report);
+    };
+    async function sendFile() {
+      if (!active()) return;
+      item.progress = "Preparing";
+      redraw();
+      try {
+        if (!prepared) {
+          // Read small videos once so seeking and uploading don't compete for a mobile picker file.
+          let original = file;
+          if (video && file.size <= 16 * 1048576) {
+            const bytes = await new Promise((resolve, reject) => {
+              reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = () => reject(reader.error);
+              reader.onabort = () => reject(controller.signal.reason);
+              reader.readAsArrayBuffer(file);
+            }).finally(() => { reader = undefined; });
+            if (!active()) return;
+            original = new Blob([bytes], { type: file.type });
+            URL.revokeObjectURL(item.url);
+            item.url = URL.createObjectURL(original);
+          }
+          const metadata = await thumbnail(item.url, video, controller.signal).catch(() => ({}));
+          if (!active()) return;
+          prepared = { original, ...metadata };
+          if (metadata.thumb) item.thumbUrl = URL.createObjectURL(metadata.thumb);
+        }
+        Object.assign(item, await upload());
+      } catch (error) {
+        if (!active()) return;
+        item.error = error.message;
+        report(error);
+      }
+      if (active()) redraw();
+    }
+    function upload() {
+      return new Promise((resolve, reject) => {
+        const { original, thumb, width, height, duration } = prepared;
+        item.progress = "0%";
+        redraw();
+        const form = new FormData();
+        form.append("original", original, file.name);
+        if (width && height) { form.append("width", width); form.append("height", height); }
+        if (duration) form.append("duration", duration);
+        if (thumb) form.append("preview", thumb, "preview.jpg");
+        const request = xhr = new XMLHttpRequest();
+        request.open("POST", pb.buildURL("/api/media/" + topic));
+        request.setRequestHeader("Authorization", pb.authStore.token);
+        request.responseType = "json";
+        let saving = false, loaded = 0;
+        function watch() {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            const error = Error(saving ? "Server did not confirm the upload. Tap retry." : "Upload stalled. Tap retry.");
+            reject(error);
+            request.abort();
+          }, saving ? 90000 : 20000);
+        }
+        function progress(label) {
+          item.progress = label;
+          item.label.textContent = item.progress;
+          watch();
+        }
+        request.upload.onprogress = e => {
+          if (e.loaded <= loaded || saving) return;
+          loaded = e.loaded;
+          progress(e.lengthComputable ? Math.floor(100 * loaded / e.total) + "%" : "Uploading");
+        };
+        request.upload.onload = () => { saving = true; progress("Saving"); };
+        request.onloadend = () => {
+          clearTimeout(timer);
+          if (request.status === 200 && request.response?.id) resolve(request.response);
+          else {
+            const error = Error(request.response?.message || (request.status
+              ? "Upload failed (HTTP " + request.status + "). Tap retry."
+              : "Upload interrupted. Tap retry."));
+            reject(error);
+          }
+        };
+        request.send(form);
+        watch();
+      });
+    }
+    item.start();
+  }
 }
 
 async function seekPreview(video, time, signal) {
@@ -258,7 +259,8 @@ export function mediaCard(item, observer) {
     } catch { /* Storage can be disabled. */ }
   }
 
-  const preview = item.preview || (item.type === "photo" && item.original);
+  const animate = /\.gif$/i.test(item.original) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const preview = animate ? item.original : item.preview || (item.type === "photo" && item.original);
   const key = item.id + "/" + preview;
   // A CSS animation would restart when the thread reattaches this card.
   function reveal() {

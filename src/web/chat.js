@@ -1,4 +1,5 @@
-import { chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery } from "./media.js";
+import { addMedia, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery } from "./media.js";
+import { createComposer, composerText } from "./composer.js";
 import { connectionService } from "../services/connectionService.js";
 import { messageService as messages } from "../services/messageService.js";
 import { topicService as topics } from "../services/topicService.js";
@@ -56,11 +57,9 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   const pendingReactions = new Map();
   const pendingEdits = new Map();
   let pendingPin = false;
-  const text = el("textarea", "");
-  text.rows = 1;
-  text.placeholder = text.ariaLabel = "Message";
-  text.value = await messages.getDraft(id);
+  const draft = await messages.getDraft(id);
   if (signal.aborted) return;
+  const text = createComposer(draft, files => addMedia(files, id, selected, drawTray, signal), report);
   const context = el("div", "row composer-reply");
   context.hidden = true;
   context.addEventListener("pointerdown", (event) => {
@@ -87,7 +86,9 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   const selected = new Map();
   let checking = false;
   function updateSend() {
-    send.disabled = checking || [...selected.values()].some(t => !t.id) || (!text.value.trim() && !selected.size);
+    const value = composerText(text);
+    text.classList.toggle("empty", !value);
+    send.disabled = checking || [...selected.values()].some(t => !t.id) || (!value.trim() && !selected.size);
   }
   function drawTray() {
     tray.replaceChildren();
@@ -158,10 +159,9 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       finally { checking = false; updateSend(); }
     }
     report();
-    const body = text.value;
+    const body = composerText(text);
     const replyToMessageId = reply;
-    text.value = "";
-    resizeComposer();
+    text.replaceChildren();
     messages.clearDraft(id).catch(report);
     clearReply();
     const ready = attachments.map(t => {
@@ -180,14 +180,9 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   send.addEventListener("pointerdown", (event) => {
     if (document.activeElement === text) event.preventDefault();
   });
-  function resizeComposer() {
-    text.style.height = "auto";
-    text.style.height = `${text.scrollHeight}px`;
-  }
   text.oninput = () => {
     updateSend();
-    resizeComposer();
-    messages.saveDraft(id, text.value).catch(report);
+    messages.saveDraft(id, composerText(text)).catch(report);
   };
 
   function messageLabel(m) {
@@ -727,8 +722,6 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     ),
   );
   const chatWindow = app.querySelector(".chat");
-  resizeComposer();
-  window.addEventListener("resize", resizeComposer, { signal });
   if (viewport) {
     const resizeChat = () => {
       const height = thread.clientHeight;
