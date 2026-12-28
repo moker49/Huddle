@@ -2,6 +2,7 @@ import { app, button, confirmDialog, confirmDiscardChanges, dismissOnBackdrop, e
 import { pb, request } from "../services/pocketbase.js";
 import { mapPocketBaseMessage } from "../services/messageService.js";
 import { addMedia } from "./media.js";
+import { onKeyboardImage } from "./native.js";
 import { bases, identity, original, paint, scene } from "./canvasScene.js";
 
 export function supportsCanvas(m) {
@@ -209,6 +210,29 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       else add({text:value,color});
     }
     cancelText = () => finish(false);
+    onKeyboardImage(field, async file => {
+      // Canvas layers are still images. Flatten animated keyboard stickers.
+      if (file.type === "image/gif" || file.type === "image/webp") {
+        try {
+          const bitmap = await createImageBitmap(file);
+          const canvas = document.createElement("canvas");
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          canvas.getContext("2d").drawImage(bitmap, 0, 0);
+          bitmap.close();
+          const png = await new Promise(resolve => canvas.toBlob(resolve));
+          if (!png) throw Error();
+          file = new File([png], "sticker.png", { type: "image/png" });
+        } catch {
+          if (field.isConnected) field.setCustomValidity("Could not open sticker.");
+          field.reportValidity();
+          return;
+        }
+      }
+      if (!field.isConnected) return;
+      finish(true);
+      insert([file]);
+    });
     writingId = layer?.id;
     draw();
     field.oninput = resizeText;

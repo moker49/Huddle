@@ -1,0 +1,2 @@
+-keep public class org.efren.huddle.MainActivity { public <init>(); }
+-dontwarn org.jetbrains.annotations.**

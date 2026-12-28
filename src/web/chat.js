@@ -1,5 +1,6 @@
 import { addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery } from "./media.js";
 import { createComposer, composerText } from "./composer.js";
+import { onKeyboardImage } from "./native.js";
 import { connectionService } from "../services/connectionService.js";
 import { messageService as messages } from "../services/messageService.js";
 import { topicService as topics } from "../services/topicService.js";
@@ -214,6 +215,22 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     }
     return !lines.length || confirmDialog("Member access", lines.join(" "), "Send anyway");
   }
+  onKeyboardImage(text, file => {
+    const upload = new Map();
+    const replyTo = reply;
+    addMedia([file], id, upload, () => {
+      const item = upload.values().next().value;
+      if (!item || (!item.id && !item.error)) return;
+      upload.clear();
+      if (item.error) {
+        item.dispose();
+        report(Error("Sticker was not sent. Choose it again to retry."));
+        return;
+      }
+      if (reply === replyTo) clearReply();
+      enqueue("", [item], replyTo);
+    }, signal);
+  });
   const send = el("button", "tool primary", icon("send"));
   send.title = send.ariaLabel = "Send";
   send.onclick = async () => {
@@ -235,17 +252,20 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     text.replaceChildren();
     messages.clearDraft(id).catch(report);
     clearReply();
+    selected.clear();
+    drawTray();
+    enqueue(body, attachments, replyToMessageId);
+  };
+  function enqueue(body, attachments, replyToMessageId) {
     const ready = attachments.map(t => {
       if (t.type === "giphy") return t;
       if (!t.key) return t;
       t.dispose();
       return { type: t.type, id: t.id, original: t.original, preview: t.preview, width: t.width, height: t.height, duration: t.duration };
     });
-    selected.clear();
-    drawTray();
     outbox.enqueue(user.id, { topicId: id, attachments: ready, body: body.trim(), simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
     thread.scrollTop = thread.scrollHeight;
-  };
+  }
   updateSend();
 
   // Keep the focused composer active during a touch or mouse press.

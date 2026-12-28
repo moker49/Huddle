@@ -1,3 +1,4 @@
+import "./native.js";
 import { userService } from "../services/userService.js";
 import { topicService } from "../services/topicService.js";
 import { messageService } from "../services/messageService.js";
