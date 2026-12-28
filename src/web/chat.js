@@ -103,7 +103,13 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       });
       if (t.key) { tray.append(mediaChip(t, remove)); continue; }
       if (t.type === "giphy") {
-        tray.append(el("div", "row attachment-chip", icon("file-gif-box"), el("span", "", "GIF"), remove));
+        const preview = el("img", "");
+        preview.alt = "";
+        preview.referrerPolicy = "no-referrer";
+        const chip = el("div", "media-chip", icon("file-gif-box"), preview, remove);
+        preview.onerror = () => preview.remove();
+        preview.src = t.poster;
+        tray.append(chip);
         continue;
       }
       tray.append(el("div", "row attachment-chip", icon(t.icon || "forum"), el("span", "", t.title), remove));
@@ -117,6 +123,33 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     });
     return labels.join(", ") + (ids.length > 3 ? " +" + (ids.length - 3) : "");
   }
+  function gifCard(id) {
+    const frame = el("div", "giphy-frame");
+    const attribution = Object.assign(el("img", "giphy-attribution"), {
+      src: "/giphy-attribution.png", alt: "Powered By GIPHY",
+    });
+    const card = el("div", "giphy-message", frame, attribution);
+    card.style.visibility = "hidden";
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    function reveal(content) {
+      if (signal.aborted || !card.isConnected) return;
+      frame.replaceChildren(content);
+      card.style.visibility = "";
+      if (!reduced) card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
+    }
+    const unavailable = () => reveal("GIF unavailable");
+    getGiphy(id, signal).then(item => {
+      if (signal.aborted || !card.isConnected) return;
+      const image = el("img", "");
+      image.alt = item.title || "GIF";
+      image.referrerPolicy = "no-referrer";
+      image.onload = () => reveal(image);
+      image.onerror = unavailable;
+      image.src = (reduced ? item.images.fixed_width_still : item.images.fixed_width).url;
+    }).catch(unavailable);
+    return card;
+  }
+
   function linkCard(t) {
     if (t.backlink) {
       const style = "huddle-link reply-preview backlink";
@@ -624,24 +657,14 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
           for (const t of m.attachments) {
             let card;
             if (t.type === "huddle") card = linkCard(t);
-            else if (t.type === "giphy") {
-              card = el("div", "giphy-message", el("span", "", "Loading GIF..."));
-              getGiphy(t.id, signal).then(item => {
-                if (!card.isConnected || signal.aborted) return;
-                const image = el("img", "");
-                image.alt = item.title || "GIF";
-                image.referrerPolicy = "no-referrer";
-                image.onerror = () => card.replaceChildren("GIF unavailable");
-                image.src = matchMedia("(prefers-reduced-motion: reduce)").matches ? item.images.fixed_width_still.url : item.images.fixed_width.url;
-                card.replaceChildren(image, Object.assign(el("img", "giphy-attribution"), { src: "/giphy-attribution.png", alt: "Powered By GIPHY" }));
-              }).catch(() => { if (card.isConnected) card.replaceChildren("GIF unavailable"); });
-            }
             else {
-              const key = JSON.stringify([t.id, t.type, t.original, t.preview, t.expired, t.duration]);
+              const key = t.type === "giphy"
+                ? JSON.stringify([t.id, t.type, m.id])
+                : JSON.stringify([t.id, t.type, t.original, t.preview, t.expired, t.duration]);
               currentMedia.add(key);
               card = mediaCards.get(key);
               if (!card) {
-                card = mediaCard(t, previews);
+                card = t.type === "giphy" ? gifCard(t.id) : mediaCard(t, previews);
                 mediaCards.set(key, card);
               }
             }
@@ -703,7 +726,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       openGifPicker(item => {
         const error = mediaLimitError(selected, [{ size: 0 }]);
         if (error) return report(Error(error));
-        selected.set("giphy:" + item.id, { type: "giphy", id: item.id, analytics: item.analytics });
+        selected.set("giphy:" + item.id, { type: "giphy", id: item.id, poster: item.poster, analytics: item.analytics });
         drawTray();
       }, signal);
     };

@@ -277,9 +277,11 @@ textarea {
 .gif-more { display: flex; align-items: center; justify-content: center; min-height: 1px; color: var(--muted-light); }
 .gif-footer { display: flex; justify-content: space-between; gap: 12px; color: var(--muted-light); font-size: 0.8rem; }
 .gif-footer > :last-child { flex: none; }
-.giphy-message { display: flex; flex-direction: column; align-items: flex-start; max-width: min(100%, 360px); color: var(--muted-light); }
-.giphy-message img { max-width: 100%; border-radius: 12px; }
-.giphy-attribution, .giphy-message img.giphy-attribution { width: 120px; height: auto; border-radius: 0; }
+.giphy-message { width: min(100%, 200px); color: var(--muted-light); }
+.giphy-frame { position: relative; display: grid; place-items: center; aspect-ratio: 1; }
+.giphy-frame img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; border-radius: 12px; }
+.giphy-message .giphy-attribution { display: block; max-width: 100%; }
+.giphy-attribution { width: 120px; height: auto; aspect-ratio: 641 / 85; border-radius: 0; }
 .emoji-scroll { overflow: auto; flex: 1; min-height: 0; }
 .emoji-canvas { position: relative; }
 .emoji-category, .emoji-row { position: absolute; left: 0; right: 0; }
