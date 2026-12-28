@@ -10,6 +10,8 @@ export function openGifPicker(attach, signal) {
   const search = input("Search GIFs", "", "search");
   search.autocomplete = "off";
   const grid = el("div", "gif-grid");
+  const columns = [el("div", "gif-column"), el("div", "gif-column")];
+  grid.append(...columns);
   const more = el("div", "gif-more");
   const scroll = el("div", "gif-scroll", grid, more);
   const status = el("span", "");
@@ -44,7 +46,7 @@ export function openGifPicker(attach, signal) {
       if (img.src !== item.url && !still) img.src = item.url;
       else {
         tile.remove();
-        if (!grid.childElementCount && !listing) {
+        if (!grid.querySelector(".gif-tile") && !listing) {
           paging.unobserve(more);
           more.textContent = "Couldn't load previews. Try another search.";
         }
@@ -52,7 +54,7 @@ export function openGifPicker(attach, signal) {
     };
     img.src = still ? item.poster : item.preview;
     tile.append(img);
-    grid.append(tile);
+    columns[columns[0].offsetHeight <= columns[1].offsetHeight ? 0 : 1].append(tile);
   }
 
   async function load() {
@@ -89,7 +91,7 @@ export function openGifPicker(attach, signal) {
     cancel();
     query = search.value.trim();
     status.textContent = query ? "" : "Trending";
-    grid.replaceChildren();
+    columns.forEach(column => column.replaceChildren());
     displayed = 0;
     page = 0;
     scroll.scrollTop = 0;
