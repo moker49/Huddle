@@ -25,7 +25,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const undo = [], redo = [];
   const controller = new AbortController();
   const {signal} = controller;
-  const uploads = new Map(), local = new Map();
+  const uploads = new Map(), local = new Map(), stickerFiles = new Map();
   let saving = false, committed = false, leaseWarning = "";
   const dialog = el("dialog","canvas-editor");
   const stage = el("canvas","canvas-workspace");
@@ -53,7 +53,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const current = () => layers.find(l => l.id === selected && mine(l));
   const snapshot = () => ({layers:structuredClone(layers),selected});
   const changed = () => JSON.stringify(layers) !== JSON.stringify(initial);
-  const busy = () => [...uploads.values()].some(item => !item.id);
+  const busy = () => uploads.size > 0 || layers.some(l => stickerFiles.get(l.file?.id) === null);
   function record(before) {
     if (JSON.stringify(before.layers) !== JSON.stringify(layers)) {
       undo.push(before);
@@ -210,28 +210,9 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       else add({text:value,color});
     }
     cancelText = () => finish(false);
-    onKeyboardImage(field, async file => {
-      // Canvas layers are still images. Flatten animated keyboard stickers.
-      if (file.type === "image/gif" || file.type === "image/webp") {
-        try {
-          const bitmap = await createImageBitmap(file);
-          const canvas = document.createElement("canvas");
-          canvas.width = bitmap.width;
-          canvas.height = bitmap.height;
-          canvas.getContext("2d").drawImage(bitmap, 0, 0);
-          bitmap.close();
-          const png = await new Promise(resolve => canvas.toBlob(resolve));
-          if (!png) throw Error();
-          file = new File([png], "sticker.png", { type: "image/png" });
-        } catch {
-          if (field.isConnected) field.setCustomValidity("Could not open sticker.");
-          field.reportValidity();
-          return;
-        }
-      }
-      if (!field.isConnected) return;
+    onKeyboardImage(field, file => {
       finish(true);
-      insert([file]);
+      insertSticker(file);
     });
     writingId = layer?.id;
     draw();
@@ -251,6 +232,60 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     fit();
     field.focus({preventScroll:true});
     field.setSelectionRange(field.value.length,field.value.length);
+  }
+  // Keep a stable local ID through transforms and undo/redo. Resolve it
+  // to the uploaded file only when serializing the final composition.
+  async function insertSticker(file) {
+    if (saving || signal.aborted) return;
+    if (layers.length + uploads.size >= 32) {
+      status.textContent = "Up to 32 layers";
+      return;
+    }
+    const id = crypto.randomUUID();
+    const url = URL.createObjectURL(file);
+    local.set(id, url);
+    stickerFiles.set(id, null);
+    signal.addEventListener("abort", () => URL.revokeObjectURL(url), {once:true});
+    add({file:{id}});
+    function fail() {
+      if (signal.aborted) return;
+      local.delete(id);
+      stickerFiles.delete(id);
+      URL.revokeObjectURL(url);
+      const keep = layer => layer.file?.id !== id;
+      layers = layers.filter(keep);
+      for (const state of [...undo, ...redo, beforeGesture].filter(Boolean))
+        state.layers = state.layers.filter(keep);
+      if (!current()) selected = undefined;
+      update();
+      status.textContent = "Sticker upload failed. Choose it again to retry.";
+    }
+    try {
+      // Flatten animated keyboard images without blocking the first draw.
+      if (file.type === "image/gif" || file.type === "image/webp") {
+        const bitmap = await createImageBitmap(file);
+        const canvas = document.createElement("canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext("2d").drawImage(bitmap, 0, 0);
+        bitmap.close();
+        const png = await new Promise(resolve => canvas.toBlob(resolve));
+        if (!png) throw Error();
+        file = new File([png], "sticker.png", { type: "image/png" });
+      }
+      if (signal.aborted) return;
+      const upload = new Map();
+      addMedia([file], key.topicId, upload, () => {
+        const item = upload.values().next().value;
+        if (!item || (!item.error && !item.id)) return;
+        upload.clear();
+        item.dispose();
+        if (item.error) return fail();
+        stickerFiles.set(id, {id:item.id,width:item.width,height:item.height,original:item.original});
+        update();
+      }, signal);
+      if (!upload.size) fail();
+    } catch { fail(); }
   }
   function insert(files) {
     if (!files.length || saving) return;
@@ -375,7 +410,9 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     dialog.querySelector("header").inert = true;
     try {
       if (!await renew(true) || signal.aborted) return;
-      await request("canvas-save",{...session,layers});
+      const resolved = layers.map(layer => stickerFiles.has(layer.file?.id)
+        ? {...layer, file:stickerFiles.get(layer.file.id)} : layer);
+      await request("canvas-save",{...session,layers:resolved});
       committed = true;
       dialog.close();
     } catch (error) { leaseWarning = error.message; }

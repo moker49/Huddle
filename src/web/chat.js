@@ -216,21 +216,46 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     }
     return !lines.length || confirmDialog("Member access", lines.join(" "), "Send anyway");
   }
+  const uploadingStickers = new Map();
+  const mediaKey = t => JSON.stringify([t.id, t.type, t.original, t.preview || "", !!t.expired, t.duration || 0]);
   onKeyboardImage(text, file => {
     if (file.type === "image/gif") return attachFiles([file]);
     const upload = new Map();
     const replyTo = reply;
     addMedia([file], id, upload, () => {
       const item = upload.values().next().value;
-      if (!item || (!item.id && !item.error)) return;
+      if (!item) return;
+      if (!item.id && !item.error) {
+        if (uploadingStickers.has(item.key)) return;
+        const attachment = {id:item.key, type:"photo", original:file.name};
+        const card = el("button", "media-card sticker");
+        const image = new Image();
+        image.alt = "Sticker";
+        image.onload = () => card.style.setProperty("--ratio", image.naturalWidth / image.naturalHeight);
+        image.src = item.url;
+        card.append(image);
+        mediaCards.set(mediaKey(attachment), card);
+        uploadingStickers.set(item.key, {
+          id:item.key, kind:"user", status:"sending", body:"", createdAt:new Date().toISOString(),
+          authorId:user.id, authorName:user.displayName, replyToMessageId:replyTo, attachments:[attachment],
+        });
+        clearReply();
+        renderPage(lastPage);
+        thread.scrollTop = thread.scrollHeight;
+        return;
+      }
       upload.clear();
+      const pending = uploadingStickers.get(item.key);
+      uploadingStickers.delete(item.key);
       if (item.error) {
         item.dispose();
+        renderPage(lastPage);
         report(Error("Sticker was not sent. Choose it again to retry."));
         return;
       }
       rememberSticker(item.id);
-      if (reply === replyTo) clearReply();
+      const card = mediaCards.get(mediaKey(pending.attachments[0]));
+      if (card) mediaCards.set(mediaKey(item), card);
       enqueue("", [item], replyTo);
     }, signal);
   });
@@ -630,6 +655,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   signal.addEventListener("abort", () => clearTimeout(archiveTimer));
   function renderPage(sourcePage, older = false) {
     const page = { ...sourcePage, messages: outbox.merge(user.id, id, sourcePage.messages).map((message) => ({ ...message, ...pendingEdits.get(message.id) })) };
+    page.messages.push(...uploadingStickers.values());
     const unreadRoot = page.messages.find(m => m.id === initialUnreadId)?.galleryRoot || initialUnreadId;
     page.messages = groupGalleries(page.messages);
     const byId = new Map(page.messages.map((m) => [m.id, m]));
@@ -765,7 +791,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             else {
               const key = t.type === "giphy"
                 ? JSON.stringify([t.id, t.type, m.id, t.url, t.poster, t.ratio])
-                : JSON.stringify([t.id, t.type, t.original, t.preview, t.expired, t.duration]);
+                : mediaKey(t);
               currentMedia.add(key);
               card = mediaCards.get(key);
               if (!card) {
@@ -781,7 +807,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             else gallery.append(card);
           }
           if (media.length) entry.append(gallery);
-          bindMediaViewer(entry, m.attachments, signal);
+          if (!uploadingStickers.has(m.id)) bindMediaViewer(entry, m.attachments, signal);
         }
         if (m.status === "failed") {
           if (m.clientRequestId) entry.append(el("div", "row message-send-status", icon("subdirectory-arrow-right"), button("Try again", () => outbox.retry(m.id), null, "message-send-retry")));

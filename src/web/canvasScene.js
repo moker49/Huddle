@@ -38,6 +38,7 @@ function textBox(text) {
 // All clients use the same logical coordinates. Only the final viewport fit changes.
 export function scene(message, redraw, local = new Map()) {
   const pictures = new Map(), labels = new Map();
+  const pending = new Set();
   const photo = message.attachments[0];
   let photoSize = photo && isSticker(photo) ? 144 : 320;
   function label(text) {
@@ -48,15 +49,20 @@ export function scene(message, redraw, local = new Map()) {
     if (!pictures.has(file.id)) {
       const img = new Image();
       pictures.set(file.id,img);
+      pending.add(file.id);
+      function settled() {
+        pending.delete(file.id);
+        redraw();
+      }
       img.onload = () => {
         if (file === photo && isSticker(file, img)) photoSize = 144;
-        redraw();
+        settled();
       };
-      img.onerror = redraw;
+      img.onerror = settled;
       if (local.has(file.id)) img.src = local.get(file.id);
       else fileUrl(file,file.original).then(url => { img.src = url; }).catch(() => {
         pictures.set(file.id,null);
-        redraw();
+        settled();
       });
     }
     return pictures.get(file.id);
@@ -86,7 +92,7 @@ export function scene(message, redraw, local = new Map()) {
     }
     return {boxes,left,top,width:right-left,height:bottom-top};
   }
-  return {layout};
+  return {layout, get ready() { return !pending.size; }};
 }
 
 export function paint(canvas, boxes, zoom, x, y, selected) {
@@ -136,24 +142,26 @@ export function composition(message, signal, previews) {
   card.append(canvas);
   // Reserve the cropped space before fetching the protected images.
   const model = scene(message,draw);
+  const hasImages = message.attachments.length || message.canvas.some(l => l.file);
   function draw() {
     if (signal.aborted) return;
     const {boxes,left,top,width,height} = model.layout(message.canvas);
+    if (!model.ready) return;
+    canvas.style.aspectRatio = "";
     const zoom = Math.min(3,2048/Math.max(width,height));
     canvas.width = Math.ceil(width*zoom);
     canvas.height = Math.ceil(height*zoom);
     card.style.width = "min(100%, 390px, " + Math.ceil(width) + "px)";
     paint(canvas,boxes,zoom,-left*zoom,-top*zoom);
+    if (hasImages && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+      canvas.animate([{opacity:0},{opacity:1}], {duration:140,easing:"ease-out"});
     canvas.dispatchEvent(new Event("paint"));
   }
-  if (message.attachments.length || message.canvas.some(l => l.file)) {
+  if (hasImages) {
     const bounds = model.layout(message.canvas,true);
     card.style.width = "min(100%, 390px, " + Math.ceil(bounds.width) + "px)";
     canvas.style.aspectRatio = bounds.width + "/" + bounds.height;
-    card.loadPreview = () => {
-      canvas.style.aspectRatio = "";
-      draw();
-    };
+    card.loadPreview = draw;
     previews.observe(card);
   } else draw();
   return card;
