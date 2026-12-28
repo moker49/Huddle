@@ -1,0 +1,320 @@
+import { app, button, confirmDialog, confirmDiscardChanges, dismissOnBackdrop, editTextDialog, el, header, icon, tool } from "./ui.js";
+import { pb, request } from "../services/pocketbase.js";
+import { mapPocketBaseMessage } from "../services/messageService.js";
+import { addMedia } from "./media.js";
+import { bases, identity, original, paint, scene } from "./canvasScene.js";
+
+export function supportsCanvas(m) {
+  const file = m.attachments?.[0];
+  return m.editing !== undefined && !m.status && !m.isDeleted && (!file ? !!m.body :
+    m.attachments.length === 1 && file.type === "photo" && (!file.expired || m.canvas) && !/\.gif$/i.test(file.original));
+}
+
+export async function editCanvas(target, user, route, refresh, setNavigationGuard) {
+  const key = {topicId:target.topicId,messageId:target.id};
+  const opened = await request("canvas-open", key);
+  const session = {...key,token:opened.token,revision:opened.revision};
+  const release = () => request("canvas-release",session).catch(() => {});
+  if (route.aborted) return release();
+  const message = mapPocketBaseMessage(opened.message);
+  const moderator = message.authorId === user.id;
+  const mine = layer => layer.owner === user.id;
+  const initial = message.canvas || bases(message);
+  let layers = structuredClone(initial), selected = layers.find(mine)?.id;
+  const undo = [], redo = [];
+  const controller = new AbortController();
+  const {signal} = controller;
+  const uploads = new Map(), local = new Map();
+  let saving = false, committed = false, leaseWarning = "";
+  const dialog = el("dialog","canvas-editor");
+  const stage = el("canvas","canvas-workspace");
+  const status = el("small","canvas-status");
+  status.ariaLive = "polite";
+  const model = scene(message, draw, local);
+  const save = button("Save",submit,null,"canvas-save");
+  const back = tool("Undo","undo");
+  const forward = tool("Redo","redo");
+  back.onclick = () => travel(undo,redo);
+  forward.onclick = () => travel(redo,undo);
+  const reset = tool("Reset transformation","restore",() => change(() => Object.assign(current(),identity)));
+  const edit = tool("Edit text","pencil",() => textLayer(current()));
+  const picker = el("input","");
+  picker.type = "file";
+  picker.accept = "image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif";
+  picker.multiple = true;
+  picker.onchange = () => insert([...picker.files]);
+  const bar = el("div","row canvas-tools",
+    button("Image",() => { picker.value = ""; picker.click(); },"image-plus"),
+    button("Text",() => textLayer(),"format-text"),
+    button("Layers",list,"layers"),edit,reset);
+  dialog.append(header("Canvas",cancel,back,forward,save),stage,status,bar);
+  dialog.ariaLabel = "Edit canvas";
+  const current = () => layers.find(l => l.id === selected && mine(l));
+  const snapshot = () => ({layers:structuredClone(layers),selected});
+  const changed = () => JSON.stringify(layers) !== JSON.stringify(initial);
+  const busy = () => [...uploads.values()].some(item => !item.id);
+  function record(before) {
+    if (JSON.stringify(before.layers) !== JSON.stringify(layers)) {
+      undo.push(before);
+      if (undo.length > 60) undo.shift();
+      redo.length = 0;
+    }
+    update();
+  }
+  function change(fn) {
+    if (saving) return;
+    const before = snapshot();
+    fn();
+    record(before);
+  }
+  function travel(from,to) {
+    if (saving || !from.length) return;
+    to.push(snapshot());
+    ({layers,selected} = from.pop());
+    update();
+  }
+  function update() {
+    back.disabled = !undo.length;
+    forward.disabled = !redo.length;
+    reset.hidden = !current();
+    edit.hidden = !current()?.text;
+    save.disabled = saving || busy() || !changed();
+    status.textContent = leaseWarning || (current() ? "Drag to move · Pinch and twist to transform" : "Add a layer or select one of yours in Layers");
+    draw();
+  }
+  let zoom = 1;
+  const pointers = new Map();
+  let start, beforeGesture;
+  function draw() {
+    if (!stage.clientWidth || signal.aborted) return;
+    const pixel = Math.min(2,devicePixelRatio);
+    const w = stage.clientWidth, h = stage.clientHeight;
+    stage.width = Math.round(w*pixel);
+    stage.height = Math.round(h*pixel);
+    const {boxes,left,top,width,height} = model.layout(layers);
+    if (w<=32 || h<=32) return;
+    if (!pointers.size) zoom = Math.min((w-32)/Math.max(400,-2*left,2*(left+width)),
+      (h-32)/Math.max(400,-2*top,2*(top+height)));
+    paint(stage,boxes,zoom*pixel,stage.width/2,stage.height/2,pointers.size ? null : selected);
+  }
+  function gesture() {
+    const [a,b=a] = pointers.values();
+    return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(b.x-a.x,b.y-a.y)),a:Math.atan2(b.y-a.y,b.x-a.x)};
+  }
+  const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
+  stage.onpointerdown = e => {
+    if (!current() || saving || e.button || pointers.size >= 2) return;
+    stage.setPointerCapture(e.pointerId);
+    if (!pointers.size) beforeGesture = snapshot();
+    pointers.set(e.pointerId,e);
+    start = {...gesture(),layer:{...current()}};
+    draw();
+  };
+  stage.onpointermove = e => {
+    if (!pointers.has(e.pointerId) || !current()) return;
+    pointers.set(e.pointerId,e);
+    const g = gesture(), l = start.layer;
+    const angle = l.angle + g.a - start.a;
+    const snap = Math.round(angle/(Math.PI/2))*Math.PI/2;
+    Object.assign(current(), {
+      x:clamp(l.x+(g.x-start.x)/zoom,-2048,2048),
+      y:clamp(l.y+(g.y-start.y)/zoom,-2048,2048),
+      scale:clamp(l.scale*g.d/start.d,0.1,5),
+      angle:(Math.abs(angle-snap)<0.06 ? snap : angle)%(2*Math.PI),
+    });
+    draw();
+  };
+  stage.onpointerup = stage.onpointercancel = e => {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pointers.size) start = {...gesture(),layer:{...current()}};
+    else record(beforeGesture);
+  };
+  stage.onwheel = e => {
+    if (!current()) return;
+    e.preventDefault();
+    change(() => {
+      if (e.shiftKey) current().angle += Math.sign(e.deltaY)*Math.PI/36;
+      else current().scale = clamp(current().scale*Math.exp(-e.deltaY/500),0.1,5);
+    });
+  };
+  stage.ondblclick = () => { if (current()?.text) textLayer(current()); };
+  function add(props) {
+    change(() => {
+      selected = crypto.randomUUID();
+      layers.push({id:selected,owner:user.id,name:user.displayName,...identity,...props});
+    });
+  }
+  async function textLayer(layer) {
+    if (!layer && layers.length >= 32) { status.textContent = "Up to 32 layers"; return; }
+    const value = await editTextDialog(layer ? "Edit text" : "Add text",layer?.text || "");
+    if (!value?.trim() || signal.aborted) return;
+    if (value.length > 500) { status.textContent = "Use up to 500 characters"; return; }
+    if (layer) change(() => { layer.text = value.trim(); });
+    else add({text:value.trim()});
+  }
+  function insert(files) {
+    if (!files.length || saving) return;
+    if (files.some(f => !/\.(png|webp|jpe?g|avif|heic|heif)$/i.test(f.name) || !f.size || f.size > 10*1048576)) {
+      status.textContent = "Choose still images up to 10 MB each."; return;
+    }
+    if (layers.length+files.length+uploads.size>32 || files.length+uploads.size>30) { status.textContent = "Up to 32 layers and 30 images per upload"; return; }
+    addMedia(files,key.topicId,uploads,() => {
+      if (signal.aborted) return;
+      for (const [k,item] of uploads) {
+        if (item.error) {
+          uploads.delete(k);
+          item.dispose();
+          update();
+          status.textContent = item.error;
+        } else if (item.id) {
+          uploads.delete(k);
+          const {id,width,height,original} = item;
+          local.set(id,item.url);
+          add({file:{id,width,height,original}});
+        } else {
+          save.disabled = true;
+          status.textContent = "Adding image · " + item.progress;
+        }
+      }
+    },signal);
+  }
+  dialog.onpaste = event => {
+    if (!event.clipboardData.files.length) return;
+    event.preventDefault();
+    insert([...event.clipboardData.files]);
+  };
+  function list() {
+    const sheet = el("dialog","bottom-sheet canvas-layers");
+    sheet.ariaLabel = "Layers";
+    const group = el("div","huddle-group");
+    function reorder(layer,index) {
+      if (!mine(layer) || index < 0 || index >= layers.length) return;
+      change(() => {
+        layers.splice(layers.indexOf(layer),1);
+        layers.splice(index,0,layer);
+      });
+      render();
+    }
+    function render() {
+      group.replaceChildren();
+      const {boxes} = model.layout(layers);
+      for (const layer of [...layers].reverse()) {
+        const index = layers.indexOf(layer);
+        const row = el("div","row item sheet-action");
+        if (selected === layer.id) row.classList.add("chosen");
+        const label = layer.id === "body" ? "Original text" : layer.id === "photo" ? "Original photo" : layer.text || "Image";
+        const choose = button("",() => { selected = layer.id; sheet.close(); update(); },null,"grow canvas-choice");
+        choose.disabled = !mine(layer);
+        const image = boxes[index].img;
+        choose.append(image?.src ? image.cloneNode() : icon(layer.text || layer.id === "body" ? "format-text" : "image"),
+          el("span","grow",el("span","",label),el("small","",mine(layer) ? "You" : layer.name)));
+        if (mine(layer)) {
+          const handle = tool("Drag to reorder","drag-horizontal",() => {});
+          handle.classList.add("layer-grip");
+          handle.onpointerdown = event => {
+            handle.setPointerCapture(event.pointerId);
+            const rows = [...group.children];
+            let destination = index;
+            handle.onpointermove = e => {
+              const nearest = rows.reduce((best,r) => {
+                const distance = node => Math.abs(node.getBoundingClientRect().top + node.offsetHeight/2-e.clientY);
+                return distance(r) < distance(best) ? r : best;
+              });
+              for (const r of rows) r.classList.toggle("drop",r===nearest);
+              destination = layers.length-1-rows.indexOf(nearest);
+            };
+            handle.onpointerup = () => reorder(layer,destination);
+            handle.onpointercancel = render;
+          };
+          const up = tool("Bring forward","chevron-up",() => reorder(layer,index+1));
+          const down = tool("Send backward","chevron-down",() => reorder(layer,index-1));
+          up.disabled = index === layers.length-1;
+          down.disabled = !index;
+          row.append(handle,choose,up,down);
+        } else row.append(icon("lock"),choose);
+        if (!original(layer) && (mine(layer) || moderator)) row.append(tool("Delete layer","delete",() => {
+          change(() => { layers.splice(index,1); if (selected === layer.id) selected = undefined; });
+          render();
+        }));
+        group.append(row);
+      }
+    }
+    const clear = moderator ? "Clear all layers" : "Clear my layers";
+    sheet.append(el("div","sheet-handle"),group,el("div","huddle-group",button(clear,async () => {
+      if (!await confirmDialog(clear+"?",moderator ? "Restore the original message when you save." : "Remove your additions when you save.","Clear")) return;
+      change(() => { layers = moderator ? bases(message) : layers.filter(l => !mine(l)); selected = undefined; });
+      sheet.close();
+    },"delete-sweep","item sheet-action danger")));
+    render();
+    dismissOnBackdrop(sheet);
+    dialog.append(sheet);
+    sheet.onclose = () => sheet.remove();
+    sheet.showModal();
+  }
+  async function renew(reclaim = false) {
+    try {
+      try { await request("canvas-renew",session); }
+      catch (error) {
+        if (!reclaim || signal.aborted) throw error;
+        const reopened = await request("canvas-open",{...key,revision:session.revision});
+        session.token = reopened.token;
+        if (signal.aborted) { await release(); return false; }
+      }
+      leaseWarning = "";
+    } catch (error) {
+      leaseWarning = error.message;
+    }
+    update();
+    return !leaseWarning;
+  }
+  async function submit() {
+    if (busy() || saving || !changed()) return;
+    saving = true;
+    bar.inert = true;
+    dialog.querySelector("header").inert = true;
+    try {
+      if (!await renew(true) || signal.aborted) return;
+      await request("canvas-save",{...session,layers});
+      committed = true;
+      dialog.close();
+    } catch (error) { leaseWarning = error.message; }
+    finally {
+      saving = false;
+      bar.inert = false;
+      dialog.querySelector("header").inert = false;
+      update();
+    }
+  }
+  async function cancel() {
+    if (!saving && (!(busy() || changed()) || await confirmDiscardChanges())) dialog.close();
+  }
+  dialog.oncancel = e => { e.preventDefault(); cancel(); };
+  app.append(dialog);
+  dialog.showModal();
+  const resize = new ResizeObserver(draw);
+  resize.observe(stage);
+  const tick = setInterval(() => { if (!saving) renew(); },15000);
+  window.addEventListener("pagehide", event => {
+    if (event.persisted || saving || committed) return;
+    fetch(pb.buildURL("/api/huddle/canvas-release"), {
+      method:"POST", keepalive:true, headers:{"Content-Type":"application/json", Authorization:pb.authStore.token},
+      body:JSON.stringify(session),
+    }).catch(() => {});
+  },{signal});
+  const close = () => dialog.close();
+  route.addEventListener("abort",close,{once:true});
+  const guard = async () => { await cancel(); return false; };
+  guard.hasChanges = () => dialog.open;
+  setNavigationGuard(guard);
+  dialog.onclose = async () => {
+    route.removeEventListener("abort",close);
+    if (!route.aborted) setNavigationGuard(undefined);
+    clearInterval(tick);
+    resize.disconnect();
+    controller.abort();
+    dialog.remove();
+    if (!committed) await release();
+    if (!route.aborted) refresh();
+  };
+  update();
+}

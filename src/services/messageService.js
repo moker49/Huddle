@@ -378,6 +378,8 @@ export function mapPocketBaseMessage(row) {
     clientRequestId: row.client_request_id ?? undefined,
     body: row.body,
     attachments: row.attachments || [],
+    canvas: row.canvas,
+    editing: row.editing,
     kind: row.kind,
     activityType: row.activity_type ?? undefined,
     authorId: row.author_id ?? undefined,

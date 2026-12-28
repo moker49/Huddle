@@ -18,13 +18,15 @@ import { onDataUpdate, request } from "../services/pocketbase.js";
 import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
 import { openEmojiPicker } from "./emojiPicker.js";
 import { openGifPicker } from "./gifPicker.js";
+import { editCanvas, supportsCanvas } from "./canvasEditor.js";
+import { composition } from "./canvasScene.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
 
-export async function chat({ user, go, signal, connections, openLinkedHuddle, back }, topic) {
+export async function chat({ user, go, signal, connections, openLinkedHuddle, back, setNavigationGuard }, topic) {
   const id = topic.id;
   async function clearNotification() {
     if (document.hidden || !("serviceWorker" in navigator)) return;
@@ -261,6 +263,17 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     return m.body || m.attachments?.map((t) => t.type === "video" ? "Video" : t.type === "photo" ? "Photo" : t.type === "giphy" ? "GIF" : t.title || "Private huddle").join(", ") || "Huddle link";
   }
 
+  function showOriginal(m) {
+    const content = el("div","stack",m.body && el("p","",m.body));
+    if (m.attachments.length) {
+      const gallery = mediaGallery(m.attachments);
+      gallery.append(mediaCard(m.attachments[0],{observe:card => card.loadPreview()}));
+      content.append(gallery);
+      bindMediaViewer(content,m.attachments,signal);
+    }
+    showDialog("Original message",content);
+  }
+  const refreshCanvas = () => load().catch(report);
   let favoritesReady = messages.reactionFavorites().catch(() => []);
   let actionsRequest = 0;
   async function actions(m) {
@@ -324,6 +337,15 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       context.hidden = false;
       text.focus();
     });
+    if (supportsCanvas(m)) {
+      if (m.editing?.until > Date.now()) {
+        const locked = button(m.editing.name + " is editing…", () => {}, "draw","item sheet-action");
+        locked.disabled = true;
+        common.append(locked);
+      } else action(m.canvas ? "Edit canvas" : "Canvas","draw", () =>
+        editCanvas(m,user,signal,refreshCanvas,setNavigationGuard));
+    }
+    if (m.canvas) action("View original","image",() => showOriginal(m));
     if (m.body) action("Copy", "content-duplicate", async () => {
       if (await copyText(m.body)) return;
       const field = el("textarea", "");
@@ -373,7 +395,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   }
 
   function attachMessageActions(entry, message) {
-    const isControl = (event) => event.target.closest("button:not(.bubble, .huddle-link, .media-card, .giphy-frame)");
+    const isControl = (event) => event.target.closest("button:not(.bubble, .huddle-link, .media-card, .giphy-frame, .composition)");
     let timer, start, opened = false;
     const cancel = () => { clearTimeout(timer); timer = undefined; };
     entry.addEventListener("pointerdown", (event) => {
@@ -398,7 +420,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     });
     entry.addEventListener("click", (event) => {
       if (isControl(event)) return;
-      if (event.target.closest(".huddle-link, .media-card, .giphy-frame")) {
+      if (event.target.closest(".huddle-link, .media-card, .giphy-frame, .composition")) {
         if (opened) { event.preventDefault(); event.stopImmediatePropagation(); }
       } else if (event.detail === 0 && !opened) actions(message);
       opened = false;
@@ -580,7 +602,8 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       refreshUnreadBadge();
     }
   }
-  let archiveTimer;
+  let archiveTimer, leaseTimer;
+  signal.addEventListener("abort", () => clearTimeout(leaseTimer));
   signal.addEventListener("abort", () => clearTimeout(archiveTimer));
   function renderPage(sourcePage, older = false) {
     const page = { ...sourcePage, messages: outbox.merge(user.id, id, sourcePage.messages).map((message) => ({ ...message, ...pendingEdits.get(message.id) })) };
@@ -599,6 +622,13 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     }));
     const snapshot = JSON.stringify([page.hasOlderMessages, displayMessages]);
     if (snapshot === renderedPage) return;
+    clearTimeout(leaseTimer);
+    const expiry = Math.min(...displayMessages.map(m => m.editing?.until).filter(t => t > Date.now()));
+    if (Number.isFinite(expiry)) leaseTimer = setTimeout(() => {
+      renderedPage = undefined;
+      if (lastPage) renderPage(lastPage);
+      refreshCanvas();
+    }, Math.max(1000, expiry - Date.now() + 100));
     // Measure before moving existing media cards into the new thread.
     const gap = thread.scrollHeight - thread.scrollTop;
     const follow = !older && gap - thread.clientHeight <= 1;
@@ -659,6 +689,16 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         if (m.id === reply) entry.classList.add("reply-target");
         if (m.id === highlightedMessageId) entry.classList.add("message-highlight");
         if (m === first) entry.append(portrait, heading);
+        const editing = m.editing?.until > Date.now();
+        if (editing || m.canvas) {
+          const badge = tool(editing ? m.editing.name + " is editing" : "View original",
+            editing ? "draw" : "layers", () => editing
+              ? showDialog("Canvas",el("p","",m.editing.name + " is editing this message."))
+              : showOriginal(m));
+          badge.classList.add("canvas-badge");
+          if (editing) badge.classList.add("editing");
+          (m === first ? heading : entry).append(badge);
+        }
         const bubble = button("", () => { }, null, "bubble");
         bubble.id = "msg-" + m.id;
         if (m.id === actionMessageId) bubble.classList.add("message-actions-open");
@@ -678,10 +718,18 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
           }).catch(() => { });
           entry.append(preview);
         }
-        bubble.append(m.isDeleted ? "Message deleted" : m.body);
+        const decorated = m.canvas && !m.isDeleted;
+        bubble.append(m.isDeleted ? "Message deleted" : decorated ? "" : m.body);
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
         entry.append(bubble);
-        if (!m.isDeleted && m.attachments?.length) {
+        if (decorated) {
+          bubble.classList.add("link-only");
+          bubble.ariaLabel = "Message actions";
+          const key = JSON.stringify(["canvas",m.id,m.body,m.canvas,m.attachments]);
+          currentMedia.add(key);
+          if (!mediaCards.has(key)) mediaCards.set(key,composition(m,signal,previews));
+          entry.append(mediaCards.get(key));
+        } else if (!m.isDeleted && m.attachments?.length) {
           if (!m.body) {
             bubble.classList.add("link-only");
             bubble.setAttribute("aria-label", "Message actions");

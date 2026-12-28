@@ -343,6 +343,7 @@ module.exports = function handle(db, me, action, input) {
     }));
   }
   function message(row) {
+    const lease = JSON.parse(row.getString("canvasLease") || "null");
     const gifMedia = JSON.parse(row.getString("giphyMedia") || "[]");
     // User-sent links always have a request ID. Only the generated return
     // links omit it. Determine direction before redacting other users' IDs.
@@ -364,6 +365,8 @@ module.exports = function handle(db, me, action, input) {
       id: row.id,
       huddle_id: topic,
       gallery_root: row.getString("galleryRoot") || null,
+      canvas: JSON.parse(row.getString("canvasData") || "null"),
+      editing: lease && lease.until > Date.now() ? { name:lease.name, until:lease.until } : null,
       body: row.getString("body"),
       attachments: row.getString("deleted") ? [] : attachments.concat(mediaFor(row), JSON.parse(row.getString("giphyIds") || "[]").map((id, i) => ({ type: "giphy", id, ...(gifMedia[i] || {}) }))),
       kind: row.getString("activity") ? "system" : "user",
@@ -378,6 +381,9 @@ module.exports = function handle(db, me, action, input) {
       is_unread: !row.getString("activity") && row.getString("author") !== me && row.getInt("seq") > mine.getInt("readThrough"),
       reactions: Object.values(grouped),
     };
+  }
+  if (action.startsWith("canvas-")) {
+    return require(__hooks + "/canvas.js")({db, row:getMessage(text(input.messageId)), action, input, me, name, check, one, notify, message});
   }
   if (action === "reaction-overview") {
     const target = interactionTarget(text(input.messageId));
@@ -489,7 +495,7 @@ module.exports = function handle(db, me, action, input) {
     if (uploads.length && !body && !reply && !targets.length) {
       const prior = one("messages", "topic={:topic} && seq={:seq} && author={:me} && body='' && deleted='' && reply='' && activity='' && linkedTopics=''",
         {topic, seq:row.getInt("seq") - 1, me});
-      if (prior && prior.getString("stamp").slice(0,16) === row.getString("stamp").slice(0,16) &&
+      if (prior && !prior.getString("canvasData") && !(JSON.parse(prior.getString("canvasLease") || "null")?.until > Date.now()) && prior.getString("stamp").slice(0,16) === row.getString("stamp").slice(0,16) &&
           one("media", "message={:id}", {id:prior.id})) {
         row.set("galleryRoot", prior.getString("galleryRoot") || prior.id);
         db.save(row);
@@ -531,12 +537,18 @@ module.exports = function handle(db, me, action, input) {
       throw new ForbiddenError("Only the author can change this message.");
     check(!row.getString("deleted"), "Message already deleted.");
     if (action === "edit") {
+      check(!(JSON.parse(row.getString("canvasLease") || "null")?.until > Date.now()), "Canvas editing is in progress.");
       check(row.getString("body"), "Cannot edit a media-only message.");
       const body = text(input.body);
       check(body && body.length <= 12000, "Enter a message up to 12000 characters.");
       row.set("body", body);
       row.set("edited", now());
+      row.set("canvasRevision", row.getInt("canvasRevision")+1);
+      row.set("canvasLease", "");
     } else {
+      for (const file of rows("media", "message={:id}", {id:"canvas:"+row.id})) db.delete(file);
+      row.set("canvasData", "");
+      row.set("canvasLease", "");
       for (const part of rows("messages", "topic={:topic} && galleryRoot={:root} && author={:me}", {topic, root:row.id, me})) {
         for (const file of rows("media", "message={:id}", {id:part.id})) db.delete(file);
         part.set("deleted", now());

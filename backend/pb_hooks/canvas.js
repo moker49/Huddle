@@ -1,0 +1,106 @@
+// Called inside the authenticated huddle transaction. Only the editor gets the lease token.
+module.exports = function canvas({db, row, action, input, me, name, check, one, notify, message}) {
+  const author = row.getString("author");
+  const revision = row.getInt("canvasRevision");
+  const lease = JSON.parse(row.getString("canvasLease") || "null");
+  const active = lease && lease.until > Date.now();
+  const owns = lease && lease.person === me && lease.token === input.token;
+  function release() {
+    row.set("canvasLease", "");
+    db.save(row);
+    notify();
+  }
+  if (action === "canvas-release") {
+    if (owns) release();
+    return { released: !!owns };
+  }
+  check(!row.getString("deleted") && !row.getString("activity") && !row.getString("galleryRoot") &&
+    !one("messages", "galleryRoot={:id}", {id:row.id}), "This message cannot be decorated.");
+  if (action === "canvas-open") {
+    check(!active, active ? lease.name + " is editing this canvas." : "Canvas busy.");
+    if (input.revision !== undefined) check(input.revision === revision, "The canvas has changed. Your draft cannot overwrite it.");
+    const original = message(row);
+    const photo = original.attachments[0];
+    check(original.attachments.length <= 1 && (!photo || (photo.type === "photo" && !/\.gif$/i.test(photo.original) && (!photo.expired || original.canvas))) &&
+      (photo || original.body), "Choose a text message or single photo.");
+    const token = $security.randomString(40);
+    row.set("canvasLease", JSON.stringify({person:me, name, token, until:Date.now()+45000}));
+    db.save(row);
+    notify();
+    return {token, revision, message:original};
+  }
+  check(owns && input.revision === revision, "Canvas changed or taken over. Reopen it to edit the latest version.");
+  // An expired token can only renew if no other session has claimed the canvas.
+  if (action === "canvas-renew") {
+    lease.until = Date.now()+45000;
+    row.set("canvasLease", JSON.stringify(lease));
+    db.save(row);
+    if (!active) notify();
+    return {until:lease.until};
+  }
+  check(action === "canvas-save" && active, "Editing session expired. Reconnect and try again.");
+  const old = JSON.parse(row.getString("canvasData") || "[]");
+  const layers = input.layers;
+  check(Array.isArray(layers) && layers.length <= 32, "Use up to 32 layers.");
+  const bases = [];
+  if (row.getString("body")) bases.push("body");
+  if (one("media","message={:id}",{id:row.id})) bases.push("photo");
+  const previous = new Map(old.map(layer => [layer.id, layer]));
+  const seen = new Set();
+  const result = layers.map(l => {
+    check(l && typeof l.id === "string" && !seen.has(l.id), "Invalid layer.");
+    seen.add(l.id);
+    const prior = previous.get(l.id);
+    const base = bases.includes(l.id);
+    const owner = base ? author : prior ? prior.owner : me;
+    const layer = {id:l.id, owner, name:base ? row.getString("authorName") : prior ? prior.name : name};
+    for (const key of ["x","y","scale","angle"]) {
+      check(Number.isFinite(l[key]) && Math.abs(l[key]) <= 4096, "Invalid position.");
+      layer[key] = l[key];
+    }
+    check(l.scale >= 0.1 && l.scale <= 5, "Invalid scale.");
+    if (!base) {
+      check(/^[a-zA-Z0-9-]{8,64}$/.test(l.id), "Invalid layer ID.");
+      if (prior?.file || l.file) {
+        if (prior) {
+          check(prior.file && prior.file.id === l.file?.id, "Cannot replace a saved image.");
+          layer.file = prior.file;
+        } else {
+          const file = one("media", "id={:id} && owner={:me} && topic={:topic} && message=''",
+            {id:l.file.id, me, topic:row.getString("topic")});
+          check(file && file.getString("kind")==="photo" && !/\.gif$/i.test(file.getString("original")), "Image unavailable.");
+          // Separate from the original gallery, but included in media retention and access rules.
+          file.set("message","canvas:"+row.id);
+          db.save(file);
+          layer.file = {id:file.id, original:file.getString("original"),width:file.getInt("width"),height:file.getInt("height")};
+        }
+      } else {
+        check(typeof l.text === "string" && l.text.trim() && l.text.length <= 500, "Enter up to 500 characters.");
+        layer.text = l.text;
+      }
+    }
+    if (owner !== me) {
+      const locked = prior || {x:0,y:0,scale:1,angle:0};
+      check(["x","y","angle","scale","text"].every(key => locked[key] === layer[key]), "Only the layer creator can change it.");
+    }
+    return layer;
+  });
+  check(bases.every(id => seen.has(id)), "Original content cannot be removed.");
+  const fixed = list => list.filter(l => l.owner !== me && seen.has(l.id)).map(l => l.id);
+  const initial = bases.map(id => ({id,owner:author}));
+  check(JSON.stringify(fixed(old.length ? old : initial)) === JSON.stringify(fixed(result)), "Cannot reorder other members' layers.");
+  for (const layer of old) {
+    if (seen.has(layer.id)) continue;
+    check(author === me || layer.owner === me, "Cannot delete this layer.");
+    if (layer.file) {
+      const file = one("media","id={:id} && message={:key}",{id:layer.file.id,key:"canvas:"+row.id});
+      if (file) db.delete(file);
+    }
+  }
+  const pristine = result.length === bases.length && result.every((l,i) =>
+    l.id === bases[i] && !l.x && !l.y && !l.angle && l.scale === 1);
+  row.set("canvasData", pristine ? "" : JSON.stringify(result));
+  row.set("canvasRevision", revision+1);
+  release();
+  return message(row);
+};

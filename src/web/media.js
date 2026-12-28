@@ -114,7 +114,8 @@ export function addMedia(files, topic, selected, redraw, signal) {
         }
         function progress(label) {
           item.progress = label;
-          item.label.textContent = item.progress;
+          if (item.label) item.label.textContent = item.progress;
+          else redraw();
           watch();
         }
         request.upload.onprogress = e => {
@@ -224,7 +225,8 @@ export function mediaChip(item, remove) {
 let token, until, account;
 const recentPreviews = new Map();
 pb.authStore.onChange(() => recentPreviews.clear());
-async function fileUrl(item, name, download = false) {
+export async function fileUrl(item, name, download = false) {
+  if (item.compositionUrl) return item.compositionUrl;
   if (item.type === "giphy") return gifMediaUrl(item, matchMedia("(prefers-reduced-motion: reduce)").matches ? "poster" : "original");
   if (account !== pb.authStore.token || Date.now() >= until || !token) {
     account = pb.authStore.token;
@@ -333,6 +335,15 @@ export function bindMediaViewer(entry, attachments, signal) {
     if (!card || event.defaultPrevented) return;
     const cards = [...entry.querySelectorAll(".media-card, .giphy-frame")];
     view(items, cards.indexOf(card), signal, cards);
+  });
+}
+
+export function viewComposition(canvas, signal) {
+  canvas.toBlob(blob => {
+    if (!blob || signal.aborted) return;
+    const compositionUrl = URL.createObjectURL(blob);
+    const dialog = view([{type:"photo", original:"canvas.png", compositionUrl, width:canvas.width, height:canvas.height}], 0, signal, [canvas]);
+    dialog.addEventListener("close", () => URL.revokeObjectURL(compositionUrl), {once:true});
   });
 }
 
@@ -519,6 +530,7 @@ function view(items, index, signal, cards) {
   app.append(dialog);
   dialog.showModal();
   show(index);
+  return dialog;
 }
 
 function viewerGestures(stage, move, close) {
