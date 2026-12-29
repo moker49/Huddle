@@ -33,7 +33,7 @@ function receive(event) {
   handlers.get(target.field)(new File([bytes], "sticker." + type.slice(6), { type }));
 }
 
-function back() {
+function back(goHome) {
   const dialog = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
   if (dialog) {
     if (dialog.requestClose) dialog.requestClose();
@@ -41,13 +41,18 @@ function back() {
     return true;
   }
   const button = document.querySelector('.attachment-toggle[aria-expanded="true"]') ??
-    document.querySelector('main header button[aria-label="Back"]');
+    document.querySelector('main header button[aria-label="Back"], main > header button[aria-label="Close"]');
+  if (!button && location.pathname !== "/" && document.querySelector('main > header button[aria-label="Menu"]')) {
+    goHome();
+    return true;
+  }
   button?.click();
   return !!button;
 }
 
-if (navigator.userAgent.includes("HuddleAndroid/1") && window === window.top) {
-  window.huddleBack = back;
+export function initNative(goHome) {
+  if (!navigator.userAgent.includes("HuddleAndroid/1") || window !== window.top) return;
+  window.huddleBack = () => back(goHome);
   window.addEventListener("message", event => {
     if ((event.source && event.source !== window) || channel || event.data !== "huddle-native-v1" || !event.ports[0]) return;
     channel = event.ports[0];

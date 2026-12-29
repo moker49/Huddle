@@ -7,7 +7,7 @@ import { app, avatar, button, confirmDiscardChanges, dismissOnBackdrop, el, form
 import { cachedNotificationState, notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 
-export async function profile({ user, go, signal, setNavigationGuard }) {
+export async function profile({ user, go, signal, menuButton, setNavigationGuard }) {
   const complete = hasCompleteLocalIdentity(user);
   let savedName = user.displayName;
   const name = input("Display name", savedName);
@@ -38,7 +38,7 @@ export async function profile({ user, go, signal, setNavigationGuard }) {
   name.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); name.blur(); } });
 
   app.replaceChildren(
-    header("Profile", complete ? () => go("/") : null, save),
+    header("Profile", complete ? menuButton() : null, save),
     el("section", "settings",
       labeledField("Display name", name, { className: "settings-field" }),
       labeledField("Phone number", phone, { className: "settings-field" }),
@@ -92,7 +92,7 @@ async function checkFrontend(loaded) {
   }
 }
 
-export function openDrawer({ user, go, signOut, signal }) {
+export function openDrawer({ user, go, signOut, signal, path: currentPath }) {
   const drawer = el("dialog", "nav-drawer");
   drawer.setAttribute("aria-label", "Main menu");
   let closing;
@@ -113,14 +113,20 @@ export function openDrawer({ user, go, signOut, signal }) {
   }
   async function navigate(path) {
     if (closing || signal.aborted) return;
+    if (path === currentPath) return closeDrawer();
     closeDrawer();
     await go(path);
     if (location.pathname === path) fadeIn(app);
   }
   const edit = tool("Edit profile", "edit", () => navigate("/profile"));
-  const huddles = button("Huddles", closeDrawer, "forum");
-  huddles.setAttribute("aria-current", "page");
-  huddles.autofocus = true;
+  function destination(label, glyph, path) {
+    const item = button(label, () => navigate(path), glyph);
+    if (currentPath === path) {
+      item.setAttribute("aria-current", "page");
+      item.autofocus = true;
+    }
+    return item;
+  }
   const logout = button("Sign out", confirmSignOut, "logout", "drawer-signout");
   drawer.append(
     el("div", "drawer-identity",
@@ -128,11 +134,11 @@ export function openDrawer({ user, go, signOut, signal }) {
       el("div", "drawer-name", el("strong", "", user.displayName), edit),
     ),
     el("nav", "",
-      huddles,
-      button("My Network", () => navigate("/network"), "group"),
-      button("Abandoned Huddles", () => navigate("/abandoned-huddles"), "history"),
+      destination("Huddles", "forum", "/"),
+      destination("My Network", "group", "/network"),
+      destination("Abandoned Huddles", "history", "/abandoned-huddles"),
       el("hr", ""),
-      button("Notifications", () => navigate("/notifications"), "notifications"),
+      destination("Notifications", "notifications", "/notifications"),
     ),
     logout,
   );
@@ -171,7 +177,7 @@ export function openDrawer({ user, go, signOut, signal }) {
   }
 }
 
-export function notifications({ go, signal }) {
+export function notifications({ menuButton, signal }) {
   function switchRow(label, hint) {
     const toggle = document.createElement("input");
     toggle.type = "checkbox";
@@ -246,7 +252,7 @@ export function notifications({ go, signal }) {
   };
   if (signal.aborted) return;
   app.replaceChildren(
-    header("Notifications", () => go("/")),
+    header("Notifications", menuButton()),
     el("section", "settings", deviceSwitch.row, activeSwitch.row, archivedSwitch.row),
   );
   const stopCache = onDataUpdate((action) => {
@@ -255,7 +261,7 @@ export function notifications({ go, signal }) {
   signal.addEventListener("abort", stopCache, { once: true });
 }
 
-export function network({ go, signal, contacts }) {
+export function network({ menuButton, signal, contacts }) {
   const list = el("div", "network-members", el("p", "center", "Loading members…"));
   let current;
   let grid;
@@ -292,6 +298,6 @@ export function network({ go, signal, contacts }) {
     identifier.focus();
   }
   const add = button("Add member", showAddMember, "person_add", "primary fab");
-  app.replaceChildren(header("My Network", () => go("/")), list, add);
+  app.replaceChildren(header("My Network", menuButton()), list, add);
   contacts.showWith(draw);
 }

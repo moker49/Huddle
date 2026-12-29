@@ -1,7 +1,6 @@
 import { watchVisibleChats } from "./chatPrefetch.js";
 import { messageService } from "../services/messageService.js";
 import { memberPicker } from "./memberPicker.js";
-import { openDrawer } from "./profile.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 import { getNotificationPreferences, setNotificationOverride } from "../services/notifications.js";
 import { compareTopics, topicService as topics } from "../services/topicService.js";
@@ -137,7 +136,7 @@ function confirmLeave(topic, onLeave) {
   );
 }
 
-export async function home({ go, user, contacts, filters, signal, signOut, huddles, loadChat }) {
+export async function home({ go, user, contacts, filters, signal, menuButton, huddles, loadChat }) {
   const search = input("Search huddles and members", filters.query, "search");
   const list = el("div", "huddle-list");
   refreshHuddleDates(list, signal);
@@ -304,7 +303,7 @@ export async function home({ go, user, contacts, filters, signal, signOut, huddl
   search.oninput = draw;
   if (signal.aborted) return;
   const bar = el("header", "app-bar",
-    tool("Menu", "menu", () => openDrawer({ user, go, signOut, signal })),
+    menuButton(),
     el("div", "home-search", clearable(search)),
   );
   app.replaceChildren(
@@ -369,7 +368,7 @@ export async function pickHuddle(currentId, connections, signal, select) {
   dialog.showModal();
 }
 
-export async function abandoned({ go, signal }) {
+export async function abandoned({ go, signal, menuButton }) {
   let all = await topics.listAbandonedTopics();
   if (signal.aborted) return;
   const search = input("Search huddles", "", "search");
@@ -391,7 +390,7 @@ export async function abandoned({ go, signal }) {
   }
   search.oninput = draw;
   draw();
-  app.replaceChildren(header("Abandoned Huddles", () => go("/")), clearable(search), list);
+  app.replaceChildren(header("Abandoned Huddles", menuButton()), clearable(search), list);
   const stopCache = onDataUpdate((action) => {
     if (action === "abandoned") topics.listAbandonedTopics().then((items) => {
       if (!signal.aborted) { all = items; draw(); }
@@ -533,8 +532,13 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   date.oninput = updateDateField;
   date.onchange = updateDateField;
   updateDateField();
+  function closeEditor() {
+    // Pop the entry that opened us. Direct links have no in-app return entry.
+    if (history.state?.editor) return history.back();
+    return go(topic ? "/topics/" + topic.id : "/", true);
+  }
   app.replaceChildren(
-    header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), save),
+    header(topic ? topic.title : "New huddle", tool("Close", "close", closeEditor), save),
     el("div", "stack huddle-settings",
       el("div", "huddle-fields-row",
         labeledField("Icon and title", el("div", "huddle-title-control", picker, title), { target: title, className: "huddle-field" }),

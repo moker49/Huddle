@@ -923,6 +923,19 @@ main:has(> .login) {
 .archive-date-clear, .field-clear { position: absolute; right: 0; width: var(--field-leading-width); height: 48px; color: var(--muted-medium); }
 .archive-date-clear { top: 0; }
 .archive-date-calendar[hidden], .archive-date-clear[hidden] { display: none; }
+/* Match the Remix toolbar and frame the editable workspace with the same surface. */
+main:has(> .huddle-settings) > .app-bar::before {
+  background: var(--panel);
+  box-shadow: 0 4px 8px -4px #0007;
+}
+main:has(> .huddle-settings)::after {
+  content: "";
+  position: fixed;
+  inset: auto 0 0;
+  height: var(--safe-bottom, 0px);
+  pointer-events: none;
+  background: var(--panel);
+}
 .huddle-settings {
   height: calc(100dvh - var(--app-bar-height) - 56px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
   min-height: 420px;

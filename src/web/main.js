@@ -1,4 +1,4 @@
-import "./native.js";
+import { initNative } from "./native.js";
 import { userService } from "../services/userService.js";
 import { topicService } from "../services/topicService.js";
 import { messageService, chatPageSize } from "../services/messageService.js";
@@ -11,8 +11,8 @@ import {
   getReloadRouteRecovery,
   lastHuddleRouteStorageKey,
 } from "../features/app/routeRecovery.js";
-import { app, button, el, report } from "./ui.js";
-import { profile, network, notifications } from "./profile.js";
+import { app, button, el, report, tool } from "./ui.js";
+import { profile, network, notifications, openDrawer } from "./profile.js";
 import { home, abandoned, topicForm } from "./topics.js";
 import { disableNotifications, notificationState } from "../services/notifications.js";
 import { startUnreadBadge, stopUnreadBadge } from "../services/unreadBadge.js";
@@ -28,6 +28,7 @@ const loadChat = () => import("./chat.js");
 let session;
 let route;
 let navigationGuard;
+let currentState = history.state;
 let currentUrl = location.pathname + location.search + location.hash;
 let filters = { query: "", selected: [] };
 
@@ -42,12 +43,14 @@ function openLinkedHuddle(id) {
 
 async function go(path, replace = false) {
   if (navigationGuard && !(await navigationGuard())) return;
-  history[replace ? "replaceState" : "pushState"]({}, "", path);
+  const editor = path === "/topics/new" || /^\/topics\/[^/]+\/settings$/.test(path);
+  history[replace ? "replaceState" : "pushState"](editor && !replace ? { editor: true } : {}, "", path);
   return render();
 }
 
 async function render() {
-  linkedFrom = history.state?.linkedFrom;
+  currentState = history.state;
+  linkedFrom = currentState?.linkedFrom;
   route?.abort();
   route = new AbortController();
   const { signal } = route;
@@ -80,7 +83,8 @@ async function render() {
       navigationGuard = guard;
       signal.addEventListener("abort", () => { if (navigationGuard === guard) navigationGuard = undefined; }, { once: true });
     };
-    const ctx = { user, go, signal, filters, signOut, setNavigationGuard };
+    const menuButton = () => tool("Menu", "menu", () => openDrawer({ user, go, signOut, signal, path }));
+    const ctx = { user, go, signal, filters, menuButton, setNavigationGuard };
     if (path === "/profile") return await profile(ctx);
     if (path === "/notifications") return notifications(ctx);
     if (path === "/network") return network({ ...ctx, contacts });
@@ -127,6 +131,8 @@ function setSession() {
   filters = { query: "", selected: [] };
   messageService.setAccountScope(next?.id ?? null);
   if (!next) {
+    // Once signed out, an unsaved profile cannot keep the account screen open.
+    navigationGuard = undefined;
     sessionStorage.removeItem(lastHuddleRouteStorageKey);
     if (location.pathname !== "/auth") return go("/auth", true);
   }
@@ -149,12 +155,15 @@ if (performance.getEntriesByType("navigation")[0]?.type === "reload") {
 window.onpopstate = async () => {
   if (linkedFrom && history.state?.linkOrigin) history.replaceState({ linkOrigin: true }, "", linkedFrom);
   if (!navigationGuard || !navigationGuard.hasChanges()) return render();
-  const target = location.pathname + location.search + location.hash;
-  history.pushState({}, "", currentUrl);
-  if (!(await navigationGuard())) return;
-  history.replaceState({}, "", target);
-  return render();
+  // Keep the editor entry intact while asking. On discard, return to the
+  // actual destination entry so its linked-chat state and Back history survive.
+  history.pushState(currentState, "", currentUrl);
+  const guard = navigationGuard;
+  if (!(await guard()) || guard !== navigationGuard) return;
+  navigationGuard = undefined;
+  history.back();
 };
+initNative(() => go("/", true));
 pb.authStore.onChange(setSession);
 setSession();
 if (pb.authStore.isValid) {
