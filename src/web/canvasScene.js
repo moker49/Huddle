@@ -178,7 +178,7 @@ function remember(key, canvas, width) {
 export function composition(message, signal, previews, key = compositionKey(message)) {
   const canvas = el("canvas","");
   const card = button("", () => viewComposition(canvas,signal),null,"composition");
-  card.ariaLabel = "View canvas";
+  card.ariaLabel = "View remix";
   card.append(canvas);
   const cached = recent.get(key);
   if (cached) {

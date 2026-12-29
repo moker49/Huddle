@@ -49,8 +49,8 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     button("Image",() => { picker.value = ""; picker.click(); },"image-plus"),
     button("Text",() => textLayer(),"format-text"),
     button("Layers",list,"layers"),edit,reset);
-  dialog.append(header("Canvas",cancel,back,forward,save),stage,status,bar);
-  dialog.ariaLabel = "Edit canvas";
+  dialog.append(header("Remix",cancel,back,forward,save),stage,status,bar);
+  dialog.ariaLabel = "Remix";
   const current = () => layers.find(l => l.id === selected && mine(l));
   const snapshot = () => ({layers:structuredClone(layers),selected});
   const changed = () => JSON.stringify(layers) !== JSON.stringify(initial);

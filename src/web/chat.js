@@ -390,10 +390,9 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         const locked = button(m.editing.name + " is editing…", () => {}, "draw","item sheet-action");
         locked.disabled = true;
         common.append(locked);
-      } else action(m.canvas ? "Edit canvas" : "Canvas","draw", () =>
+      } else action("Remix","draw", () =>
         editCanvas(m,user,signal,refreshCanvas,setNavigationGuard));
     }
-    if (m.canvas) action("View original","image",() => showOriginal(m));
     if (m.body) action("Copy", "content-duplicate", async () => {
       if (await copyText(m.body)) return;
       const field = el("textarea", "");
@@ -738,17 +737,19 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         if (m.id === reply) entry.classList.add("reply-target");
         if (m.id === highlightedMessageId) entry.classList.add("message-highlight");
         if (m === first) entry.append(portrait, heading);
-        const editing = m.editing?.until > Date.now();
-        if (editing || m.canvas) {
-          const badge = tool(editing ? m.editing.name + " is editing" : "View original",
-            editing ? "draw" : "layers", () => editing
-              ? showDialog("Canvas",el("p","",m.editing.name + " is editing this message."))
-              : showOriginal(m));
-          badge.classList.add("canvas-badge");
-          if (editing) badge.classList.add("editing");
-          (m === first ? heading : entry).append(badge);
+        const editing = !m.isDeleted && m.editing?.until > Date.now();
+        const inlineEditor = editing && !m.canvas && !m.attachments?.length;
+        let tag;
+        if (editing || (m.canvas && !m.isDeleted)) {
+          const label = editing ? m.editing.name || "Someone" : "Remixed";
+          const description = editing ? label + " is editing this remix." : "Remixed · View original";
+          tag = button("", () => editing
+            ? showDialog("Remix", el("p", "", description))
+            : showOriginal(m), editing ? "draw" : "layers", "remix-tag");
+          tag.ariaLabel = description;
+          tag.append(el("span", "remix-label", label));
         }
-        const bubble = button("", () => { }, null, "bubble");
+        const bubble = inlineEditor ? el("div", "bubble editing-line") : button("", () => { }, null, "bubble");
         bubble.id = "msg-" + m.id;
         if (m.id === actionMessageId) bubble.classList.add("message-actions-open");
         bubble.disabled = m.isDeleted || m.status === "sending" || m.status === "failed";
@@ -768,7 +769,18 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
           entry.append(preview);
         }
         const decorated = m.canvas && !m.isDeleted;
-        bubble.append(m.isDeleted ? "Message deleted" : decorated ? "" : m.body);
+        if (inlineEditor) {
+          const text = el("span", "", m.body);
+          text.tabIndex = 0;
+          text.setAttribute("role", "button");
+          text.onkeydown = event => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              actions(m);
+            }
+          };
+          bubble.append(text, " ", tag);
+        } else bubble.append(m.isDeleted ? "Message deleted" : decorated ? "" : m.body);
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
         entry.append(bubble);
         if (decorated) {
@@ -809,6 +821,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
           if (media.length) entry.append(gallery);
           if (!uploadingStickers.has(m.id)) bindMediaViewer(entry, m.attachments, signal);
         }
+        if (tag && !inlineEditor) entry.append(tag);
         if (m.status === "failed") {
           if (m.clientRequestId) entry.append(el("div", "row message-send-status", icon("subdirectory-arrow-right"), button("Try again", () => outbox.retry(m.id), null, "message-send-retry")));
           else entry.append(el("div", "row message-send-status", el("small", "", "Older message: retry unavailable"), button("Copy text", async () => {
