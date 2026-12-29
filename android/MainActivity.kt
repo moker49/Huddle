@@ -106,8 +106,6 @@ class MainActivity : Activity() {
                 })
                 web.postWebMessage(WebMessage("huddle-native-v1", arrayOf(pair[1])), Uri.parse(HOME))
                 if (insets.isNotEmpty()) send(insets)
-                showLoadedBuild()
-                showLoadedBuild()
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame || isFinishing || isDestroyed) return
@@ -168,25 +166,6 @@ class MainActivity : Activity() {
     private fun loadHome() {
         // Refresh the entry document only. Hashed bundles and media stay cacheable.
         web.loadUrl("$HOME/?launch=${System.currentTimeMillis()}", mapOf("Cache-Control" to "no-cache"))
-    }
-
-    private fun showLoadedBuild() {
-        web.evaluateJavascript("""
-            location.origin === '$HOME' &&
-            document.querySelector('script[type="module"][src^="/assets/index-"]')?.getAttribute('src')
-        """.trimIndent()) { result ->
-            if (isDestroyed || isFinishing) return@evaluateJavascript
-            val build = Regex("""index-([A-Za-z0-9_-]+)\.js""").find(result.orEmpty())?.groupValues?.get(1)
-            if (build == null) {
-                toast("Could not identify the Huddle build")
-                return@evaluateJavascript
-            }
-            val prefs = getPreferences(MODE_PRIVATE)
-            if (prefs.getString("lastBuild", null) != build) {
-                Toast.makeText(this, "Huddle build $build", Toast.LENGTH_LONG).show()
-                prefs.edit().putString("lastBuild", build).apply()
-            }
-        }
     }
 
     private fun readSticker(uri: Uri): String {

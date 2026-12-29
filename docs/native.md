@@ -45,4 +45,4 @@ Chat displays keyboard stickers at up to 144 CSS pixels on their longest side an
 
 Tap Build below Sign out in the drawer. The dialog compares the current document’s JavaScript and stylesheet filenames with a cache-bypassed request for the live homepage. On Android it also reports whether native insets arrived. Load latest performs a fresh navigation when the build differs.
 
-Android 1.1 requests the homepage with a unique launch query and a no-cache header when the activity starts or Retry is tapped. Resuming an existing activity keeps the current page and draft. The WebView still caches media and versioned assets normally. After loading, the shell reads the module filename from the document and shows a native toast the first time it sees each new build.
+Android 1.1 and later request the homepage with a unique launch query and a no-cache header when the activity starts or Retry is tapped. Resuming an existing activity keeps the current page and draft. The WebView still caches media and versioned assets normally. Starting with Android 1.2, launch is silent. The drawer still provides the build check on demand.
