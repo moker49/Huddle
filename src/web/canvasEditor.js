@@ -159,13 +159,14 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     const palette = el("div","canvas-palette");
     palette.setAttribute("role","group");
     palette.ariaLabel = "Text color";
-    let color = layer?.color || "#e0e9e6";
+    const metrics = document.createElement("canvas").getContext("2d");
+    let color = layer?.color;
     function chooseColor(value) {
       color = value;
       field.style.color = color;
       for (const swatch of palette.children) swatch.ariaPressed = String(swatch.value === color);
     }
-    for (const [name,value] of Object.entries({
+    for (const [name,cssColor] of Object.entries({
       Pearl:"hsl(160, 17%, 90%)",
       Black:"hsl(160, 17%, 12%)",
       Red:"#ff6262",
@@ -174,6 +175,10 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       Blue:"#6699ff",
       Violet:"#bd92ff",
     })) {
+      // Normalize opaque HSL and RGB swatches to the hex format PocketBase accepts.
+      metrics.fillStyle = cssColor;
+      const value = metrics.fillStyle;
+      color ??= value;
       const swatch = button("",() => chooseColor(value));
       swatch.ariaLabel = name;
       swatch.value = value;
@@ -186,8 +191,12 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     const overlay = el("div","canvas-writing",el("div","canvas-text-area",field),controls);
     const viewport = window.visualViewport;
     function resizeText() {
+      const style = getComputedStyle(field);
+      metrics.font = style.font;
+      const width = Math.max(...field.value.split("\n").map(line => metrics.measureText(line).width));
+      field.style.width = Math.ceil(width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2) + "px";
       field.style.height = "auto";
-      field.style.height = field.scrollHeight + 1 + "px";
+      field.style.height = field.scrollHeight + "px";
       done.disabled = !field.value.trim();
     }
     function fit() {
@@ -433,7 +442,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   dialog.showModal();
   const resize = new ResizeObserver(draw);
   resize.observe(stage);
-  const tick = setInterval(() => { if (!saving) renew(); },15000);
+  const tick = setInterval(() => { if (!saving) renew(); }, 5000);
   window.addEventListener("pagehide", event => {
     if (event.persisted || saving || committed) return;
     fetch(pb.buildURL("/api/huddle/canvas-release"), {

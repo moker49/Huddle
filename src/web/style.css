@@ -547,10 +547,10 @@ dialog.canvas-editor {
   position: fixed; inset: 0 0 auto; height: 100dvh;
   display: flex; flex-direction: column; background: #10151433;
 }
-.canvas-text-area { flex: 1; min-height: 0; display: grid; place-items: center; grid-template-rows: minmax(0,1fr); }
+.canvas-text-area { flex: 1; min-height: 0; display: grid; place-items: center; grid-template: minmax(0,1fr) / minmax(0,1fr); }
 .canvas-text {
-  width: min(80%, 340px); max-height: 90%; padding: 4px 0;
-  border-radius: 0; border-bottom: 1px solid var(--muted-dark); background: transparent;
+  min-width: calc(1ch + 20px); max-width: min(80%, 360px); max-height: 90%; padding: 4px 10px;
+  border-radius: 8px; background: #808080;
   font: 20px/28px system-ui, sans-serif; text-align: center; caret-color: var(--primary); resize: none;
 }
 .canvas-text-tools { justify-content: space-between; padding: 8px 16px max(8px, env(safe-area-inset-bottom)); }

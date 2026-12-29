@@ -1,6 +1,7 @@
 // Called inside the authenticated huddle transaction. Only the editor gets the lease token.
 module.exports = function canvas({db, row, action, input, me, name, check, one, notify, message}) {
   const maxScale = 20;
+  const leaseMs = 15000;
   const author = row.getString("author");
   const revision = row.getInt("canvasRevision");
   const lease = JSON.parse(row.getString("canvasLease") || "null");
@@ -25,7 +26,7 @@ module.exports = function canvas({db, row, action, input, me, name, check, one, 
     check(original.attachments.length <= 1 && (!photo || (photo.type === "photo" && !/\.gif$/i.test(photo.original) && (!photo.expired || original.canvas))) &&
       (photo || original.body), "Choose a text message or single photo.");
     const token = $security.randomString(40);
-    row.set("canvasLease", JSON.stringify({person:me, name, token, until:Date.now()+45000}));
+    row.set("canvasLease", JSON.stringify({person:me, name, token, until:Date.now()+leaseMs}));
     db.save(row);
     notify();
     return {token, revision, maxScale, message:original};
@@ -33,7 +34,7 @@ module.exports = function canvas({db, row, action, input, me, name, check, one, 
   check(owns && input.revision === revision, "Canvas changed or taken over. Reopen it to edit the latest version.");
   // An expired token can only renew if no other session has claimed the canvas.
   if (action === "canvas-renew") {
-    lease.until = Date.now()+45000;
+    lease.until = Date.now()+leaseMs;
     row.set("canvasLease", JSON.stringify(lease));
     db.save(row);
     if (!active) notify();

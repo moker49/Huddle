@@ -1,5 +1,6 @@
 import { fileUrl, isSticker, viewComposition } from "./media.js";
 import { el, button } from "./ui.js";
+import { pb } from "../services/pocketbase.js";
 
 export const identity = { x:0, y:0, angle:0, scale:1 };
 export const original = layer => layer.id === "body" || layer.id === "photo";
@@ -135,26 +136,77 @@ export function paint(canvas, boxes, zoom, x, y, selected) {
   }
 }
 
-export function composition(message, signal, previews) {
+// Cache only finished pixels, never the card, editor, or its protected layer URLs.
+const recent = new Map();
+const maxPixels = 8 * 1024 * 1024; // Approximately 32 MiB of RGBA pixels.
+let pixels = 0;
+pb.authStore.onChange(() => {
+  recent.clear();
+  pixels = 0;
+});
+
+export function compositionKey(message) {
+  // Background refreshes can reorder object keys or update nonvisual metadata.
+  // Only the ordered layers and the inputs used to paint them affect the pixels.
+  const fileKey = file => file && [file.id,file.original,file.width,file.height,!!file.expired];
+  const layers = message.canvas.map(layer => [
+    layer.id,layer.x,layer.y,layer.scale,layer.angle,layer.text,layer.color,fileKey(layer.file),
+  ]);
+  return JSON.stringify(["canvas",message.id,message.body,layers,fileKey(message.attachments[0])]);
+}
+
+function copyPixels(source, target) {
+  target.width = source.width;
+  target.height = source.height;
+  target.getContext("2d").drawImage(source,0,0);
+}
+
+function remember(key, canvas, width) {
+  const size = canvas.width * canvas.height;
+  if (recent.has(key) || size > maxPixels) return;
+  while (recent.size >= 32 || pixels + size > maxPixels) {
+    const oldest = recent.keys().next().value;
+    pixels -= recent.get(oldest).size;
+    recent.delete(oldest);
+  }
+  const image = document.createElement("canvas");
+  copyPixels(canvas,image);
+  recent.set(key,{image,width,size});
+  pixels += size;
+}
+
+export function composition(message, signal, previews, key = compositionKey(message)) {
   const canvas = el("canvas","");
   const card = button("", () => viewComposition(canvas,signal),null,"composition");
   card.ariaLabel = "View canvas";
   card.append(canvas);
+  const cached = recent.get(key);
+  if (cached) {
+    recent.delete(key);
+    recent.set(key,cached);
+    card.style.width = cached.width;
+    copyPixels(cached.image,canvas);
+    return card;
+  }
   // Reserve the cropped space before fetching the protected images.
   const model = scene(message,draw);
   const hasImages = message.attachments.length || message.canvas.some(l => l.file);
+  let painted = false;
   function draw() {
-    if (signal.aborted) return;
+    if (signal.aborted || painted) return;
     const {boxes,left,top,width,height} = model.layout(message.canvas);
     if (!model.ready) return;
+    painted = true;
     canvas.style.aspectRatio = "";
     const zoom = Math.min(3,2048/Math.max(width,height));
     canvas.width = Math.ceil(width*zoom);
     canvas.height = Math.ceil(height*zoom);
     card.style.width = "min(100%, 390px, " + Math.ceil(width) + "px)";
     paint(canvas,boxes,zoom,-left*zoom,-top*zoom);
+    if (hasImages && boxes.every(box => box.lines || box.img?.naturalWidth))
+      remember(key,canvas,card.style.width);
     if (hasImages && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-      canvas.animate([{opacity:0},{opacity:1}], {duration:140,easing:"ease-out"});
+      canvas.animate([{opacity:0},{opacity:1}], {duration:140,easing:"ease-out",fill:"backwards"});
     canvas.dispatchEvent(new Event("paint"));
   }
   if (hasImages) {

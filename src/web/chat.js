@@ -20,7 +20,7 @@ import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
 import { openEmojiPicker } from "./emojiPicker.js";
 import { openGifPicker } from "./gifPicker.js";
 import { editCanvas, supportsCanvas } from "./canvasEditor.js";
-import { composition } from "./canvasScene.js";
+import { composition, compositionKey } from "./canvasScene.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
@@ -774,9 +774,9 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         if (decorated) {
           bubble.classList.add("link-only");
           bubble.ariaLabel = "Message actions";
-          const key = JSON.stringify(["canvas",m.id,m.body,m.canvas,m.attachments]);
+          const key = compositionKey(m);
           currentMedia.add(key);
-          if (!mediaCards.has(key)) mediaCards.set(key,composition(m,signal,previews));
+          if (!mediaCards.has(key)) mediaCards.set(key,composition(m,signal,previews,key));
           entry.append(mediaCards.get(key));
         } else if (!m.isDeleted && m.attachments?.length) {
           if (!m.body) {
