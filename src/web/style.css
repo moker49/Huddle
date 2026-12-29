@@ -444,7 +444,16 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
   align-items: flex-end;
 }
 .composer-field { position: relative; flex: 1; min-width: 0; background: var(--panel); border-radius: 24px; }
-.composer-input { min-height: 48px; line-height: 24px; max-height: 30dvh; overflow-y: auto; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
+.composer-input {
+  min-height: 48px;
+  max-height: 30dvh;
+  line-height: 24px;
+  align-content: safe center;
+  overflow-y: auto;
+  background: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .composer-input * { -webkit-user-select: text; user-select: text; }
 .composer-input.empty::before { content: attr(aria-label); position: absolute; color: var(--muted-medium); pointer-events: none; }
 .composer-reply { padding: 4px 8px 0 16px; gap: 4px; }
@@ -864,19 +873,6 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
   padding-block: var(--safe-top) calc(24px + var(--safe-bottom));
 }
 [data-native] .chat { padding-block: var(--safe-top) var(--safe-bottom); }
-/* Center the editable line itself, including when WebView scales the font. */
-[data-native="android"] .composer-input { align-content: safe center; }
-@supports (text-box: trim-both cap alphabetic) {
-  [data-native="android"] .composer-input:not(.empty) {
-    text-box: trim-both cap alphabetic;
-    padding-block: calc(24px - 0.5cap);
-  }
-  [data-native="android"] .composer-input.empty::before {
-    top: calc(100% - 24px);
-    transform: translateY(-50%);
-    text-box: trim-both cap alphabetic;
-  }
-}
 [data-native] .nav-drawer {
   border-radius: 0;
   padding: calc(24px + var(--safe-top)) 12px calc(16px + var(--safe-bottom)) calc(12px + var(--safe-left));

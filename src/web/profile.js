@@ -68,18 +68,12 @@ function frontendBuild(page) {
 async function checkFrontend(loaded) {
   const status = el("p", "", "Checking the live site…");
   status.ariaLive = "polite";
-  const probe = el("div", "composer-input", "BBB TEST");
-  probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none";
-  document.body.append(probe);
-  const trim = getComputedStyle(probe).getPropertyValue("text-box-trim") === "trim-both";
-  probe.remove();
   const android = navigator.userAgent.includes("HuddleAndroid/1");
   const dialog = showDialog("Frontend version",
     status,
     el("p", "", "Loaded · " + loaded.js + " / " + loaded.css),
     el("p", "", android ? "Android WebView" : "Browser or PWA"),
     android ? el("p", "", "Native insets · " + (document.documentElement.dataset.native === "android" ? "Active" : "Inactive")) : null,
-    android ? el("p", "", "Composer trim · " + (trim ? "Active" : "Inactive")) : null,
   );
   try {
     const response = await fetch("/?build-check=" + Date.now(), { cache:"no-store", signal:AbortSignal.timeout(8000) });
