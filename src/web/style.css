@@ -1039,6 +1039,14 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 
 /* The host resizes for the keyboard. Keep the WebView behind the system bars. */
 :root[data-native] { --safe-side: max(var(--safe-left), var(--safe-right)); }
+/* Center the MDI pseudo-element independently of the WebView text baseline. */
+[data-native="android"] .mdi {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  -webkit-text-size-adjust: none;
+}
 [data-native] main { --page-inset: max(16px, var(--safe-side)); }
 [data-native] main:not(:has(.chat, .login)), [data-native] .huddle-picker > div {
   padding-block: var(--safe-top) calc(24px + var(--safe-bottom));
