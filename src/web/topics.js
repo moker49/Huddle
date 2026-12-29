@@ -1,3 +1,5 @@
+import { watchVisibleChats } from "./chatPrefetch.js";
+import { messageService } from "../services/messageService.js";
 import { memberPicker } from "./memberPicker.js";
 import { openDrawer } from "./profile.js";
 import { onDataUpdate } from "../services/pocketbase.js";
@@ -135,7 +137,7 @@ function confirmLeave(topic, onLeave) {
   );
 }
 
-export async function home({ go, user, contacts, filters, signal, signOut, huddles }) {
+export async function home({ go, user, contacts, filters, signal, signOut, huddles, loadChat }) {
   const search = input("Search huddles and members", filters.query, "search");
   const list = el("div", "huddle-list");
   refreshHuddleDates(list, signal);
@@ -144,7 +146,7 @@ export async function home({ go, user, contacts, filters, signal, signOut, huddl
   const pressTimers = new Set();
   const pendingTopics = new Map();
   let connections = [];
-  let contactsLoaded = false, contactsFailed = false;
+  let contactsLoaded = false, contactsFailed = false, preferencesLoaded = false;
   let lookup = createMemberLookup(connections);
   const rows = new WeakMap();
   let all = huddles, preferences = {},
@@ -261,6 +263,7 @@ export async function home({ go, user, contacts, filters, signal, signOut, huddl
       if (!row || minute !== cached.minute || members !== cached.members || expired !== cached.expired ||
           oldTitle !== cached.oldTitle || preferences !== cached.preferences) {
         row = topicRow(topic, () => go("/topics/" + topic.id), members, expired, preferences, oldTitle);
+        row.dataset.topicId = topic.id;
         row.title = "Hold for huddle actions";
         attachActions(row, topic);
         rows.set(topic, { row, minute, lookup, members, expired, oldTitle, preferences });
@@ -272,6 +275,7 @@ export async function home({ go, user, contacts, filters, signal, signOut, huddl
         all.length ? "No matching huddles" : "No huddles yet"));
     if (active.childElementCount) list.append(active);
     if (archived.childElementCount) list.append(archived);
+    schedulePrefetch();
     clearTimeout(timer);
     const next = getNextTopicArchiveTime(all);
     if (next) timer = setTimeout(draw, Math.min(2147483647, next - Date.now() + 1));
@@ -307,6 +311,12 @@ export async function home({ go, user, contacts, filters, signal, signOut, huddl
     bar,
     list,
   );
+  let queueVisibleChats;
+  function schedulePrefetch() {
+    if (signal.aborted || !contactsLoaded || !preferencesLoaded) return;
+    queueVisibleChats ??= watchVisibleChats(list, bar, signal, loadChat, id => messageService.prefetchChat(id));
+    queueVisibleChats();
+  }
   contacts.showWith(updateContacts);
   if (!contactsLoaded) draw();
   async function refreshPreferences() {
@@ -315,7 +325,10 @@ export async function home({ go, user, contacts, filters, signal, signOut, huddl
     preferences = updated;
     draw();
   }
-  refreshPreferences().catch(report);
+  refreshPreferences().catch(report).finally(() => {
+    preferencesLoaded = true;
+    schedulePrefetch();
+  });
   const stopCache = onDataUpdate((action) => {
     if (action === "topics") load().catch(report);
     if (action === "notification-preferences") refreshPreferences().catch(report);

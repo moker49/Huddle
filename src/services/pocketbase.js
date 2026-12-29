@@ -17,7 +17,7 @@ const invalidatedByAction = {
   "canvas-renew": [],
   "save-profile": ["profile"],
   "add-contact": ["contacts", "topics"],
-  "create-topic": ["contacts", "topics", "abandoned", "topic", "messages"],
+  "create-topic": ["contacts", "topics", "abandoned"],
   "update-topic": ["contacts", "topics", "abandoned", "topic", "messages"],
   "update-details": ["topics", "abandoned", "topic", "messages"],
   "update-members": ["contacts", "topics", "abandoned", "topic", "messages"],
@@ -30,7 +30,7 @@ const invalidatedByAction = {
   "send": ["topics", "topic", "messages"],
   "edit": ["topics", "topic", "messages"],
   "delete-message": ["topics", "topic", "messages"],
-  "toggle-reaction": ["messages", "reaction-favorites", "reaction-overview"],
+  "toggle-reaction": ["messages", "reaction-favorites"],
   "reaction-overview": [],
   "leave": ["topics", "abandoned", "topic", "messages"],
   "rejoin": ["contacts", "topics", "abandoned", "topic", "messages"],
@@ -51,11 +51,20 @@ export async function sendWithTimeout(path, options) {
   }
 }
 
-export async function request(action, body = {}) {
+const changesLinkedDetails = new Set(["update-topic", "update-details", "update-members", "leave", "rejoin"]);
+
+function invalidateMutation(action, body) {
+  // A linked send also creates a backlink in each destination.
+  const ids = body.topicId ? [body.topicId, ...(body.linkedTopics || [])] : undefined;
+  cache.invalidate(invalidatedByAction[action], ids, changesLinkedDetails.has(action));
+}
+
+export async function request(action, body = {}, { prefetch = false } = {}) {
   const token = pb.authStore.token;
   try {
     const fetcher = async () => {
       const options = { method: "POST", body };
+      if (prefetch) options.fetch = (url, init) => fetch(url, { ...init, priority: "low" });
       const path = "/api/huddle/" + action;
       try {
         return await (cachedActions.has(action) || action.startsWith("canvas-") ? sendWithTimeout(path, options) : pb.send(path, options));
@@ -64,10 +73,12 @@ export async function request(action, body = {}) {
         throw error;
       }
     };
-    if (cachedActions.has(action)) return await cache.read(action, body, fetcher);
-    cache.invalidate(invalidatedByAction[action]);
+    if (cachedActions.has(action)) {
+      return await (prefetch ? cache.prefetch : cache.read)(action, body, fetcher);
+    }
+    invalidateMutation(action, body);
     const result = await fetcher();
-    cache.invalidate(invalidatedByAction[action]);
+    invalidateMutation(action, body);
     return result;
   } catch (error) {
     if (error.status === 401 && token === pb.authStore.token) pb.authStore.clear();
@@ -77,9 +88,10 @@ export async function request(action, body = {}) {
 
 export function subscribe(onChange, topicId) {
   return pb.collection("memberships").subscribe("*", (event) => {
-    cache.invalidate(event.action === "create" || event.record.status !== "active"
-      ? ["contacts", "topics", "abandoned", "topic", "messages", "reaction-overview"]
-      : ["topics", "topic", "messages", "reaction-overview"]);
+    const actions = event.action === "create" || event.record.status !== "active"
+      ? ["contacts", "topics", "abandoned", "topic", "messages"]
+      : ["topics", "topic", "messages"];
+    cache.invalidate(actions, [event.record.topic], true);
     if (!topicId || event.record.topic === topicId) onChange(event.record);
   });
 }

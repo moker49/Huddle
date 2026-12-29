@@ -273,8 +273,8 @@ class PocketBaseMessageRepositoryClient {
   listMessages(topicId) {
     return request("messages", { topicId });
   }
-  listMessagePage(topicId, { before, limit }) {
-    return request("messages", { topicId, beforeId: before?.id, limit: limit + 1 });
+  listMessagePage(topicId, { before, limit, prefetch }) {
+    return request("messages", { topicId, beforeId: before?.id, limit: limit + 1 }, { prefetch });
   }
   listMessageSegment(topicId, messageId, limit, relativeSegment) {
     return request("messages", { topicId, messageId, limit, relativeSegment });
@@ -303,6 +303,10 @@ export class PocketBaseMessageService {
   }
   async listMessages(topicId) {
     return (await this.repository.listMessages(topicId)).map(mapPocketBaseMessage);
+  }
+  prefetchChat(topicId) {
+    // Only warm the first request. Gallery expansion, media and receipts belong to open chats.
+    return this.repository.listMessagePage(topicId, { limit: chatPageSize, prefetch: true });
   }
   async listMessagePage(topicId, options = {}) {
     const limit = options.limit ?? messagePageSize;

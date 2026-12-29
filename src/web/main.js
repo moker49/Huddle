@@ -24,6 +24,7 @@ document.addEventListener("touchmove", event => {
   if (event.touches.length > 1 && event.cancelable) event.preventDefault();
 }, { passive: false });
 
+const loadChat = () => import("./chat.js");
 let session;
 let route;
 let navigationGuard;
@@ -67,7 +68,7 @@ async function render() {
       (creating || match?.[2]) && connectionService.listConnections(),
       path === "/" && topicService.listTopics(),
       match && topicService.getTopic(match[1]),
-      openingChat && import("./chat.js"),
+      openingChat && loadChat(),
     ]);
     if (signal.aborted) return;
     if (!hasCompleteLocalIdentity(user) && path !== "/profile") return go("/profile", true);
@@ -84,7 +85,7 @@ async function render() {
     if (path === "/notifications") return notifications(ctx);
     if (path === "/network") return network({ ...ctx, contacts });
     if (path === "/abandoned-huddles") return await abandoned(ctx);
-    if (path === "/") return await home({ ...ctx, contacts, huddles });
+    if (path === "/") return await home({ ...ctx, contacts, huddles, loadChat });
     ctx.connections = connections;
     if (creating) return topicForm(ctx);
     if (!match) return go("/", true);
