@@ -25,6 +25,8 @@ import {
   dismissOnBackdrop,
   el,
   header,
+  huddleBadge,
+  unreadBadge,
   icon,
   input,
   labeledField,
@@ -67,7 +69,7 @@ function topicRow(topic, open, connections, archived = false, preferences = null
   const names = connections.filter((c) => ids.includes(c.id)).map(getConnectionDisplayName);
   const row = button("", open, null, "item");
   row.append(
-    el("span", archived ? "badge archived-icon" : "badge", topic.icon ? icon(topic.icon) : topic.title[0].toUpperCase()),
+    huddleBadge(topic, archived),
     el("span", "grow huddle-info", el("span", "huddle-title-line", el("strong", "", topic.title), oldTitle && el("span", "huddle-old-title", " (" + oldTitle + ")")), el("small", "", names.join(", "))),
   );
   const trailing = el("span", "huddle-trailing");
@@ -86,11 +88,7 @@ function topicRow(topic, open, connections, archived = false, preferences = null
     indicator.setAttribute("aria-label", enabled ? "Notifications enabled for this huddle" : "Notifications disabled for this huddle");
     indicators.append(indicator);
   }
-  if (topic.unreadCount) {
-    const count = el("span", "count", String(topic.unreadCount));
-    count.setAttribute("aria-label", topic.unreadCount + " unread messages");
-    indicators.append(count);
-  }
+  if (topic.unreadCount) indicators.append(unreadBadge(topic.unreadCount));
   trailing.append(indicators);
   if (topic.latestMessageAt && !Number.isNaN(new Date(topic.latestMessageAt).getTime())) {
     const date = formatHuddleMessageDate(topic.latestMessageAt);

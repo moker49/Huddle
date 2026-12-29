@@ -1,4 +1,4 @@
-export async function copyText(text) {
+export async function copyText(text, container) {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
@@ -13,7 +13,7 @@ export async function copyText(text) {
   field.readOnly = true;
   field.style.position = "fixed";
   field.style.opacity = "0";
-  document.body.append(field);
+  (container ?? document.body).append(field);
   const previousFocus = document.activeElement;
   try {
     field.focus();

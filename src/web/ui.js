@@ -1,3 +1,5 @@
+import { copyText } from "./clipboard.js";
+import { isTopicArchived } from "../features/topics/topicArchive.js";
 import { topicService } from "../services/topicService.js";
 import { getConnectionMemberAliases } from "../models/connectionAliases.js";
 import "@mdi/font/css/materialdesignicons.min.css";
@@ -188,16 +190,66 @@ export function editTextDialog(title, value) {
   });
 }
 
+export function huddleBadge(topic, archived) {
+  return el("span", archived ? "badge archived-icon" : "badge",
+    topic.icon ? icon(topic.icon) : topic.title[0].toUpperCase());
+}
+
+export function unreadBadge(count) {
+  const badge = el("span", "count", String(count));
+  badge.ariaLabel = count + (count === 1 ? " unread message" : " unread messages");
+  return badge;
+}
+
 export async function personCard(person, go) {
-  const card = showDialog(
-    getConnectionDisplayName(person),
-    el("p", "row", avatar(person), person.phoneNumber || ""),
-  );
+  const name = getConnectionDisplayName(person);
+  const identity = el("div", "member-identity", avatar(person), el("h2", "", name));
+  const count = el("span", "shared-count");
+  const heading = el("h3", "shared-heading", "Shared huddles", count);
+  const list = el("div", "shared-huddles huddle-group");
+  const sheet = el("dialog", "bottom-sheet member-profile",
+    el("div", "sheet-handle"), identity, heading, list);
+  sheet.ariaLabel = name;
+  if (person.phoneNumber) {
+    const number = el("span", "", person.phoneNumber);
+    number.ariaLive = "polite";
+    let timer;
+    const copy = tool("Copy phone number", "content-duplicate", async () => {
+      const copied = await copyText(person.phoneNumber, sheet);
+      clearTimeout(timer);
+      number.textContent = copied ? "Copied" : "Couldn’t copy";
+      timer = setTimeout(() => { number.textContent = person.phoneNumber; }, 1500);
+    });
+    identity.append(el("div", "member-phone", number, copy));
+  }
+  dismissOnBackdrop(sheet);
+  sheet.onclose = () => sheet.remove();
+  app.append(sheet);
+  sheet.showModal();
+
   const aliases = getConnectionMemberAliases(person);
-  const shared = (await topicService.listTopics()).filter((t) =>
-    aliases.some((a) => t.memberIds.includes(a)),
-  );
-  card.append(el("h2", "", "Shared huddles"));
-  if (!shared.length) card.append(el("p", "", "No shared huddles yet"));
-  for (const t of shared) card.append(button(t.title, () => go("/topics/" + t.id), "forum"));
+  let topics;
+  try {
+    topics = await topicService.listTopics();
+  } catch {
+    list.append(el("p", "center", "Couldn’t load shared huddles."));
+    return;
+  }
+  if (!sheet.open) return;
+  const shared = topics.filter(t => aliases.some(id => t.memberIds.includes(id)));
+  count.textContent = String(shared.length);
+  if (!shared.length) list.append(el("p", "center", "No shared huddles yet"));
+  // Preserve the home list's pinned and recent order within each category.
+  for (const archived of [false, true]) {
+    for (const topic of shared) {
+      if (isTopicArchived(topic.autoArchiveAt) !== archived) continue;
+      const row = button("", () => {
+        sheet.close();
+        return go("/topics/" + topic.id);
+      }, null, "item sheet-action");
+      row.append(huddleBadge(topic, archived), el("span", "grow huddle-title-line", topic.title));
+      if (topic.unreadCount) row.append(unreadBadge(topic.unreadCount));
+      list.append(row);
+    }
+  }
 }
