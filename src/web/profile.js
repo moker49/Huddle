@@ -121,7 +121,7 @@ export function openDrawer({ user, go, signOut, signal }) {
       app.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
     }
   }
-  const edit = tool("Edit profile", "pencil", () => navigate("/profile"));
+  const edit = tool("Edit profile", "edit", () => navigate("/profile"));
   const huddles = button("Huddles", closeDrawer, "forum");
   huddles.setAttribute("aria-current", "page");
   huddles.autofocus = true;
@@ -133,10 +133,10 @@ export function openDrawer({ user, go, signOut, signal }) {
     ),
     el("nav", "",
       huddles,
-      button("My Network", () => navigate("/network"), "account-multiple"),
+      button("My Network", () => navigate("/network"), "group"),
       button("Abandoned Huddles", () => navigate("/abandoned-huddles"), "history"),
       el("hr", ""),
-      button("Notifications", () => navigate("/notifications"), "bell"),
+      button("Notifications", () => navigate("/notifications"), "notifications"),
     ),
     logout,
   );
@@ -297,7 +297,7 @@ export async function network({ go, signal }) {
     dialog = showDialog("Add member", add);
     identifier.focus();
   }
-  const add = button("Add member", showAddMember, "account-plus", "primary fab");
+  const add = button("Add member", showAddMember, "person_add", "primary fab");
   draw(connections);
   app.replaceChildren(header("My Network", () => go("/")), list, add);
   const stopCache = onDataUpdate((action) => {

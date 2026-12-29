@@ -208,7 +208,7 @@ async function thumbnail(url, video, signal) {
 
 export function mediaChip(item, remove) {
   const chip = el("div", "media-chip");
-  if (item.type === "video" && !item.thumbUrl) chip.append(icon("video"));
+  if (item.type === "video" && !item.thumbUrl) chip.append(icon("videocam"));
   else chip.append(Object.assign(el("img", ""), { src: item.thumbUrl || item.url, alt: "" }));
   if (item.error) {
     const retry = tool("Retry " + item.name, "refresh", item.start);
@@ -321,7 +321,7 @@ export function mediaCard(item, observer) {
   const cached = Date.now() < until && recentPreviews.get(key);
   const showFallback = () => {
     recentPreviews.delete(key);
-    card.replaceChildren(icon(item.type === "video" ? "play-circle" : "image-off-outline"));
+    card.replaceChildren(icon(item.type === "video" ? "play_circle" : "broken_image"));
     reveal();
   };
   if (preview) {
@@ -340,7 +340,7 @@ export function mediaCard(item, observer) {
         try { localStorage.setItem("huddle:ratio:" + item.id, String(img.naturalWidth / img.naturalHeight)); }
         catch { /* Use this preview's dimensions in memory. */ }
       }
-      if (item.type === "video") card.append(icon("play-circle"));
+      if (item.type === "video") card.append(icon("play_circle"));
       reveal();
     };
     img.onerror = showFallback;
@@ -422,8 +422,8 @@ function view(items, index, signal, cards) {
     link.download = item.original;
     link.click();
   });
-  const previous = tool("Previous", "chevron-left", () => show(index - 1));
-  const next = tool("Next", "chevron-right", () => show(index + 1));
+  const previous = tool("Previous", "chevron_left", () => show(index - 1));
+  const next = tool("Next", "chevron_right", () => show(index + 1));
   const close = () => dialog.close();
   const dialog = el("dialog", "media-viewer", stage,
     el("div", "row viewer-controls", counter, download, tool("Close", "close", close)), previous, next);

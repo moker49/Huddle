@@ -23,7 +23,7 @@ import { editCanvas, supportsCanvas } from "./canvasEditor.js";
 import { composition, compositionKey } from "./canvasScene.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
-import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, icon, personCard, report, showDialog, tool } from "./ui.js";
+import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, huddleIcon, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
 
@@ -53,7 +53,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   }, { signal });
   signal.addEventListener("abort", () => previews.disconnect(), { once: true });
   let scrollingToBottom = false;
-  const scrollBottom = tool("Scroll to bottom", "chevron-down", () => {
+  const scrollBottom = tool("Scroll to bottom", "expand_more", () => {
     scrollingToBottom = true;
     scrollBottom.classList.remove("visible");
     scrollBottom.tabIndex = -1;
@@ -123,13 +123,13 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         const preview = el("img", "");
         preview.alt = "";
         preview.referrerPolicy = "no-referrer";
-        const chip = el("div", "media-chip", icon("file-gif-box"), preview, remove);
+        const chip = el("div", "media-chip", icon("gif_box"), preview, remove);
         preview.onerror = () => preview.remove();
         preview.src = t.poster;
         tray.append(chip);
         continue;
       }
-      tray.append(el("div", "row attachment-chip", icon(t.icon || "forum"), el("span", "", t.title), remove));
+      tray.append(el("div", "row attachment-chip", huddleIcon(t.icon || "forum"), el("span", "", t.title), remove));
     }
     updateSend();
   }
@@ -188,10 +188,10 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       const style = "huddle-link reply-preview backlink";
       const line = t.id ? button("", () => openLinkedHuddle(t.id), null, style) : el("div", style + " unavailable");
       line.append(
-        el("span", "reply-arrow", icon("subdirectory-arrow-right")),
+        el("span", "reply-arrow", icon("subdirectory_arrow_right")),
         el("span", "", "Linked from"),
         el("span", t.id && !isTopicArchived(t.autoArchiveAt) ? "backlink-icon active" : "backlink-icon",
-          icon(t.id ? t.icon || "forum" : "help")),
+          t.id ? huddleIcon(t.icon || "forum") : icon("question_mark")),
         el("span", "reply-excerpt", t.title || "Private huddle"),
       );
       if (!t.id) line.append(icon("lock"));
@@ -199,11 +199,11 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     }
     const card = t.id ? button("", () => openLinkedHuddle(t.id), null, "item huddle-link") : el("div", "row item huddle-link unavailable");
     const badge = el("span", !t.id ? "badge private-huddle-icon" : isTopicArchived(t.autoArchiveAt) ? "badge archived-icon" : "badge",
-      !t.id ? icon("help") : t.icon ? icon(t.icon) : t.title[0].toUpperCase());
+      !t.id ? icon("question_mark") : t.icon ? huddleIcon(t.icon) : t.title[0].toUpperCase());
     const detail = t.id ? names(t.memberIds.filter((key) => key !== user.id)) || "Only you" : "You don't have access";
     card.append(badge, el("span", "grow huddle-info",
       el("span", "huddle-title-line", el("strong", "", t.title || "Private huddle")), el("small", "", detail)),
-      icon(t.id ? "chevron-right" : "lock"));
+      icon(t.id ? "chevron_right" : "lock"));
     return card;
   }
   async function confirmLinks(attachments) {
@@ -355,7 +355,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         option.setAttribute("aria-label", "React " + emoji);
         reactions.append(option);
       }
-      const more = tool("Choose another reaction", "emoticon-plus", () => {
+      const more = tool("Choose another reaction", "add_reaction", () => {
         dialog.close();
         return openEmojiPicker(react, signal);
       });
@@ -380,7 +380,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       reply = m.id;
       document.getElementById("msg-" + reply)?.closest(".message-entry")?.classList.add("reply-target");
       const preview = button("", () => jump(m.id), null, "reply-preview grow");
-      preview.append(el("span", "reply-arrow", icon("subdirectory-arrow-right")), el("strong", "", m.authorName), el("span", "reply-excerpt", messageLabel(m)));
+      preview.append(el("span", "reply-arrow", icon("subdirectory_arrow_right")), el("strong", "", m.authorName), el("span", "reply-excerpt", messageLabel(m)));
       context.replaceChildren(preview, tool("Cancel reply", "close", clearReply));
       context.hidden = false;
       text.focus();
@@ -393,7 +393,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       } else action("Remix","draw", () =>
         editCanvas(m,user,signal,refreshCanvas,setNavigationGuard));
     }
-    if (m.body) action("Copy", "content-duplicate", async () => {
+    if (m.body) action("Copy", "content_copy", async () => {
       if (await copyText(m.body)) return;
       const field = el("textarea", "");
       field.value = m.body;
@@ -404,7 +404,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       field.focus();
       field.select();
     });
-    action(pinned === m.id ? "Unpin" : "Pin", "pin", async () => {
+    action(pinned === m.id ? "Unpin" : "Pin", "push_pin", async () => {
       const next = pinned === m.id ? undefined : m.id;
       const previous = pinned;
       pinned = next;
@@ -415,7 +415,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       finally { pendingPin = false; if (!signal.aborted) load().catch(report); }
     });
     if (m.authorId === user.id) {
-      if (m.body) action("Edit", "pencil", async () => {
+      if (m.body) action("Edit", "edit", async () => {
         const body = await editTextDialog("Edit message", m.body);
         if (body == null || body === m.body) return;
         pendingEdits.set(m.id, { body: body.trim(), editedAt: new Date().toISOString() });
@@ -660,7 +660,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     const byId = new Map(page.messages.map((m) => [m.id, m]));
     pin.replaceChildren();
     if (pinned)
-      pin.append(button(byId.has(pinned) ? messageLabel(byId.get(pinned)) : "Pinned message", () => jump(pinned), "pin"));
+      pin.append(button(byId.has(pinned) ? messageLabel(byId.get(pinned)) : "Pinned message", () => jump(pinned), "push_pin"));
     // Read receipts and subscription startup often return the same visible messages.
     const unreadIndex = unreadRoot ? page.messages.findIndex((message) => message.id === unreadRoot) : -1;
     const displayMessages = page.messages.map((message, index) => ({
@@ -695,7 +695,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
             limit += 50;
             return load(false, true);
           },
-          "chevron-up",
+          "expand_less",
         ),
       );
     if (!page.messages.length) contentNodes.append(el("p", "center", "Start the conversation"));
@@ -758,7 +758,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
           const original = byId.get(m.replyToMessageId);
           const preview = button("", () => jump(m.replyToMessageId), null, "reply-preview");
           function updatePreview(source) {
-            preview.replaceChildren(el("span", "reply-arrow", icon("subdirectory-arrow-right")),
+            preview.replaceChildren(el("span", "reply-arrow", icon("subdirectory_arrow_right")),
               source && !source.isDeleted ? el("strong", "", source.authorName) : null,
               el("span", "reply-excerpt", source ? (source.isDeleted ? "Message deleted" : messageLabel(source)) : "Original message unavailable"));
           }
@@ -823,7 +823,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         }
         if (tag && !inlineEditor) entry.append(tag);
         if (m.status === "failed") {
-          if (m.clientRequestId) entry.append(el("div", "row message-send-status", icon("subdirectory-arrow-right"), button("Try again", () => outbox.retry(m.id), null, "message-send-retry")));
+          if (m.clientRequestId) entry.append(el("div", "row message-send-status", icon("subdirectory_arrow_right"), button("Try again", () => outbox.retry(m.id), null, "message-send-retry")));
           else entry.append(el("div", "row message-send-status", el("small", "", "Older message: retry unavailable"), button("Copy text", async () => {
             if (!(await copyText(m.body))) throw Error("Could not copy message text.");
           }, null, "message-send-retry")));
@@ -870,7 +870,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   menu.id = "attachment-menu";
   menu.setAttribute("role", "group");
   menu.setAttribute("aria-label", "Attachments");
-  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "file-gif-box"], ["Huddle", "forum"]]) {
+  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "gif_box"], ["Huddle", "forum"]]) {
     const option = el("button", "", icon(glyph), label);
     if (label === "Gallery") option.onclick = () => {
       setAttachments(false);
@@ -894,7 +894,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     };
     menu.append(option);
   }
-  const attach = tool("Add attachment", "plus", () => setAttachments(menu.inert));
+  const attach = tool("Add attachment", "add", () => setAttachments(menu.inert));
   attach.classList.add("attachment-toggle");
   attach.setAttribute("aria-controls", menu.id);
   function setAttachments(open) {
@@ -920,7 +920,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       header(
         topic.title,
         back,
-        tool("Settings", "cog", () => go("/topics/" + id + "/settings")),
+        tool("Settings", "settings", () => go("/topics/" + id + "/settings")),
       ),
       pin,
       el("div", "thread-container", thread, scrollBottom),

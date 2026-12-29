@@ -26,6 +26,7 @@ import {
   el,
   header,
   huddleBadge,
+  huddleIcon,
   unreadBadge,
   icon,
   input,
@@ -75,7 +76,7 @@ function topicRow(topic, open, connections, archived = false, preferences = null
   const trailing = el("span", "huddle-trailing");
   const indicators = el("span", "huddle-indicators");
   if (preferences && topic.isPinned) {
-    const pin = el("span", "huddle-status-icon", icon("pin"));
+    const pin = el("span", "huddle-status-icon", icon("push_pin"));
     pin.setAttribute("role", "img");
     pin.setAttribute("aria-label", "Pinned");
     indicators.append(pin);
@@ -83,7 +84,7 @@ function topicRow(topic, open, connections, archived = false, preferences = null
   const categoryDefault = preferences?.[archived ? "archived" : "active"];
   if (categoryDefault !== undefined && topic.notificationOverride && (topic.notificationOverride === "on") !== categoryDefault) {
     const enabled = topic.notificationOverride === "on";
-    const indicator = el("span", "huddle-status-icon", icon(enabled ? "bell" : "bell-off"));
+    const indicator = el("span", "huddle-status-icon", icon(enabled ? "notifications" : "notifications_off"));
     indicator.setAttribute("role", "img");
     indicator.setAttribute("aria-label", enabled ? "Notifications enabled for this huddle" : "Notifications disabled for this huddle");
     indicators.append(indicator);
@@ -139,7 +140,7 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
   const search = input("Search huddles and members", filters.query, "search");
   const list = el("div", "huddle-list");
   refreshHuddleDates(list, signal);
-  const create = button("Create huddle", () => go("/topics/new"), "plus", "primary fab");
+  const create = button("Create huddle", () => go("/topics/new"), "add", "primary fab");
   const selected = filters.selected;
   const pressTimers = new Set();
   const pendingTopics = new Map();
@@ -174,12 +175,12 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
     }, glyph, "item sheet-action " + style);
     const category = isTopicArchived(topic.autoArchiveAt) ? "archived" : "active";
     const enabled = topic.notificationOverride ? topic.notificationOverride === "on" : preferences?.[category];
-    const notificationAction = action(enabled ? "Disable notifications" : "Enable notifications", enabled ? "bell-off" : "bell", async () => {
+    const notificationAction = action(enabled ? "Disable notifications" : "Enable notifications", enabled ? "notifications_off" : "notifications", async () => {
       const value = enabled ? "off" : "on";
       updateTopicOptimistically(topic, { notificationOverride: value }, () => setNotificationOverride(topic.id, value));
     });
     const notificationRow = el("div", "row notification-sheet-row", notificationAction);
-    if (topic.notificationOverride) notificationRow.append(tool("Use category default", "cog-refresh", async () => {
+    if (topic.notificationOverride) notificationRow.append(tool("Use category default", "reset_settings", async () => {
       sheet.close();
       updateTopicOptimistically(topic, { notificationOverride: null }, () => setNotificationOverride(topic.id, null));
     }));
@@ -187,13 +188,13 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
       el("div", "sheet-handle"),
       el("div", "huddle-group",
       enabled === undefined ? null : notificationRow,
-      action(topic.isPinned ? "Unpin" : "Pin", "pin", async () => {
+      action(topic.isPinned ? "Unpin" : "Pin", "push_pin", async () => {
         const pinned = !topic.isPinned;
         updateTopicOptimistically(topic, { isPinned: pinned }, () => topics.setTopicPinned(topic.id, pinned));
       }),
-      action("Settings", "cog", () => go("/topics/" + topic.id + "/settings"))),
+      action("Settings", "settings", () => go("/topics/" + topic.id + "/settings"))),
       el("div", "huddle-group",
-      action("Leave", "exit-to-app", () => confirmLeave(topic, async () => {
+      action("Leave", "exit_to_app", () => confirmLeave(topic, async () => {
         if (!signal.aborted) await load();
       }), "danger")),
     );
@@ -238,7 +239,7 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
     list.replaceChildren(members(connections, selected, query, draw));
     if (!connections.length)
       list.append(
-        button("Add people to your network", () => go("/network"), "account-plus", "primary"),
+        button("Add people to your network", () => go("/network"), "person_add", "primary"),
       );
     const visible = all.filter((t) => {
       const ids = getConnectionIdsForTopicMemberIds(t.memberIds, connections);
@@ -339,7 +340,7 @@ export async function pickHuddle(currentId, connections, signal, select) {
       const choose = () => { select(t); dialog.close(); };
       list.append(el("div", "row huddle-card",
         topicRow(t, choose, connections, isTopicArchived(t.autoArchiveAt), null, oldTitle),
-        tool("Attach " + t.title, "plus", choose)));
+        tool("Attach " + t.title, "add", choose)));
     }
     if (!list.childElementCount) list.append(el("p", "center", all.length ? "No matching huddles" : "No other huddles"));
   }
@@ -410,7 +411,7 @@ async function pickIcon(select, signal) {
     const end = Math.min(rendered + 120, matches.length);
     for (; rendered < end; rendered++) {
       const name = matches[rendered];
-      grid.append(tool(name, name, () => choose(name)));
+      grid.append(tool(name, huddleIcon(name), () => choose(name)));
     }
   }
   grid.onscroll = () => {
@@ -432,9 +433,9 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   title.maxLength = maxTopicTitleLength;
   const date = input("Auto-archive", topic?.autoArchiveAt?.slice(0, 10), "date");
   date.id = "huddle-archive-date";
-  const dateCalendar = icon("calendar");
+  const dateCalendar = icon("calendar_today");
   dateCalendar.classList.add("archive-date-calendar");
-  const clearDate = tool("Clear archive date", "close", () => {
+  const clearDate = tool("Clear archive date", "close_small", () => {
     date.value = "";
     updateDateField();
   });
@@ -464,11 +465,11 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   if (!connections.length) membersField.append(button("Add network members", () => go("/network")));
   const picker = button("", () => pickIcon((name) => {
     glyph = name;
-    picker.replaceChildren(icon(name || "shape"));
+    picker.replaceChildren(name ? huddleIcon(name) : icon("category"));
     updateActions();
   }, signal), null, "huddle-icon-picker");
   picker.setAttribute("aria-label", "Change huddle icon");
-  picker.append(icon(glyph || "shape"));
+  picker.append(glyph ? huddleIcon(glyph) : icon("category"));
 
   async function saveChanges() {
     const check = getTopicFormValidation({ title: title.value, selectedConnectionIds: selected, autoArchiveDate: date.value });

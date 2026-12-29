@@ -22,13 +22,20 @@ export function el(tag, className, ...children) {
 }
 
 export function icon(name) {
+  const glyph = el("span", "symbol");
+  glyph.dataset.symbol = name;
+  glyph.ariaHidden = "true";
+  return glyph;
+}
+
+export function huddleIcon(name) {
   const glyph = el("span", "mdi mdi-" + name);
   glyph.ariaHidden = "true";
   return glyph;
 }
 
 export function button(label, action, glyph, style = "") {
-  const btn = el("button", style, glyph && icon(glyph), label);
+  const btn = el("button", style, typeof glyph === "string" ? icon(glyph) : glyph, label);
   btn.type = "button";
   btn.onclick = () => runAction(btn, action);
   return btn;
@@ -73,7 +80,7 @@ export function labeledField(label, control, options = {}) {
 }
 
 export function clearable(field) {
-  const clear = tool("Clear " + (field.ariaLabel || "text"), "close", () => {
+  const clear = tool("Clear " + (field.ariaLabel || "text"), "close_small", () => {
     field.value = "";
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -99,7 +106,7 @@ export function header(title, back, ...actions) {
   return el(
     "header",
     "row",
-    back && tool("Back", "arrow-left", back),
+    back && tool("Back", "arrow_back", back),
     el("h1", "", title),
     ...actions,
   );
@@ -192,7 +199,7 @@ export function editTextDialog(title, value) {
 
 export function huddleBadge(topic, archived) {
   return el("span", archived ? "badge archived-icon" : "badge",
-    topic.icon ? icon(topic.icon) : topic.title[0].toUpperCase());
+    topic.icon ? huddleIcon(topic.icon) : topic.title[0].toUpperCase());
 }
 
 export function unreadBadge(count) {
@@ -214,7 +221,7 @@ export async function personCard(person, go) {
     const number = el("span", "", person.phoneNumber);
     number.ariaLive = "polite";
     let timer;
-    const copy = tool("Copy phone number", "content-duplicate", async () => {
+    const copy = tool("Copy phone number", "content_copy", async () => {
       const copied = await copyText(person.phoneNumber, sheet);
       clearTimeout(timer);
       number.textContent = copied ? "Copied" : "Couldn’t copy";

@@ -39,15 +39,15 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   back.onclick = () => travel(undo,redo);
   forward.onclick = () => travel(redo,undo);
   const reset = tool("Reset transformation","restore",() => change(() => Object.assign(current(),identity)));
-  const edit = tool("Edit text","pencil",() => textLayer(current()));
+  const edit = tool("Edit text","edit",() => textLayer(current()));
   const picker = el("input","");
   picker.type = "file";
   picker.accept = "image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif";
   picker.multiple = true;
   picker.onchange = () => insert([...picker.files]);
   const bar = el("div","row canvas-tools",
-    button("Image",() => { picker.value = ""; picker.click(); },"image-plus"),
-    button("Text",() => textLayer(),"format-text"),
+    button("Image",() => { picker.value = ""; picker.click(); },"add_photo_alternate"),
+    button("Text",() => textLayer(),"text_fields"),
     button("Layers",list,"layers"),edit,reset);
   dialog.append(header("Remix",cancel,back,forward,save),stage,status,bar);
   dialog.ariaLabel = "Remix";
@@ -352,10 +352,10 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
         const choose = button("",() => { selected = layer.id; sheet.close(); update(); },null,"grow canvas-choice");
         choose.disabled = !mine(layer);
         const image = boxes[index].img;
-        choose.append(image?.src ? image.cloneNode() : icon(layer.text || layer.id === "body" ? "format-text" : "image"),
+        choose.append(image?.src ? image.cloneNode() : icon(layer.text || layer.id === "body" ? "text_fields" : "image"),
           el("span","grow",el("span","",label),el("small","",mine(layer) ? "You" : layer.name)));
         if (mine(layer)) {
-          const handle = tool("Drag to reorder","drag-horizontal",() => {});
+          const handle = tool("Drag to reorder","drag_handle",() => {});
           handle.classList.add("layer-grip");
           handle.onpointerdown = event => {
             handle.setPointerCapture(event.pointerId);
@@ -372,8 +372,8 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
             handle.onpointerup = () => reorder(layer,destination);
             handle.onpointercancel = render;
           };
-          const up = tool("Bring forward","chevron-up",() => reorder(layer,index+1));
-          const down = tool("Send backward","chevron-down",() => reorder(layer,index-1));
+          const up = tool("Bring forward","expand_less",() => reorder(layer,index+1));
+          const down = tool("Send backward","expand_more",() => reorder(layer,index-1));
           up.disabled = index === layers.length-1;
           down.disabled = !index;
           row.append(handle,choose,up,down);
@@ -390,7 +390,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       if (!await confirmDialog(clear+"?",moderator ? "Restore the original message when you save." : "Remove your additions when you save.","Clear")) return;
       change(() => { layers = moderator ? bases(message) : layers.filter(l => !mine(l)); selected = undefined; });
       sheet.close();
-    },"delete-sweep","item sheet-action danger")));
+    },"delete_sweep","item sheet-action danger")));
     render();
     dismissOnBackdrop(sheet);
     dialog.append(sheet);
