@@ -2,7 +2,7 @@ import { formatPublicIdentifier } from "./identifierDisplay.js";
 export function getConnectionDisplayName(connection) {
   return (
     connection.displayName.trim() ||
-    formatPublicIdentifier(connection.tag) ||
+    formatPublicIdentifier(connection.tag || "") ||
     formatPublicIdentifier(connection.phoneNumber)
   );
 }

@@ -104,7 +104,7 @@ main > .app-bar::before, .huddle-picker .app-bar::before {
 .app-bar > h1:first-child { margin-inline-start: 12px; }
 /* Keep the 4px search inset and pin another 4px of the rail gap below it. */
 .app-bar:has(> .home-search) { padding-block: 4px 8px; }
-.app-bar > .home-search { margin-inline: 4px 12px; }
+.app-bar > .home-search { margin-inline: 4px; }
 .home-search { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 56px; border-radius: 28px; background: var(--panel); color: var(--muted-light); }
 .home-search input[type="search"] { flex: 1; min-width: 0; min-height: 56px; background: transparent; color: var(--ink); }
 small,
@@ -331,7 +331,7 @@ textarea {
 .member-profile[open] { display: flex; flex-direction: column; overflow: hidden; }
 .member-profile > :not(.shared-huddles) { flex: none; }
 .member-identity { display: flex; flex-direction: column; align-items: center; padding-top: 12px; }
-.member-identity .avatar { width: 80px; height: 80px; font-size: 2rem; }
+.member-identity .avatar, .profile-avatar .avatar { width: 80px; height: 80px; font-size: 2rem; }
 .member-identity h2 { margin: 12px 0 0; font-size: 1.5rem; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .member-phone { display: flex; align-items: center; color: var(--muted-light); }
 .member-phone .tool { color: inherit; }
@@ -520,7 +520,7 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
 @media (pointer: coarse) { .media-viewer > .tool { display: none; } }
 .attachment-tray:empty { display: none; }
 .attachment-chip { background: var(--panel); border-radius: 16px; padding-left: 12px; max-width: 100%; font-size: 0.875rem; }
-.attachment-chip > span:nth-child(2), .reply-excerpt, .drawer-name strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attachment-chip > span:nth-child(2), .reply-excerpt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .attachment-chip .tool { min-height: 36px; width: 36px; height: 36px; color: var(--muted-light); }
 .message-entry .huddle-link.item { flex: none; margin-block: 3px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--muted-darker); border-radius: 16px; max-width: 360px; }
 .huddle-link:hover { filter: brightness(1.15); }
@@ -829,6 +829,7 @@ main:has(> .login) {
   padding: 16px 4px;
   color: var(--ink);
 }
+.profile-avatar { width: fit-content; margin: 24px auto 12px; }
 .settings-field { padding: 16px 4px; }
 .settings-row { flex-direction: row; align-items: center; cursor: pointer; }
 .settings-row .settings-toggle { margin: 0; }
@@ -854,12 +855,7 @@ main:has(> .login) {
   @keyframes drawer-backdrop-in { from { background: transparent; } }
   @keyframes drawer-backdrop-out { to { background: transparent; } }
 }
-.drawer-identity { padding: 8px 16px 16px; }
-.drawer-identity .avatar { width: 64px; height: 64px; font-size: 1.5rem; margin-bottom: 8px; }
-.drawer-name { display: flex; align-items: center; font-size: 1.25rem; }
-.drawer-name .tool { width: 32px; color: var(--muted-medium); }
-.drawer-name .symbol { font-size: 20px; }
-.drawer-name .tool:is(:hover, :focus-visible) { color: var(--muted-light); }
+.drawer-title { margin: 8px 16px 20px; font-size: 1.5rem; font-weight: 550; }
 .nav-drawer hr, .nav-drawer nav { border: 0; border-top: 1px solid var(--muted-dark); }
 .nav-drawer nav { padding: 12px 0; }
 .nav-drawer hr { margin: 12px 0; }
@@ -924,11 +920,11 @@ main:has(> .login) {
 .archive-date-clear { top: 0; }
 .archive-date-calendar[hidden], .archive-date-clear[hidden] { display: none; }
 /* Match the Remix toolbar and frame the editable workspace with the same surface. */
-main:has(> .huddle-settings) > .app-bar::before {
+main:has(> .editor) > .app-bar::before {
   background: var(--panel);
   box-shadow: 0 4px 8px -4px #0007;
 }
-main:has(> .huddle-settings)::after {
+main:has(> .editor)::after {
   content: "";
   position: fixed;
   inset: auto 0 0;
@@ -1038,6 +1034,8 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .clearable-field > input[type="search"] { padding-right: calc(var(--field-leading-width) + var(--search-clear-inset) + 4px); }
 .clearable-field:has(> :placeholder-shown) > .field-clear { display: none; }
 .home-search > .clearable-field { flex: 1; }
+.home-search input[type="search"]:placeholder-shown { padding-right: 12px; text-overflow: ellipsis; }
+.profile-button .avatar { width: 36px; height: 36px; font-size: 1rem; }
 
 /* The host resizes for the keyboard. Keep the WebView behind the system bars. */
 :root[data-native] { --safe-side: max(var(--safe-left), var(--safe-right)); }

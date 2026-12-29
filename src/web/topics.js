@@ -302,9 +302,12 @@ export async function home({ go, user, contacts, filters, signal, menuButton, hu
   }
   search.oninput = draw;
   if (signal.aborted) return;
+  const profile = button("", () => go("/profile"), avatar(user), "tool profile-button");
+  profile.ariaLabel = "Profile";
   const bar = el("header", "app-bar",
     menuButton(),
     el("div", "home-search", clearable(search)),
+    profile,
   );
   app.replaceChildren(
     bar,
@@ -447,7 +450,7 @@ async function pickIcon(select, signal) {
   search.oninput();
 }
 
-export function topicForm({ go, connections, filters, signal, setNavigationGuard }, topic) {
+export function topicForm({ go, connections, filters, signal, closeEditor, setNavigationGuard }, topic) {
   const title = input("Huddle title", topic?.title ?? filters.query.trim());
   title.required = true;
   title.maxLength = maxTopicTitleLength;
@@ -532,14 +535,9 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   date.oninput = updateDateField;
   date.onchange = updateDateField;
   updateDateField();
-  function closeEditor() {
-    // Pop the entry that opened us. Direct links have no in-app return entry.
-    if (history.state?.editor) return history.back();
-    return go(topic ? "/topics/" + topic.id : "/", true);
-  }
   app.replaceChildren(
     header(topic ? topic.title : "New huddle", tool("Close", "close", closeEditor), save),
-    el("div", "stack huddle-settings",
+    el("div", "stack huddle-settings editor",
       el("div", "huddle-fields-row",
         labeledField("Icon and title", el("div", "huddle-title-control", picker, title), { target: title, className: "huddle-field" }),
         labeledField("Archive date", dateControl, { target: date, className: "huddle-field" }),

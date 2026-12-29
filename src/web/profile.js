@@ -7,8 +7,9 @@ import { app, avatar, button, confirmDiscardChanges, dismissOnBackdrop, el, form
 import { cachedNotificationState, notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 
-export async function profile({ user, go, signal, menuButton, setNavigationGuard }) {
+export async function profile({ user, go, signal, closeEditor, setNavigationGuard }) {
   const complete = hasCompleteLocalIdentity(user);
+  const portrait = el("div", "profile-avatar", avatar(user));
   let savedName = user.displayName;
   const name = input("Display name", savedName);
   name.required = true;
@@ -22,9 +23,7 @@ export async function profile({ user, go, signal, menuButton, setNavigationGuard
     if (!isDirty()) return Promise.resolve();
     if (!name.value.trim()) return Promise.reject(Error("Enter a display name."));
     return userService.updateProfile({ displayName: name.value }).then((updated) => {
-      savedName = updated.displayName;
-      name.value = savedName;
-      updateSave();
+      applyProfile(updated);
       if (!complete && !signal.aborted) return go("/", true);
     });
   }
@@ -38,14 +37,19 @@ export async function profile({ user, go, signal, menuButton, setNavigationGuard
   name.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); name.blur(); } });
 
   app.replaceChildren(
-    header("Profile", complete ? menuButton() : null, save),
-    el("section", "settings",
+    header("Profile", complete ? tool("Close", "close", closeEditor) : null, save),
+    el("section", "settings editor",
+      portrait,
       labeledField("Display name", name, { className: "settings-field" }),
       labeledField("Phone number", phone, { className: "settings-field" }),
     ),
   );
   function updateName(current) {
     if (signal.aborted || document.activeElement === name || isDirty()) return;
+    applyProfile(current);
+  }
+  function applyProfile(current) {
+    portrait.replaceChildren(avatar(current));
     savedName = current.displayName;
     name.value = savedName;
     updateSave();
@@ -92,7 +96,7 @@ async function checkFrontend(loaded) {
   }
 }
 
-export function openDrawer({ user, go, signOut, signal, path: currentPath }) {
+export function openDrawer({ go, signOut, signal, path: currentPath }) {
   const drawer = el("dialog", "nav-drawer");
   drawer.setAttribute("aria-label", "Main menu");
   let closing;
@@ -118,7 +122,6 @@ export function openDrawer({ user, go, signOut, signal, path: currentPath }) {
     await go(path);
     if (location.pathname === path) fadeIn(app);
   }
-  const edit = tool("Edit profile", "edit", () => navigate("/profile"));
   function destination(label, glyph, path) {
     const item = button(label, () => navigate(path), glyph);
     if (currentPath === path) {
@@ -129,10 +132,7 @@ export function openDrawer({ user, go, signOut, signal, path: currentPath }) {
   }
   const logout = button("Sign out", confirmSignOut, "logout", "drawer-signout");
   drawer.append(
-    el("div", "drawer-identity",
-      avatar(user),
-      el("div", "drawer-name", el("strong", "", user.displayName), edit),
-    ),
+    el("h2", "drawer-title", "Huddle"),
     el("nav", "",
       destination("Huddles", "forum", "/"),
       destination("My Network", "group", "/network"),
@@ -153,11 +153,6 @@ export function openDrawer({ user, go, signOut, signal, path: currentPath }) {
   drawer.addEventListener("cancel", (event) => { event.preventDefault(); closeDrawer(); });
   drawer.onclose = () => drawer.remove();
   drawer.showModal();
-  userService.getUser().then(current => {
-    if (signal.aborted || !drawer.open) return;
-    drawer.querySelector(".avatar").replaceWith(avatar(current));
-    drawer.querySelector("strong").textContent = current.displayName;
-  }).catch(report);
 
   async function confirmSignOut() {
     await closeDrawer();

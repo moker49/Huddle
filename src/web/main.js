@@ -43,7 +43,7 @@ function openLinkedHuddle(id) {
 
 async function go(path, replace = false) {
   if (navigationGuard && !(await navigationGuard())) return;
-  const editor = path === "/topics/new" || /^\/topics\/[^/]+\/settings$/.test(path);
+  const editor = path === "/profile" || path === "/topics/new" || /^\/topics\/[^/]+\/settings$/.test(path);
   history[replace ? "replaceState" : "pushState"](editor && !replace ? { editor: true } : {}, "", path);
   return render();
 }
@@ -83,8 +83,10 @@ async function render() {
       navigationGuard = guard;
       signal.addEventListener("abort", () => { if (navigationGuard === guard) navigationGuard = undefined; }, { once: true });
     };
-    const menuButton = () => tool("Menu", "menu", () => openDrawer({ user, go, signOut, signal, path }));
-    const ctx = { user, go, signal, filters, menuButton, setNavigationGuard };
+    const menuButton = () => tool("Menu", "menu", () => openDrawer({ go, signOut, signal, path }));
+    // Pop in-app editors so Back does not reopen them. Direct links need a fallback.
+    const closeEditor = () => history.state?.editor ? history.back() : go(topic ? "/topics/" + topic.id : "/", true);
+    const ctx = { user, go, signal, filters, menuButton, closeEditor, setNavigationGuard };
     if (path === "/profile") return await profile(ctx);
     if (path === "/notifications") return notifications(ctx);
     if (path === "/network") return network({ ...ctx, contacts });
