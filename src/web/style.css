@@ -658,16 +658,18 @@ dialog.canvas-editor {
   box-shadow: inset 0 0 0 1px #ffffff33;
 }
 .canvas-palette button[aria-pressed="true"]::before { outline: 2px solid var(--ink); outline-offset: 3px; }
-.canvas-layers .item { gap: 2px; padding-inline: 8px; }
-.canvas-layers .item.chosen { background: var(--accent); }
-.canvas-layers .item.drop { outline: 1px solid var(--primary); outline-offset: -2px; }
-.canvas-layers .tool { width: 36px; min-width: 32px; padding: 0; color: var(--muted-light); }
+.canvas-layers .layer-row { gap: 0; padding: 0; }
+.canvas-layers .huddle-group > .layer-row.chosen { background: var(--accent); }
+.canvas-layers .layer-row.drop { outline: 1px solid var(--primary); outline-offset: -2px; }
+.layer-row > .tool, .layer-row > .symbol {
+  width: 48px; flex: none; text-align: center; color: var(--muted-light);
+}
+.layer-row > button { align-self: stretch; height: auto; }
 .canvas-layers .layer-grip { touch-action: none; cursor: grab; }
-.canvas-choice { color: var(--ink); padding: 8px 4px; text-align: left; gap: 8px; }
-.canvas-choice img { width: 32px; height: 32px; object-fit: contain; }
-.canvas-choice .grow > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.canvas-choice small { display: block; color: var(--muted-light); font-weight: 400; }
-.canvas-layers .huddle-group + .huddle-group { margin-top: 12px; }
+.canvas-choice { color: var(--ink); padding: 0 8px 0 0; text-align: left; gap: 12px; font-size: 1rem; line-height: 1.25; }
+.canvas-choice img { width: 24px; height: 24px; flex: none; object-fit: contain; }
+.canvas-choice .grow > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-choice small { color: var(--muted-light); font-weight: 400; }
 .bubble, .bubble:hover {
   color: inherit;
   font-size: 1rem;

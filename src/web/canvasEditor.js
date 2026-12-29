@@ -362,7 +362,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       const {boxes} = model.layout(layers);
       for (const layer of [...layers].reverse()) {
         const index = layers.indexOf(layer);
-        const row = el("div","row item sheet-action");
+        const row = el("div","row item sheet-action layer-row");
         if (selected === layer.id) row.classList.add("chosen");
         const label = layer.id === "body" ? "Original text" : layer.id === "photo" ? "Original photo" : layer.text || "Image";
         const choose = button("",() => { selected = layer.id; sheet.close(); update(); },null,"grow canvas-choice");
@@ -373,6 +373,15 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
         if (mine(layer)) {
           const handle = tool("Drag to reorder","drag_handle",() => {});
           handle.classList.add("layer-grip");
+          handle.setAttribute("aria-keyshortcuts","ArrowUp ArrowDown");
+          handle.onkeydown = event => {
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            const next = index + (event.key === "ArrowUp" ? 1 : -1);
+            if (next < 0 || next >= layers.length) return;
+            reorder(layer,next);
+            group.children[layers.length-1-next].querySelector(".layer-grip").focus();
+          };
           handle.onpointerdown = event => {
             handle.setPointerCapture(event.pointerId);
             const rows = [...group.children];
@@ -388,11 +397,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
             handle.onpointerup = () => reorder(layer,destination);
             handle.onpointercancel = render;
           };
-          const up = tool("Bring forward","expand_less",() => reorder(layer,index+1));
-          const down = tool("Send backward","expand_more",() => reorder(layer,index-1));
-          up.disabled = index === layers.length-1;
-          down.disabled = !index;
-          row.append(handle,choose,up,down);
+          row.append(handle,choose);
         } else row.append(icon("lock"),choose);
         if (!original(layer) && (mine(layer) || moderator)) row.append(tool("Delete layer","delete",() => {
           change(() => { layers.splice(index,1); if (selected === layer.id) selected = undefined; });
