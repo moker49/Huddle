@@ -279,6 +279,10 @@ try {
   const galleryTarget = {topicId:another.id,messageId:secondPost.id};
   const reaction = await call(c,"toggle-reaction",{...galleryTarget,emoji:"👍"});
   assert.equal(reaction.id,posted.id);
+  const galleryPage = await call(c, "messages", { topicId: another.id, limit: 2 });
+  assert.deepEqual(galleryPage.map(m => m.id), [posted.id, secondPost.id]);
+  assert.deepEqual(galleryPage.map(m => m.attachments.map(file => file.id)), [[image.id], [secondPhoto.id]]);
+  assert.deepEqual(galleryPage.map(m => m.reactions.length), [1, 0]);
   const galleryReply = await call(c,"send",{topicId:another.id,body:"Nice photos",replyToMessageId:secondPost.id});
   assert.equal(galleryReply.reply_to_message_id,posted.id);
   await call(a,"pin-message",galleryTarget);
@@ -334,6 +338,13 @@ try {
   assert.equal(profile.id, ghost.id);
   assert.equal((await call(b, "topics"))[0].id, topic.id);
   assert.ok((await call(b, "messages", { topicId: topic.id })).some((m) => m.body === "Hello"));
+  // Exercise more than one related-record batch and a page boundary.
+  for (let i = 0; i < 65; i++) await call(a, "send", { topicId: topic.id, body: "Page " + i });
+  const history = await call(b, "messages", { topicId: topic.id });
+  assert.deepEqual(history.slice(-65).map(m => m.body), Array.from({ length: 65 }, (_, i) => "Page " + i));
+  assert.deepEqual(history.find(m => m.id === sent.id).reactions, reacted.reactions);
+  const previous = await call(b, "messages", { topicId: topic.id, beforeId: history.at(-1).id, limit: 64 });
+  assert.deepEqual(previous, history.slice(-65, -1));
   const memberships = await b.collection("memberships").getFullList();
   assert.equal(memberships[0].person, ghost.id);
   let duplicateError;

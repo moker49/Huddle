@@ -3,6 +3,7 @@ import { localJsonStorage } from "./localJsonStorage.js";
 import { createId } from "../utils/createId.js";
 const initialMessages = [];
 export const messagePageSize = 100;
+export const chatPageSize = 50;
 const messageStorageKey = "huddle:messages:v2";
 const draftStorageKeyPrefix = "huddle:message-drafts:v1";
 class MessageDraftStore {
@@ -311,7 +312,7 @@ export class PocketBaseMessageService {
     });
     const messages = rows.map(mapPocketBaseMessage);
     if (messages.length > limit && messages[1]?.galleryRoot && !options.before) {
-      return this.listMessagePage(topicId, { ...options, limit: limit + 50 });
+      return this.listMessagePage(topicId, { ...options, limit: limit + chatPageSize });
     }
     const hasOlderMessages = messages.length > limit;
     return {

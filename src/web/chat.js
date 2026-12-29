@@ -1,8 +1,7 @@
 import { addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, rememberSticker } from "./media.js";
 import { createComposer, composerText } from "./composer.js";
 import { onKeyboardImage } from "./native.js";
-import { connectionService } from "../services/connectionService.js";
-import { messageService as messages } from "../services/messageService.js";
+import { messageService as messages, chatPageSize } from "../services/messageService.js";
 import { topicService as topics } from "../services/topicService.js";
 import {
   formatMessageDay,
@@ -28,7 +27,7 @@ import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, 
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
 
-export async function chat({ user, go, signal, connections, openLinkedHuddle, back, setNavigationGuard }, topic) {
+export async function chat({ user, go, signal, firstPage, contacts, openLinkedHuddle, back, setNavigationGuard }, topic) {
   const id = topic.id;
   async function clearNotification() {
     if (document.hidden || !("serviceWorker" in navigator)) return;
@@ -93,8 +92,8 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     pinned = topic.pinnedMessageId,
     initialUnreadId,
     version = 0,
-    limit = 50,
-    lastPage,
+    limit = chatPageSize,
+    lastPage = { messages: [], hasOlderMessages: false },
     renderedPage;
   function clearReply() {
     if (reply && highlightedMessageId === reply) clearJumpHighlight();
@@ -106,8 +105,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
   const tray = el("div", "attachment-tray");
   const selected = new Map();
   let checking = false;
-  function updateSend() {
-    const value = composerText(text);
+  function updateSend(value = composerText(text)) {
     text.classList.toggle("empty", !value);
     send.disabled = checking || [...selected.values()].some(t => !t.id) || (!value.trim() && !selected.size);
   }
@@ -134,9 +132,20 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     }
     updateSend();
   }
+  let connections = [];
+  let people = new Map();
+  const contactUpdates = [];
+  function updateContacts(updated) {
+    if (!updated) return;
+    connections = updated;
+    people = new Map(connections.map(person => [person.id, person]));
+    for (const refresh of contactUpdates) refresh();
+  }
+  contacts.showWith(updateContacts);
+
   function names(ids) {
     const labels = ids.slice(0, 3).map((key) => {
-      const person = connections.find((c) => c.id === key);
+      const person = people.get(key);
       return person ? getConnectionDisplayName(person) : "Another member";
     });
     return labels.join(", ") + (ids.length > 3 ? " +" + (ids.length - 3) : "");
@@ -201,9 +210,15 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     const card = t.id ? button("", () => openLinkedHuddle(t.id), null, "item huddle-link") : el("div", "row item huddle-link unavailable");
     const badge = el("span", !t.id ? "badge private-huddle-icon" : isTopicArchived(t.autoArchiveAt) ? "badge archived-icon" : "badge",
       !t.id ? icon("question_mark") : t.icon ? huddleIcon(t.icon) : t.title[0].toUpperCase());
-    const detail = t.id ? names(t.memberIds.filter((key) => key !== user.id)) || "Only you" : "You don't have access";
+    const detail = el("small", "", "You don't have access");
+    if (t.id) {
+      const others = t.memberIds.filter(key => key !== user.id);
+      const refresh = () => { detail.textContent = names(others) || "Only you"; };
+      refresh();
+      contactUpdates.push(refresh);
+    }
     card.append(badge, el("span", "grow huddle-info",
-      el("span", "huddle-title-line", el("strong", "", t.title || "Private huddle")), el("small", "", detail)),
+      el("span", "huddle-title-line", el("strong", "", t.title || "Private huddle")), detail),
       icon(t.id ? "chevron_right" : "lock"));
     return card;
   }
@@ -302,8 +317,9 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     if (document.activeElement === text) event.preventDefault();
   });
   text.oninput = () => {
-    updateSend();
-    messages.saveDraft(id, composerText(text)).catch(report);
+    const value = composerText(text);
+    updateSend(value);
+    messages.saveDraft(id, value).catch(report);
   };
 
   function messageLabel(m) {
@@ -323,12 +339,14 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     showDialog("Original message",content);
   }
   const refreshCanvas = () => load().catch(report);
-  let favoritesReady = messages.reactionFavorites().catch(() => []);
-  let actionsRequest = 0;
-  async function actions(m) {
-    const requestId = ++actionsRequest;
-    const favorites = await favoritesReady;
-    if (signal.aborted || requestId !== actionsRequest) return;
+  // Keep shortcuts stable under the pointer even if preferences arrive mid-press.
+  let favorites = [];
+  function refreshFavorites() {
+    messages.reactionFavorites().then(updated => { favorites = updated; }).catch(() => {});
+  }
+  refreshFavorites();
+  function actions(m) {
+    if (signal.aborted) return;
     clearJumpHighlight();
     actionMessageId = m.id;
     document.getElementById("msg-" + m.id)?.classList.add("message-actions-open");
@@ -348,11 +366,10 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     };
     dismissOnBackdrop(dialog);
     function react(emoji) { toggleReaction(m, emoji); }
-    function drawShortcuts(favorites = []) {
-      reactions.replaceChildren();
+    function drawShortcuts() {
       const defaults = ["❤️", "😂", "😭", "🔥", "👀", "💀"];
       for (const emoji of [...new Set([...favorites, ...defaults])].slice(0, 6)) {
-        const option = button(emoji, async () => { dialog.close(); await react(emoji); }, null, "reaction-shortcut");
+        const option = button(emoji, () => { dialog.close(); react(emoji); }, null, "reaction-shortcut");
         option.setAttribute("aria-label", "React " + emoji);
         reactions.append(option);
       }
@@ -363,7 +380,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       more.classList.add("reaction-more");
       reactions.append(more);
     }
-    drawShortcuts(favorites);
+    drawShortcuts();
     const action = (label, glyph, fn) =>
       (label === "Edit" || label === "Delete" ? own : common).append(
         button(
@@ -410,7 +427,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       const previous = pinned;
       pinned = next;
       pendingPin = true;
-      if (lastPage) renderPage(lastPage);
+      renderPage(lastPage);
       try { await topics.setPinnedMessage(id, next); }
       catch (error) { pinned = previous; report(error); }
       finally { pendingPin = false; if (!signal.aborted) load().catch(report); }
@@ -420,7 +437,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         const body = await editTextDialog("Edit message", m.body);
         if (body == null || body === m.body) return;
         pendingEdits.set(m.id, { body: body.trim(), editedAt: new Date().toISOString() });
-        if (lastPage) renderPage(lastPage);
+        renderPage(lastPage);
         try { await messages.updateMessage(m.id, body, id); }
         catch (error) { report(error); }
         finally { pendingEdits.delete(m.id); if (!signal.aborted) load().catch(report); }
@@ -432,7 +449,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
           : await confirmDialog("Delete message?", "Delete this message?", "Delete");
         if (!confirmed) return;
         pendingEdits.set(m.id, { isDeleted: true });
-        if (lastPage) renderPage(lastPage);
+        renderPage(lastPage);
         try { await messages.deleteMessage(m.id, id); }
         catch (error) { report(error); }
         finally { pendingEdits.delete(m.id); if (!signal.aborted) load().catch(report); }
@@ -525,7 +542,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       try {
         const updated = await messages.toggleReaction(id, messageId, emoji);
         state.confirmed = updated.reactions;
-        favoritesReady = messages.reactionFavorites().catch(() => []);
+        refreshFavorites();
       } catch (error) { if (!signal.aborted) report(error); }
       state.queue.shift();
       if (!signal.aborted) updateOptimisticReactions(messageId, state);
@@ -617,11 +634,10 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     highlightedMessageId = target;
     let node = document.getElementById("msg-" + target);
     while (!node) {
-      const page = await messages.listMessagePage(id, { limit });
       if (signal.aborted || highlightedMessageId !== target) return;
-      if (!page.hasOlderMessages) throw Error("Original message unavailable.");
-      limit += 50;
-      await load(false, true);
+      if (!lastPage.hasOlderMessages) throw Error("Original message unavailable.");
+      limit += chatPageSize;
+      await load({ older: true });
       if (signal.aborted) return;
       node = document.getElementById("msg-" + target);
     }
@@ -630,22 +646,22 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     node.closest(".message-entry").classList.add("message-highlight");
   }
 
-  async function load(initial = false, older = false) {
+  async function load({ initial = false, older = false, page } = {}) {
     const request = ++version;
-    let page = await messages.listMessagePage(id, { limit });
-    if (initial && !initialUnreadId && (topic.unreadCount || page.messages.some((message) => message.isUnread))) {
-      while (page.hasOlderMessages && (page.messages.findIndex((message) => message.isUnread) <= 0)) {
-        limit += 50;
+    page ??= await messages.listMessagePage(id, { limit });
+    if (signal.aborted || request !== version) return;
+    if (initial && (topic.unreadCount || page.messages.some((message) => message.isUnread))) {
+      while (page.hasOlderMessages && page.messages.findIndex(message => message.isUnread) <= 0) {
+        limit = Math.max(limit + chatPageSize, (topic.unreadCount || 0) + 1);
         page = await messages.listMessagePage(id, { limit });
         if (signal.aborted || request !== version) return;
       }
       initialUnreadId = page.messages.find((message) => message.isUnread)?.id;
     }
-    if (signal.aborted || request !== version) return;
     lastPage = page;
     renderPage(page, older);
-    if (thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
-      if (page.messages.length) await topics.markTopicRead(id, page.messages.at(-1).id);
+    if (!initial && thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
+      await topics.markTopicRead(id, page.messages.at(-1).id);
       topic.unreadCount = 0;
       refreshUnreadBadge();
     }
@@ -675,7 +691,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     const expiry = Math.min(...displayMessages.map(m => m.editing?.until).filter(t => t > Date.now()));
     if (Number.isFinite(expiry)) leaseTimer = setTimeout(() => {
       renderedPage = undefined;
-      if (lastPage) renderPage(lastPage);
+      renderPage(lastPage);
       refreshCanvas();
     }, Math.max(1000, expiry - Date.now() + 100));
     // Measure before moving existing media cards into the new thread.
@@ -686,6 +702,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       (node) => node.getBoundingClientRect().bottom > top,
     );
     const offset = anchor && anchor.getBoundingClientRect().top;
+    contactUpdates.length = 0;
     const contentNodes = document.createDocumentFragment();
     const currentMedia = new Set();
     if (page.hasOlderMessages)
@@ -693,8 +710,8 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         button(
           "Older messages",
           () => {
-            limit += 50;
-            return load(false, true);
+            limit += chatPageSize;
+            return load({ older: true });
           },
           "expand_less",
         ),
@@ -717,19 +734,20 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       }
       const own = first.authorId === user.id;
       const block = el("article", "chat-message-group");
-      const person = own
-        ? user
-        : (connections.find((c) => c.id === first.authorId) ?? {
-          id: first.authorId,
-          displayName: first.authorName,
-          tag: "",
-          phoneNumber: "",
-          avatarUrl: first.authorAvatarUrl,
-        });
-      const openPerson = () => personCard(person, go);
+      const fallback = own ? user : {
+        id: first.authorId,
+        displayName: first.authorName,
+        tag: "",
+        phoneNumber: "",
+        avatarUrl: first.authorAvatarUrl,
+      };
+      const authorProfile = () => people.get(first.authorId) ?? fallback;
+      const openPerson = () => personCard(authorProfile(), go);
       const portrait = button("", openPerson, null, "message-avatar");
       portrait.setAttribute("aria-label", first.authorName);
-      portrait.append(avatar(person));
+      const refreshPortrait = () => portrait.replaceChildren(avatar(authorProfile()));
+      refreshPortrait();
+      if (!own) contactUpdates.push(refreshPortrait);
       const author = button(first.authorName, openPerson, null, "author");
       const heading = el("div", "row message-heading", author, el("small", "message-timestamp", formatMessageTimestamp(first.createdAt)));
       let lastGif;
@@ -846,6 +864,8 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
         mediaCards.delete(key);
       }
     }
+    // Optimistic sends can render before the initial history request succeeds.
+    if (historyStatus.isConnected) contentNodes.prepend(historyStatus);
     thread.replaceChildren(contentNodes);
     renderedPage = snapshot;
     clearTimeout(archiveTimer);
@@ -861,11 +881,12 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       if (delta) thread.scrollTop += delta;
     } else if (older) thread.scrollTop = thread.scrollHeight - gap;
   }
-  const stopOutbox = outbox.subscribe(() => { if (!signal.aborted && lastPage) renderPage(lastPage); });
+  const stopOutbox = outbox.subscribe(() => { if (!signal.aborted) renderPage(lastPage); });
   signal.addEventListener("abort", stopOutbox, { once: true });
 
-  await load(true);
-  if (signal.aborted) return;
+  const historyStatus = el("div", "center", "Loading messages…");
+  historyStatus.setAttribute("role", "status");
+  thread.append(historyStatus);
   const viewport = window.visualViewport;
   const menu = el("div", "attachment-menu");
   menu.id = "attachment-menu";
@@ -953,63 +974,85 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
     window.addEventListener("resize", resizeChat, { signal });
     resizeChat();
   }
-  // Position once, immediately after mounting. Realtime setup can finish mid-scroll.
-  const unread = thread.querySelector(".unread-divider");
-  if (unread) unread.scrollIntoView({ block: "center" });
-  else thread.scrollTop = thread.scrollHeight;
-  let lastRevision;
-  function applyTopicUpdate(current) {
+  // Keep the composer and its attachments mounted across a failed history request.
+  async function loadHistory(page) {
     if (signal.aborted) return;
-    if (!current) return go("/", true);
-    if (!pendingPin) pinned = current.pinnedMessageId;
-    Object.assign(topic, current);
-    const heading = app.querySelector("h1");
-    if (heading) heading.textContent = current.title;
-  }
-  const stopCache = onDataUpdate((action, body) => {
-    if (action === "messages" && body.topicId === id) load().catch(report);
-    if (action === "topic" && body.topicId === id) {
-      topics.getTopic(id).then(applyTopicUpdate).catch(report);
-    }
-  });
-  signal.addEventListener("abort", stopCache, { once: true });
-  topics.getTopic(id).then(applyTopicUpdate).catch(report);
-  const stop = await messages.subscribeToMessages(undefined, async (membership) => {
-    if (signal.aborted) return;
-    if (membership.topic !== id) {
-      const linked = lastPage?.messages.some((m) => m.attachments?.some((t) => t.type === "huddle" && (!t.id || t.id === membership.topic)));
-      if (linked) load().catch(report);
+    try {
+      if (page?.error) throw page.error;
+      await load({ initial: true, page });
+    } catch (error) {
+      if (signal.aborted) return;
+      report(error);
+      const retry = button("Retry loading messages", async () => {
+        historyStatus.textContent = "Loading messages…";
+        await loadHistory();
+      });
+      historyStatus.replaceChildren(retry);
       return;
     }
-    if (membership.status !== "active") return go("/", true);
-    try {
-      if (lastRevision !== undefined && membership.revision <= lastRevision) return;
-      lastRevision = membership.revision;
-      const current = await topics.getTopic(id);
+    historyStatus.remove();
+    if (!signal.aborted) await startUpdates();
+  }
+  await loadHistory(await firstPage);
+
+  async function startUpdates() {
+    // Position once, before realtime setup can interrupt scrolling.
+    const unread = thread.querySelector(".unread-divider");
+    if (unread) unread.scrollIntoView({ block: "center" });
+    else thread.scrollTop = thread.scrollHeight;
+    let lastRevision;
+    function applyTopicUpdate(current) {
       if (signal.aborted) return;
       if (!current) return go("/", true);
-      if (current.memberIds.some((key) => !topic.memberIds.includes(key)))
-        connections = await connectionService.listConnections();
-      if (signal.aborted || membership.revision !== lastRevision) return;
-      if (!pendingPin) pinned = current.pinnedMessageId;
-      Object.assign(topic, current);
-      app.querySelector("h1").textContent = topic.title;
-      await load();
-    } catch (error) {
-      if (!signal.aborted) report(error);
-    }
-  });
-  if (signal.aborted) return stop();
-  signal.addEventListener("abort", stop);
-  document.addEventListener(
-    "visibilitychange",
-    () => {
-      if (!document.hidden) {
-        clearNotification().catch(() => { });
-        load().catch(report);
+      if (!pendingPin && pinned !== current.pinnedMessageId) {
+        pinned = current.pinnedMessageId;
+        renderPage(lastPage);
       }
-    },
-    { signal },
-  );
-  await load();
+      Object.assign(topic, current);
+      const heading = app.querySelector("h1");
+      if (heading) heading.textContent = current.title;
+    }
+    const stopCache = onDataUpdate((action, body) => {
+      if (action === "messages" && body.topicId === id) load().catch(report);
+      if (action === "topic" && body.topicId === id) {
+        topics.getTopic(id).then(applyTopicUpdate).catch(report);
+      }
+    });
+    signal.addEventListener("abort", stopCache, { once: true });
+    topics.getTopic(id).then(applyTopicUpdate).catch(report);
+    const stop = await messages.subscribeToMessages(undefined, async (membership) => {
+      if (signal.aborted) return;
+      if (membership.topic !== id) {
+        const linked = lastPage.messages.some((m) => m.attachments?.some((t) => t.type === "huddle" && (!t.id || t.id === membership.topic)));
+        if (linked) load().catch(report);
+        return;
+      }
+      if (membership.status !== "active") return go("/", true);
+      try {
+        if (lastRevision !== undefined && membership.revision <= lastRevision) return;
+        lastRevision = membership.revision;
+        load().catch(error => { if (!signal.aborted) report(error); });
+        const current = await topics.getTopic(id);
+        if (signal.aborted || membership.revision !== lastRevision) return;
+        if (current?.memberIds.some(key => !topic.memberIds.includes(key)))
+          contacts.refresh();
+        applyTopicUpdate(current);
+      } catch (error) {
+        if (!signal.aborted) report(error);
+      }
+    });
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop);
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (!document.hidden) {
+          clearNotification().catch(() => { });
+          load().catch(report);
+        }
+      },
+      { signal },
+    );
+    await load();
+  }
 }

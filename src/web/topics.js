@@ -1,11 +1,11 @@
 import { memberPicker } from "./memberPicker.js";
-import { connectionService } from "../services/connectionService.js";
 import { openDrawer } from "./profile.js";
 import { onDataUpdate } from "../services/pocketbase.js";
 import { getNotificationPreferences, setNotificationOverride } from "../services/notifications.js";
-import { topicService as topics } from "../services/topicService.js";
+import { compareTopics, topicService as topics } from "../services/topicService.js";
 import { getConnectionDisplayName, connectionMatchesText } from "../models/connectionDisplay.js";
 import {
+  createMemberLookup,
   getConnectionIdsForTopicMemberIds,
   getTopicMemberIdsWithoutConnections,
   getTopicFormValidation,
@@ -36,12 +36,12 @@ import {
   tool,
 } from "./ui.js";
 
-function members(connections, selected, query, change) {
+function memberRail(connections, selected, query, change) {
   const rail = el("div", "rail");
-  const matches = connections.filter((c) => connectionMatchesText(c, query));
+  const matches = query ? new Set(connections.filter(c => connectionMatchesText(c, query))) : null;
   for (const c of connections) {
     const active = selected.includes(c.id);
-    if (!active && matches.length && !matches.includes(c)) continue;
+    if (!active && matches?.size && !matches.has(c)) continue;
     const chip = button(
       getConnectionDisplayName(c),
       () => {
@@ -65,9 +65,8 @@ function matchingOldTitle(topic, query) {
   return [...(topic.previousTitles || [])].reverse().find(title => title.toLocaleLowerCase().includes(query)) || "";
 }
 
-function topicRow(topic, open, connections, archived = false, preferences = null, oldTitle = "") {
-  const ids = getConnectionIdsForTopicMemberIds(topic.memberIds, connections);
-  const names = connections.filter((c) => ids.includes(c.id)).map(getConnectionDisplayName);
+function topicRow(topic, open, members, archived = false, preferences = null, oldTitle = "") {
+  const names = members.map(getConnectionDisplayName);
   const row = button("", open, null, "item");
   row.append(
     huddleBadge(topic, archived),
@@ -136,7 +135,7 @@ function confirmLeave(topic, onLeave) {
   );
 }
 
-export async function home({ go, user, connections, filters, signal, signOut, huddles }) {
+export async function home({ go, user, contacts, filters, signal, signOut, huddles }) {
   const search = input("Search huddles and members", filters.query, "search");
   const list = el("div", "huddle-list");
   refreshHuddleDates(list, signal);
@@ -144,6 +143,10 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
   const selected = filters.selected;
   const pressTimers = new Set();
   const pendingTopics = new Map();
+  let connections = [];
+  let contactsLoaded = false, contactsFailed = false;
+  let lookup = createMemberLookup(connections);
+  const rows = new WeakMap();
   let all = huddles, preferences = {},
     timer,
     version = 0;
@@ -153,6 +156,8 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
     Object.assign(state.values, values);
     state.queue.push(send);
     Object.assign(topic, values);
+    rows.delete(topic);
+    if ("isPinned" in values) all.sort(compareTopics);
     draw();
     if (!state.running) processTopicChanges(topic.id, state);
   }
@@ -236,56 +241,64 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
   function draw() {
     filters.query = search.value;
     const query = search.value.trim().toLocaleLowerCase();
-    list.replaceChildren(members(connections, selected, query, draw));
-    if (!connections.length)
+    list.replaceChildren(memberRail(connections, selected, query, draw));
+    if (contactsFailed) list.append(button("Retry loading members", contacts.refresh));
+    else if (contactsLoaded && !connections.length)
       list.append(
         button("Add people to your network", () => go("/network"), "person_add", "primary"),
       );
-    const visible = all.filter((t) => {
-      const ids = getConnectionIdsForTopicMemberIds(t.memberIds, connections);
-      return (
-        (t.title.toLocaleLowerCase().includes(query) || matchingOldTitle(t, query)) && selected.every((id) => ids.includes(id))
-      );
-    });
-    if (!visible.length)
-      list.append(el("p", "center", all.length ? "No matching huddles" : "No huddles yet"));
-    for (const archived of [false, true]) {
-      const group = visible.filter((t) => isTopicArchived(t.autoArchiveAt) === archived);
-      if (!group.length) continue;
-      const cards = el("div", "huddle-group");
-      for (const t of group) {
-        const path = "/topics/" + t.id;
-        const row = topicRow(t, () => go(path), connections, archived, preferences, matchingOldTitle(t, query));
+    const minute = Math.floor(Date.now() / 60000);
+    const active = el("div", "huddle-group");
+    const archived = el("div", "huddle-group");
+    for (const topic of all) {
+      const oldTitle = matchingOldTitle(topic, query);
+      if (!oldTitle && !topic.title.toLocaleLowerCase().includes(query)) continue;
+      const cached = rows.get(topic);
+      const members = cached?.lookup === lookup ? cached.members : lookup(topic.memberIds);
+      if (!selected.every(id => members.some(person => person.id === id))) continue;
+      const expired = isTopicArchived(topic.autoArchiveAt);
+      let row = cached?.row;
+      if (!row || minute !== cached.minute || members !== cached.members || expired !== cached.expired ||
+          oldTitle !== cached.oldTitle || preferences !== cached.preferences) {
+        row = topicRow(topic, () => go("/topics/" + topic.id), members, expired, preferences, oldTitle);
         row.title = "Hold for huddle actions";
-        attachActions(row, t);
-        cards.append(row);
+        attachActions(row, topic);
+        rows.set(topic, { row, minute, lookup, members, expired, oldTitle, preferences });
       }
-      list.append(cards);
+      (expired ? archived : active).append(row);
     }
+    if (!active.childElementCount && !archived.childElementCount)
+      list.append(el("p", "center", !contactsLoaded && selected.length ? "Loading members…" :
+        all.length ? "No matching huddles" : "No huddles yet"));
+    if (active.childElementCount) list.append(active);
+    if (archived.childElementCount) list.append(archived);
     clearTimeout(timer);
     const next = getNextTopicArchiveTime(all);
     if (next) timer = setTimeout(draw, Math.min(2147483647, next - Date.now() + 1));
+  }
+  function updateContacts(updated) {
+    contactsFailed = !updated;
+    connections = updated || [];
+    contactsLoaded = true;
+    lookup = createMemberLookup(connections);
+    if (connections.length && !create.isConnected) app.append(create);
+    if (!connections.length) create.remove();
+    draw();
   }
   async function load() {
     const request = ++version;
     const data = await topics.listTopics();
     if (signal.aborted || request !== version) return;
-    if (
-      data.some((t) =>
-        t.memberIds.some((id) => id !== user.id && !connections.some((c) => c.id === id)),
-      )
-    ) {
-      const updated = await connectionService.listConnections();
-      if (signal.aborted || request !== version) return;
-      connections = updated;
-      if (connections.length && !create.isConnected) app.append(create);
+    const known = new Set(connections.map(person => person.id));
+    if (contactsLoaded && !contactsFailed && data.some(t => t.memberIds.some(id => id !== user.id && !known.has(id)))) {
+      contacts.refresh();
     }
-    all = data.map((topic) => ({ ...topic, ...pendingTopics.get(topic.id)?.values }));
+    all = data.map(topic => ({ ...topic, ...pendingTopics.get(topic.id)?.values }));
+    if (pendingTopics.size) all.sort(compareTopics);
     draw();
   }
   search.oninput = draw;
   if (signal.aborted) return;
-  draw();
   const bar = el("header", "app-bar",
     tool("Menu", "menu", () => openDrawer({ user, go, signOut, signal })),
     el("div", "home-search", clearable(search)),
@@ -294,7 +307,8 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
     bar,
     list,
   );
-  if (connections.length) app.append(create);
+  contacts.showWith(updateContacts);
+  if (!contactsLoaded) draw();
   async function refreshPreferences() {
     const updated = await getNotificationPreferences();
     if (signal.aborted) return;
@@ -305,15 +319,6 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
   const stopCache = onDataUpdate((action) => {
     if (action === "topics") load().catch(report);
     if (action === "notification-preferences") refreshPreferences().catch(report);
-    if (action === "contacts") {
-      connectionService.listConnections().then((updated) => {
-        if (signal.aborted) return;
-        connections = updated;
-        if (connections.length && !create.isConnected) app.append(create);
-        if (!connections.length) create.remove();
-        draw();
-      }).catch(report);
-    }
   });
   signal.addEventListener("abort", stopCache, { once: true });
   signal.addEventListener("abort", () => { clearTimeout(timer); for (const id of pressTimers) clearTimeout(id); pressTimers.clear(); }, { once: true });
@@ -328,6 +333,7 @@ export async function pickHuddle(currentId, connections, signal, select) {
   if (signal.aborted) return;
   const search = input("Search huddles", "", "search");
   const list = el("div", "huddle-group");
+  const lookup = createMemberLookup(connections);
   const dialog = el("dialog", "huddle-picker",
     el("div", "", header("Attach huddle", () => dialog.close()), clearable(search), list));
   dialog.setAttribute("aria-label", "Attach huddle");
@@ -339,7 +345,7 @@ export async function pickHuddle(currentId, connections, signal, select) {
       if (!oldTitle && !t.title.toLocaleLowerCase().includes(query)) continue;
       const choose = () => { select(t); dialog.close(); };
       list.append(el("div", "row huddle-card",
-        topicRow(t, choose, connections, isTopicArchived(t.autoArchiveAt), null, oldTitle),
+        topicRow(t, choose, lookup(t.memberIds), isTopicArchived(t.autoArchiveAt), null, oldTitle),
         tool("Attach " + t.title, "add", choose)));
     }
     if (!list.childElementCount) list.append(el("p", "center", all.length ? "No matching huddles" : "No other huddles"));
@@ -388,10 +394,6 @@ export async function abandoned({ go, signal }) {
 }
 
 async function pickIcon(select, signal) {
-  const [{ materialCommunityIconSearchTerms }, { materialCommunityIconNames }] = await Promise.all([
-    import("../features/topics/data/materialCommunityIconSearchTerms.js"),
-    import("../features/topics/data/materialCommunityIconNames.js"),
-  ]);
   if (signal.aborted) return;
   const search = input("Search icons");
   search.classList.add("icon-search");
@@ -402,6 +404,15 @@ async function pickIcon(select, signal) {
     grid,
     el("div", "row dialog-actions", button("Reset", () => choose(""))),
   );
+  grid.textContent = "Loading icons…";
+  const close = () => dialog.close();
+  signal.addEventListener("abort", close, { once: true });
+  dialog.addEventListener("close", () => signal.removeEventListener("abort", close), { once: true });
+  const [{ materialCommunityIconSearchTerms }, { materialCommunityIconNames }] = await Promise.all([
+    import("../features/topics/data/materialCommunityIconSearchTerms.js"),
+    import("../features/topics/data/materialCommunityIconNames.js"),
+  ]).catch(error => { dialog.close(); throw error; });
+  if (!dialog.open || signal.aborted) return;
   let matches = [], rendered = 0;
   function choose(name) {
     select(name);
@@ -512,7 +523,6 @@ export function topicForm({ go, connections, filters, signal, setNavigationGuard
   date.oninput = updateDateField;
   date.onchange = updateDateField;
   updateDateField();
-  updateActions();
   app.replaceChildren(
     header(topic ? topic.title : "New huddle", () => go(topic ? "/topics/" + topic.id : "/"), save),
     el("div", "stack huddle-settings",

@@ -47,6 +47,21 @@ Restart after frontend changes to refresh the network build. The local Vite addr
 - `backend/pb_data/` contains the local database and private application data. It is excluded from Git. Back it up before upgrades. Keep the executable and data directory outside the public web root.
 - The local [PocketBase dashboard](http://127.0.0.1:8090/_/) uses a separate superuser account. To administer the instance, use the first-run setup link printed in your terminal. Regular Huddle accounts require no admin privileges.
 
+## Routine Windows deployment
+
+For an existing native HuddlePocketBase installation, run the following from the project root on the development machine.
+
+```powershell
+.\tools\deploy.ps1
+```
+
+This publishes the web app to IIS and stages the PocketBase hooks and migrations in `\\server\Server\docker\chat`. After the command finishes, run `update-huddle.bat` locally on the server from that directory. Accept the elevation prompt. The updater verifies the staged files, backs up changed files, and restarts PocketBase only when needed. It checks the health endpoint and restores files on failure. Back up the database before applying migrations because restoring files cannot undo schema or data changes.
+
+- Use `-WebOnly` for frontend changes. No server step is needed.
+- Use `-BackendOnly` to stage just hooks and migrations, then run the same server launcher. For changes that require the new API before the web app goes live, apply the backend first and follow with `-WebOnly`.
+- Use `-WhatIf` to preview targets. Override the IIS and staging paths with `-Destination` and `-BackendDestination` respectively.
+- The updater leaves unlisted files, the push sender, and runtime binaries alone. Review removed or renamed hooks separately. Reserve `tools\deploy-native.ps1` and `migrate-native.bat` for initial migration from Docker to native Windows services.
+
 ## Verification and deployment
 
 - Huddle can be installed from its HTTPS site using the browser's install option (on iPhone, use Safari's Share → Add to Home Screen). To receive background notifications, sign in, open Profile and enable Notifications. Each device must opt in separately; iPhone and iPad require a Home Screen app on iOS/iPadOS 16.4 or later. Notifications show the huddle name and up to four distinct unread message authors, ordered by their oldest unread message, and tapping opens that huddle. Notifications can reveal those names on the lock screen. They are suppressed or cleared while that huddle is visible where supported by the device. On devices supporting app badges, the badge shows the total unread count across active huddles; updates while closed depend on push delivery. This version does not provide offline messages. IIS must serve `.json`, `.js` and `.png` files.
@@ -57,7 +72,7 @@ Restart after frontend changes to refresh the network build. The local Vite addr
 - `npm test` runs JavaScript unit tests.
 - `npm run test:integration` runs a separate PocketBase process on loopback port 18091, creates temporary accounts, tests access and messaging, and discards the test database.
 - `npm run build` writes the browser app to `dist/`. The backend must run separately. For a local production-build preview, stop the development servers and run `npm run preview` at [port 8090](http://127.0.0.1:8090). This uses the same local database.
-- To build and copy the frontend to the existing IIS share, run `.\tools\deploy.ps1` in PowerShell. It defaults to `\\server\Server\chat`; use `-Destination '\\server\Server\chat'` to specify a different directory, or `-WhatIf` to preview. The destination must already contain `web.config`, which is preserved. Existing files are not deleted, so old hashed assets can accumulate. Run `npm ci` first when dependencies are not installed.
+- To build and copy the frontend to the existing IIS share, run `.\tools\deploy.ps1 -WebOnly` in PowerShell. It defaults to `\\server\Server\chat`; use `-Destination '\\server\Server\chat'` to specify a different directory, or `-WhatIf` to preview. The destination must already contain `web.config`, which is preserved. Existing files are not deleted, so old hashed assets can accumulate. Run `npm ci` first when dependencies are not installed.
 - The IIS host must separately proxy `/api/*` to the running PocketBase backend, including streaming for `/api/realtime`; copying the frontend does not install or start PocketBase. Ensure the existing IIS configuration has the HTTPS and SPA routing rules needed by the site. The build uses `VITE_POCKETBASE_URL` if set, including via Vite environment files.
 - For a separate web host, serve only `dist/` over HTTPS. Proxy `/api/*` to PocketBase before applying SPA rewrites and allow streaming for `/api/realtime`. Alternatively set `VITE_POCKETBASE_URL` to the public backend origin at build time. Configure the server's allowed origins accordingly. Keep the admin dashboard private.
 - Before public use, review registration, verification, rate limits, backups, and email delivery. This checkout is configured for local prototyping.

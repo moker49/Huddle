@@ -7,7 +7,7 @@ The Android app loads https://chat.efren.org/ in a single WebView. The hosted si
 - Install android/Huddle.apk on Android 11 or later with an up-to-date Android System WebView. Sign in again. Browser and PWA storage are separate from the app’s persistent WebView storage.
 - From the repository root run `& .\android\build.ps1` in PowerShell. The script uses JDK 17 on PATH, ANDROID_HOME with platform 36 and Build Tools 36.0.0, and the Kotlin compiler and standard library in the locally cached Gradle 9.3.1 distribution. It compiles, shrinks, aligns, signs and verifies the APK. No Gradle project or extra runtime library is installed on the phone.
 - Back up the whole ignored android/.signing directory securely. Its private key and password are generated on first build. Restore both before building updates on a new machine. Never publish them. Keep package org.efren.huddle and increment versionCode in AndroidManifest.xml for releases.
-- Deploy web updates with tools/deploy.ps1. No backend migration is needed for this bridge. Keep older bridge versions working while older APKs are installed.
+- Deploy web updates with `tools/deploy.ps1 -WebOnly`. No backend migration is needed for this bridge. Keep older bridge versions working while older APKs are installed.
 
 ## Native boundary and iOS plan
 

@@ -47,6 +47,8 @@ export function createOptimisticOutbox(send) {
     sendItem(item, { topicId, body, authorId, authorName, authorAvatarUrl, attachments, replyToMessageId, clientRequestId });
   }
   function merge(account, topicId, messages) {
+    if (!items.size) return messages;
+    const previousSize = items.size;
     const ids = new Set(messages.map((message) => message.id));
     const requests = new Set(messages.map((message) => message.clientRequestId).filter(Boolean));
     const extra = [];
@@ -55,7 +57,7 @@ export function createOptimisticOutbox(send) {
       if ((item.status === "confirmed" && ids.has(item.id)) || (item.clientRequestId && requests.has(item.clientRequestId))) items.delete(key);
       else extra.push(item);
     }
-    persist();
+    if (items.size !== previousSize) persist();
     if (!extra.length) return messages;
     // Preserve server sequence and insert local sends at their original timestamps.
     extra.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));

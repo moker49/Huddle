@@ -9,6 +9,23 @@ module.exports = function handle(db, me, action, input) {
   function rows(table, filter, params, sort = "", limit = 0, offset = 0) {
     return db.findRecordsByFilter(table, filter, sort, limit, offset, params);
   }
+  // IDs come from authorized rows. Bound the filter size even for full history reads.
+  function groupRelated(table, field, ids, sort = "") {
+    const grouped = new Map();
+    for (let start = 0; start < ids.length; start += 64) {
+      const params = {};
+      const filter = ids.slice(start, start + 64).map((id, index) => {
+        params["id" + index] = id;
+        return field + "={:id" + index + "}";
+      }).join(" || ");
+      for (const record of rows(table, filter, params, sort)) {
+        const id = record.getString(field);
+        if (!grouped.has(id)) grouped.set(id, []);
+        grouped.get(id).push(record);
+      }
+    }
+    return grouped;
+  }
   function one(table, filter, params) {
     return rows(table, filter, params, "", 1)[0];
   }
@@ -76,10 +93,9 @@ module.exports = function handle(db, me, action, input) {
     save("contacts", null, { person: b, friend: a });
   }
   if (action === "contacts") {
-    return rows("contacts", "person={:me}", { me })
-      .map((c) => profile(c.getString("friend")))
-      .filter(Boolean)
-      .map(person);
+    const friends = Array.from(rows("contacts", "person={:me}", { me }), row => row.getString("friend"));
+    const profiles = groupRelated("profiles", "account", friends);
+    return friends.map(id => profiles.get(id)?.[0]).filter(Boolean).map(person);
   }
   if (action === "add-contact") {
     const key = text(input.identifier).toLowerCase();
@@ -336,13 +352,14 @@ module.exports = function handle(db, me, action, input) {
       reverse: t.memberIds.filter((id) => !source.includes(id)),
     })) };
   }
-  function mediaFor(row) {
-    return rows("media", "message={:id}", { id: row.id }, "stamp,id").map((file) => ({
+  function mediaFor(row, media) {
+    const files = media ? media.get(row.id) || [] : rows("media", "message={:id}", { id: row.id }, "stamp,id");
+    return files.map((file) => ({
       id: file.id, type: file.getString("kind"), width: file.getInt("width"), height: file.getInt("height"), duration: file.getInt("duration"), original: file.getString("original"),
       preview: file.getString("preview"), expired: !file.getString("original"),
     }));
   }
-  function message(row) {
+  function message(row, media, reactions) {
     const lease = JSON.parse(row.getString("canvasLease") || "null");
     const gifMedia = JSON.parse(row.getString("giphyMedia") || "[]");
     // User-sent links always have a request ID. Only the generated return
@@ -354,7 +371,8 @@ module.exports = function handle(db, me, action, input) {
     });
     const grouped = {};
     if (!row.getString("deleted") && !row.getString("activity")) {
-      for (const reaction of rows("message_reactions", "message={:id}", { id: row.id })) {
+      const entries = reactions ? reactions.get(row.id) || [] : rows("message_reactions", "message={:id}", { id: row.id });
+      for (const reaction of entries) {
         const emoji = reaction.getString("emoji");
         if (!grouped[emoji]) grouped[emoji] = { emoji, count: 0, mine: false };
         grouped[emoji].count++;
@@ -368,7 +386,7 @@ module.exports = function handle(db, me, action, input) {
       canvas: JSON.parse(row.getString("canvasData") || "null"),
       editing: lease && lease.until > Date.now() ? { name:lease.name, until:lease.until } : null,
       body: row.getString("body"),
-      attachments: row.getString("deleted") ? [] : attachments.concat(mediaFor(row), JSON.parse(row.getString("giphyIds") || "[]").map((id, i) => ({ type: "giphy", id, ...(gifMedia[i] || {}) }))),
+      attachments: row.getString("deleted") ? [] : attachments.concat(mediaFor(row, media), JSON.parse(row.getString("giphyIds") || "[]").map((id, i) => ({ type: "giphy", id, ...(gifMedia[i] || {}) }))),
       kind: row.getString("activity") ? "system" : "user",
       activity_type: row.getString("activity") || null,
       author_id: row.getString("author"),
@@ -424,10 +442,12 @@ module.exports = function handle(db, me, action, input) {
       if (page < 0) return [];
       before -= page * limit;
     }
-    // Map to a JS array before reversing. Reversing a Go-backed slice can duplicate records.
-    return rows("messages", "topic={:topic} && seq < {:before}", { topic, before }, "-seq", limit)
-      .map(message)
-      .reverse();
+    // Copy before reversing. Reversing a Go-backed slice can duplicate records.
+    const page = Array.from(rows("messages", "topic={:topic} && seq < {:before}", { topic, before }, "-seq", limit));
+    const visibleIds = page.filter(row => !row.getString("deleted") && !row.getString("activity")).map(row => row.id);
+    const media = groupRelated("media", "message", visibleIds, "stamp,id");
+    const reactions = groupRelated("message_reactions", "message", visibleIds);
+    return page.reverse().map(row => message(row, media, reactions));
   }
   if (action === "send") {
     const body = text(input.body);

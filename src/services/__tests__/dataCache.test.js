@@ -37,7 +37,10 @@ test("concurrent reads share a request and background errors preserve cached dat
   const cache = createDataCache();
   let calls = 0;
   const fetcher = async () => { calls++; return { count: 1 }; };
-  await Promise.all([cache.read("topics", {}, fetcher), cache.read("topics", {}, fetcher)]);
+  const [first, second] = await Promise.all([cache.read("topics", {}, fetcher), cache.read("topics", {}, fetcher)]);
+  first.count = 9;
+  assert.equal(second.count, 1);
+  assert.equal(cache.peek("topics", {}).count, 1);
   assert.equal(calls, 1);
   assert.deepEqual(await cache.read("topics", {}, async () => { throw Error("offline"); }), { count: 1 });
   await new Promise((resolve) => setTimeout(resolve, 0));

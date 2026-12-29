@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  createMemberLookup,
   getConnectionIdsForTopicMemberIds,
   getTopicMemberIdsWithoutConnections,
 } from "../topicForm.js";
@@ -29,4 +30,15 @@ test("topic settings retains huddle members that are not editable network connec
   assert.deepEqual(getTopicMemberIdsWithoutConnections(["account-a", "account-b"], connections), [
     "account-b",
   ]);
+});
+
+test("member lookup preserves contact order and resolves overlapping aliases once", () => {
+  const people = [
+    { id: "a", tag: "@Alex", phoneNumber: "#1" },
+    { id: "b", tag: "@Bob", phoneNumber: "#2" },
+  ];
+  const lookup = createMemberLookup(people);
+  assert.deepEqual(lookup(["b", "phone:#1", "tag:@alex", "unknown"]), people);
+  assert.deepEqual(lookup([" @BOB "]), [people[1]]);
+  assert.deepEqual(lookup([]), []);
 });

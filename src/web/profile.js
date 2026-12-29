@@ -255,14 +255,13 @@ export function notifications({ go, signal }) {
   signal.addEventListener("abort", stopCache, { once: true });
 }
 
-export async function network({ go, signal }) {
-  const connections = await connectionService.listConnections();
-  if (signal.aborted) return;
-  const list = el("div", "network-members");
+export function network({ go, signal, contacts }) {
+  const list = el("div", "network-members", el("p", "center", "Loading members…"));
   let current;
   let grid;
   signal.addEventListener("abort", () => grid?.abort(), { once: true });
   function draw(people) {
+    if (!people) return list.replaceChildren(button("Retry loading members", contacts.refresh));
     if (current && current.length === people.length && people.every((person, i) =>
       ["id", "displayName", "phoneNumber", "avatarUrl", "tag"].every(key => person[key] === current[i][key]))) return;
     current = people;
@@ -287,22 +286,12 @@ export async function network({ go, signal }) {
       catch (err) { error.textContent = err.message || "Could not add member."; return; }
       if (signal.aborted) return;
       dialog.close();
-      const people = await connectionService.listConnections();
-      if (!signal.aborted) draw(people);
+      contacts.refresh();
     }, labeledField("Phone number", identifier), error);
     dialog = showDialog("Add member", add);
     identifier.focus();
   }
   const add = button("Add member", showAddMember, "person_add", "primary fab");
-  draw(connections);
   app.replaceChildren(header("My Network", () => go("/")), list, add);
-  const stopCache = onDataUpdate((action) => {
-    if (action === "contacts") connectionService.listConnections().then((people) => {
-      if (!signal.aborted) draw(people);
-    }).catch(report);
-  });
-  signal.addEventListener("abort", stopCache, { once: true });
-  connectionService.listConnections().then((people) => {
-    if (!signal.aborted) draw(people);
-  }).catch(report);
+  contacts.showWith(draw);
 }

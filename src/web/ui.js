@@ -2,7 +2,6 @@ import { copyText } from "./clipboard.js";
 import { isTopicArchived } from "../features/topics/topicArchive.js";
 import { topicService } from "../services/topicService.js";
 import { getConnectionMemberAliases } from "../models/connectionAliases.js";
-import "@mdi/font/css/materialdesignicons.min.css";
 import { getMemberAvatarColor, getMemberInitial } from "../features/connections/memberAvatar.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 
@@ -28,7 +27,12 @@ export function icon(name) {
   return glyph;
 }
 
+let iconStyles;
 export function huddleIcon(name) {
+  iconStyles ??= import("@mdi/font/css/materialdesignicons.min.css").catch(error => {
+    iconStyles = undefined;
+    report(error);
+  });
   const glyph = el("span", "mdi mdi-" + name);
   glyph.ariaHidden = "true";
   return glyph;

@@ -1,7 +1,5 @@
 import { getConnectionMemberAliases } from "../../models/connectionAliases.js";
-import { connectionMatchesText } from "../../models/connectionDisplay.js";
 export const maxTopicTitleLength = 80;
-export const collapseFabScrollOffset = 24;
 export function getTopicFormValidation({ autoArchiveDate, selectedConnectionIds, title }) {
   const trimmedTitle = title.trim();
   const parsedAutoArchiveAt = parseAutoArchiveDate(autoArchiveDate);
@@ -15,34 +13,26 @@ export function getTopicFormValidation({ autoArchiveDate, selectedConnectionIds,
     trimmedTitle,
   };
 }
-export function filterConnectionsForTopicForm({ connections, query, selectedConnectionIds }) {
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  const matchingConnections = connections.filter((connection) => {
-    if (selectedConnectionIds.includes(connection.id)) {
-      return true;
+// A tag, phone number and account ID can all refer to the same contact.
+export function createMemberLookup(connections) {
+  const byAlias = new Map();
+  connections.forEach((connection, index) => {
+    for (const alias of getConnectionMemberAliases(connection)) {
+      const key = normalizeMemberAlias(alias);
+      if (!byAlias.has(key)) byAlias.set(key, []);
+      byAlias.get(key).push(index);
     }
-    if (!normalizedQuery) {
-      return true;
-    }
-    return connectionMatchesText(connection, normalizedQuery);
   });
-  return normalizedQuery && matchingConnections.length === 0 ? connections : matchingConnections;
-}
-export function toggleConnectionId(currentIds, connectionId) {
-  if (currentIds.includes(connectionId)) {
-    return currentIds.filter((currentId) => currentId !== connectionId);
-  }
-  return [...currentIds, connectionId];
+  return memberIds => {
+    const indices = new Set();
+    for (const id of memberIds) {
+      for (const index of byAlias.get(normalizeMemberAlias(id)) || []) indices.add(index);
+    }
+    return [...indices].sort((a, b) => a - b).map(index => connections[index]);
+  };
 }
 export function getConnectionIdsForTopicMemberIds(topicMemberIds, connections) {
-  const memberIdSet = new Set(topicMemberIds.map(normalizeMemberAlias));
-  return connections
-    .filter((connection) =>
-      getConnectionMemberAliases(connection).some((alias) =>
-        memberIdSet.has(normalizeMemberAlias(alias)),
-      ),
-    )
-    .map((connection) => connection.id);
+  return createMemberLookup(connections)(topicMemberIds).map(connection => connection.id);
 }
 export function getTopicMemberIdsWithoutConnections(topicMemberIds, connections) {
   const connectionAliases = new Set(
@@ -62,21 +52,6 @@ export function parseAutoArchiveDate(value) {
   }
   const date = new Date(`${trimmedValue}T23:59:59.999Z`);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-export function formatDateInputValue(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-export function formatTopicAutoArchiveInputValue(autoArchiveAt) {
-  return autoArchiveAt ? formatDateInputValue(new Date(autoArchiveAt)) : "";
-}
-export function arraysMatch(firstArray, secondArray) {
-  return (
-    firstArray.length === secondArray.length &&
-    firstArray.every((value, index) => value === secondArray[index])
-  );
 }
 function normalizeMemberAlias(value) {
   return value.trim().toLocaleLowerCase();

@@ -1,9 +1,7 @@
 import { app, button, clearable, dismissOnBackdrop, el, input } from './ui.js';
 
 export async function openEmojiPicker(onSelect, signal) {
-  const module = await import('@emoji-mart/data');
   if (signal.aborted) return;
-  const data = module.default;
   const dialog = el('dialog', 'bottom-sheet emoji-picker');
   dialog.setAttribute('aria-label', 'Choose a reaction');
   const search = input('Search emoji', '', 'search');
@@ -13,24 +11,48 @@ export async function openEmojiPicker(onSelect, signal) {
   error.setAttribute('role', 'alert');
   scroll.append(canvas);
   dialog.append(el('div', 'sheet-handle'), clearable(search), error, scroll);
+  canvas.textContent = 'Loading emoji…';
+  const observer = new ResizeObserver(() => rebuild());
+  const close = () => dialog.close();
+  dialog.onclose = () => {
+    signal.removeEventListener('abort', close);
+    observer.disconnect();
+    dialog.remove();
+  };
+  signal.addEventListener('abort', close, { once: true });
+  dismissOnBackdrop(dialog);
+  app.append(dialog);
+  dialog.showModal();
+  let data;
+  try { data = (await import('@emoji-mart/data')).default; }
+  catch {
+    canvas.textContent = 'Could not load emoji. Close and try again.';
+    return;
+  }
+  if (!dialog.open || signal.aborted) return;
+
   let rows = [];
   const aliasesById = {};
   for (const [alias, id] of Object.entries(data.aliases)) (aliasesById[id] ||= []).push(alias);
   const labels = { people: 'Smileys & people', nature: 'Animals & nature', foods: 'Food & drink', activity: 'Activities', places: 'Travel & places', objects: 'Objects', symbols: 'Symbols', flags: 'Flags' };
+  const categories = data.categories.map(category => ({
+    id: category.id,
+    entries: category.emojis.map(id => data.emojis[id]).filter(Boolean).map(entry => ({
+      keywords: [entry.id, entry.name, ...(entry.keywords || []), ...(aliasesById[entry.id] || [])]
+        .join(' ').toLocaleLowerCase().replaceAll('_', ' '),
+      variants: entry.skins.filter(skin => skin.native).map(skin => ({ emoji: skin.native, name: entry.name })),
+    })),
+  }));
   function rebuild() {
-    const query = search.value.trim().toLocaleLowerCase();
+    const query = search.value.trim().toLocaleLowerCase().replaceAll('_', ' ');
     const columns = Math.max(1, Math.floor(scroll.clientWidth / 48));
     rows = [];
     let top = 0;
-    for (const category of data.categories) {
-      const entries = category.emojis.flatMap((id) => {
-        const entry = data.emojis[id];
-        if (!entry) return [];
-        const aliases = aliasesById[id] || [];
-        const haystack = [entry.id, entry.name, ...(entry.keywords || []), ...aliases].join(' ').toLocaleLowerCase().replaceAll('_', ' ');
-        if (query && !haystack.includes(query.replaceAll('_', ' '))) return [];
-        return entry.skins.filter((skin) => skin.native).map((skin) => ({ emoji: skin.native, name: entry.name }));
-      });
+    for (const category of categories) {
+      const entries = [];
+      for (const entry of category.entries) {
+        if (!query || entry.keywords.includes(query)) entries.push(...entry.variants);
+      }
       if (!entries.length) continue;
       rows.push({ top, height: 36, title: labels[category.id] || category.id }); top += 36;
       for (let i = 0; i < entries.length; i += columns) {
@@ -72,12 +94,6 @@ export async function openEmojiPicker(onSelect, signal) {
   }
   search.oninput = () => { scroll.scrollTop = 0; rebuild(); };
   scroll.onscroll = draw;
-  const observer = new ResizeObserver(rebuild);
-  dialog.onclose = () => { observer.disconnect(); dialog.remove(); };
-  signal.addEventListener('abort', () => { if (dialog.open) dialog.close(); }, { once: true });
-  dismissOnBackdrop(dialog);
-  app.append(dialog);
-  dialog.showModal();
   observer.observe(scroll);
   rebuild();
 }
