@@ -33,7 +33,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const status = el("small","canvas-status");
   status.ariaLive = "polite";
   const model = scene(message, draw, local);
-  const save = button("Save",submit,null,"canvas-save");
+  const save = button("Save",submit);
   const back = tool("Undo","undo");
   const forward = tool("Redo","redo");
   back.onclick = () => travel(undo,redo);

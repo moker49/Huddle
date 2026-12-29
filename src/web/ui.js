@@ -105,7 +105,7 @@ export function form(label, submit, ...fields) {
 export function header(title, back, ...actions) {
   return el(
     "header",
-    "row",
+    "app-bar",
     back && tool("Back", "arrow_back", back),
     el("h1", "", title),
     ...actions,
@@ -146,9 +146,9 @@ export function showDialog(title, ...children) {
   const dialog = el(
     "dialog",
     "",
-    header(
-      title,
-      null,
+    el(
+      "header", "row",
+      el("h1", "", title),
       tool("Close", "close", () => dialog.close()),
     ),
     ...children,

@@ -286,7 +286,7 @@ export async function home({ go, user, connections, filters, signal, signOut, hu
   search.oninput = draw;
   if (signal.aborted) return;
   draw();
-  const bar = el("header", "row home-app-bar",
+  const bar = el("header", "app-bar",
     tool("Menu", "menu", () => openDrawer({ user, go, signOut, signal })),
     el("div", "home-search", clearable(search)),
   );
