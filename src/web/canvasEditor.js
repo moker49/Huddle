@@ -349,6 +349,72 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     const sheet = el("dialog","bottom-sheet canvas-layers");
     sheet.ariaLabel = "Layers";
     const group = el("div","huddle-group");
+    function dragLayer(event,layer) {
+      if (event.button || !event.isPrimary || group.children.length < 2 || group.classList.contains("dragging")) return;
+      const handle = event.currentTarget;
+      const row = handle.parentElement;
+      const rows = [...group.children];
+      for (const r of rows) for (const animation of r.getAnimations()) animation.finish();
+      const from = rows.indexOf(row);
+      // Measure the resting slots once so moving rows never affect hit testing.
+      const pitch = rows[1].offsetTop - rows[0].offsetTop;
+      const startScroll = sheet.scrollTop;
+      let y = event.clientY, to = from, frame;
+      handle.setPointerCapture(event.pointerId);
+      group.classList.add("dragging");
+      row.classList.add("lifted");
+      function position() {
+        const offset = clamp(y-event.clientY+sheet.scrollTop-startScroll,-from*pitch,(rows.length-1-from)*pitch);
+        row.style.transform = "translateY("+offset+"px)";
+        const next = from + Math.round(offset/pitch);
+        if (next === to) return;
+        to = next;
+        rows.forEach((other,i) => {
+          if (other === row) return;
+          const shift = i > from && i <= to ? -pitch : i < from && i >= to ? pitch : 0;
+          other.style.transform = shift ? "translateY("+shift+"px)" : "";
+        });
+      }
+      function scroll() {
+        if (!sheet.open || !row.isConnected) return;
+        const bounds = sheet.getBoundingClientRect();
+        const speed = clamp((Math.min(0,y-bounds.top-56)+Math.max(0,y-bounds.bottom+56))/4,-12,12);
+        const before = sheet.scrollTop;
+        sheet.scrollTop += speed;
+        if (sheet.scrollTop === before) return;
+        position();
+        frame = requestAnimationFrame(scroll);
+      }
+      function finish(e) {
+        if (e.pointerId !== event.pointerId) return;
+        cancelAnimationFrame(frame);
+        handle.onpointermove = handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = null;
+        group.classList.remove("dragging");
+        row.classList.remove("lifted");
+        if (e.type !== "pointerup" || to === from || !sheet.open) {
+          for (const other of rows) other.style.transform = "";
+          return;
+        }
+        const tops = rows.map(r => r.getBoundingClientRect().top);
+        const [draggedTop] = tops.splice(from,1);
+        tops.splice(to,0,draggedTop);
+        reorder(layer,rows.length-1-to);
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        [...group.children].forEach((r,i) => {
+          const delta = tops[i]-r.getBoundingClientRect().top;
+          if (delta) r.animate([{transform:"translateY("+delta+"px)"},{transform:"none"}],
+            {duration:150,easing:"ease-out"});
+        });
+      }
+      handle.onpointermove = e => {
+        if (e.pointerId !== event.pointerId) return;
+        y = e.clientY;
+        cancelAnimationFrame(frame);
+        position();
+        frame = requestAnimationFrame(scroll);
+      };
+      handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = finish;
+    }
     function reorder(layer,index) {
       if (!mine(layer) || index < 0 || index >= layers.length) return;
       change(() => {
@@ -382,21 +448,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
             reorder(layer,next);
             group.children[layers.length-1-next].querySelector(".layer-grip").focus();
           };
-          handle.onpointerdown = event => {
-            handle.setPointerCapture(event.pointerId);
-            const rows = [...group.children];
-            let destination = index;
-            handle.onpointermove = e => {
-              const nearest = rows.reduce((best,r) => {
-                const distance = node => Math.abs(node.getBoundingClientRect().top + node.offsetHeight/2-e.clientY);
-                return distance(r) < distance(best) ? r : best;
-              });
-              for (const r of rows) r.classList.toggle("drop",r===nearest);
-              destination = layers.length-1-rows.indexOf(nearest);
-            };
-            handle.onpointerup = () => reorder(layer,destination);
-            handle.onpointercancel = render;
-          };
+          handle.onpointerdown = event => dragLayer(event,layer);
           row.append(handle,choose);
         } else row.append(icon("lock"),choose);
         if (!original(layer) && (mine(layer) || moderator)) row.append(tool("Delete layer","delete",() => {

@@ -660,7 +660,14 @@ dialog.canvas-editor {
 .canvas-palette button[aria-pressed="true"]::before { outline: 2px solid var(--ink); outline-offset: 3px; }
 .canvas-layers .layer-row { gap: 0; padding: 0; }
 .canvas-layers .huddle-group > .layer-row.chosen { background: var(--accent); }
-.canvas-layers .layer-row.drop { outline: 1px solid var(--primary); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-layers .layer-row { transition: transform 150ms ease-out; }
+}
+.canvas-layers .layer-row.lifted {
+  position: relative; z-index: 1; transition: none; border-radius: 16px;
+  box-shadow: 0 5px 16px #0006, 0 0 0 1px #ffffff1a;
+}
+.canvas-layers .dragging .layer-grip { cursor: grabbing; }
 .layer-row > .tool, .layer-row > .symbol {
   width: 48px; flex: none; text-align: center; color: var(--muted-light);
 }
