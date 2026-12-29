@@ -2,6 +2,7 @@ import { pb } from "../services/pocketbase.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { app, el, icon, tool, report } from "./ui.js";
+import { fadeIn } from "./motion.js";
 
 const formats = /\.(jpe?g|png|gif|webp|heic|heif|avif|mov|mp4|m4v|webm)$/i;
 // Keep multiple picker selections from preparing and sending large files in parallel.
@@ -313,10 +314,7 @@ export function mediaCard(item, observer) {
       const seconds = String(item.duration % 60).padStart(2, "0");
       card.append(el("span", "media-duration", Math.floor(item.duration / 60) + ":" + seconds));
     }
-    if (cached || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    for (const child of card.children) {
-      child.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 190, easing: "ease-out" });
-    }
+    if (!cached) for (const child of card.children) fadeIn(child, "--duration-medium");
   }
   const cached = Date.now() < until && recentPreviews.get(key);
   const showFallback = () => {
@@ -494,10 +492,9 @@ function view(items, index, signal, cards) {
       if (!ratio) frame.style.setProperty("--ratio", img.naturalWidth / img.naturalHeight);
       const preview = frame.querySelector("img");
       frame.append(img);
-      if (preview && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        const fade = img.animate([{opacity: 0}, {opacity: 1}], {duration: 140, easing: "ease-out"});
-        fade.onfinish = () => preview.remove();
-      } else preview?.remove();
+      const fade = preview && fadeIn(img);
+      if (fade) fade.onfinish = () => preview.remove();
+      else preview?.remove();
       for (const neighbor of [index - 1, index + 1]) {
         if (["photo", "giphy"].includes(items[neighbor]?.type)) loadPhoto(neighbor);
       }

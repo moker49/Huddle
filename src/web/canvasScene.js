@@ -1,6 +1,7 @@
 import { fileUrl, isSticker, viewComposition } from "./media.js";
 import { el, button } from "./ui.js";
 import { pb } from "../services/pocketbase.js";
+import { fadeIn } from "./motion.js";
 
 export const identity = { x:0, y:0, angle:0, scale:1 };
 export const original = layer => layer.id === "body" || layer.id === "photo";
@@ -205,8 +206,7 @@ export function composition(message, signal, previews, key = compositionKey(mess
     paint(canvas,boxes,zoom,-left*zoom,-top*zoom);
     if (hasImages && boxes.every(box => box.lines || box.img?.naturalWidth))
       remember(key,canvas,card.style.width);
-    if (hasImages && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-      canvas.animate([{opacity:0},{opacity:1}], {duration:140,easing:"ease-out",fill:"backwards"});
+    if (hasImages) fadeIn(canvas);
     canvas.dispatchEvent(new Event("paint"));
   }
   if (hasImages) {

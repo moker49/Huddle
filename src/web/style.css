@@ -8,6 +8,16 @@
 }
 *::-webkit-scrollbar { display: none; }
 :root {
+  /* Keep these in milliseconds. motion.js reads the same scale for Web Animations. */
+  --duration-shortest: 90ms;
+  --duration-short: 130ms;
+  --duration-medium: 170ms;
+  --duration-long: 210ms;
+  --duration-longest: 250ms;
+  --drawer-duration: var(--duration-short);
+  --attachment-duration: var(--duration-medium);
+  --layer-duration: var(--duration-short);
+  --fade-duration: var(--duration-short);
   --field-inset: 24px;
   --field-leading-width: 48px;
   --search-clear-inset: 6px;
@@ -526,7 +536,7 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
 .attachment-toggle { bottom: 0; color: var(--muted-light); }
 .attachment-toggle[aria-expanded="true"] .symbol { transform: rotate(45deg); }
 @media (prefers-reduced-motion: no-preference) {
-  .attachment-toggle .symbol { transition: transform 180ms ease-out; }
+  .attachment-toggle .symbol { transition: transform var(--attachment-duration) ease-out; }
 }
 .attachment-menu {
   position: absolute;
@@ -542,7 +552,7 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
 }
 .attachment-menu[inert] { opacity: 0; transform: translateY(12px) scale(.88); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .attachment-menu { transition: transform 180ms ease-out, opacity 140ms ease-out; }
+  .attachment-menu { transition: transform var(--attachment-duration) ease-out, opacity var(--fade-duration) ease-out; }
 }
 .attachment-menu button { width: 100%; justify-content: flex-start; gap: 12px; min-height: 48px; color: var(--ink); cursor: default; opacity: 1; }
 .attachment-menu .symbol { color: var(--primary); }
@@ -661,7 +671,7 @@ dialog.canvas-editor {
 .canvas-layers .layer-row { gap: 0; padding: 0; }
 .canvas-layers .huddle-group > .layer-row.chosen { background: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
-  .canvas-layers .layer-row { transition: transform 150ms ease-out; }
+  .canvas-layers .layer-row { transition: transform var(--layer-duration) ease-out; }
 }
 .canvas-layers .layer-row.lifted {
   position: relative; z-index: 1; transition: none; border-radius: 16px;
@@ -790,10 +800,10 @@ button.backlink .reply-excerpt { color: var(--ink); font-weight: 600; }
 .nav-drawer[open] { display: flex; flex-direction: column; }
 .nav-drawer::backdrop { background: #0008; }
 @media (prefers-reduced-motion: no-preference) {
-  .nav-drawer[open] { animation: drawer-in 200ms ease-out; }
-  .nav-drawer[open]::backdrop { animation: drawer-backdrop-in 200ms ease-out; }
-  .nav-drawer[open].closing { animation: drawer-out 200ms ease-in forwards; pointer-events: none; }
-  .nav-drawer[open].closing::backdrop { animation: drawer-backdrop-out 200ms ease-in forwards; }
+  .nav-drawer[open] { animation: drawer-in var(--drawer-duration) ease-out; }
+  .nav-drawer[open]::backdrop { animation: drawer-backdrop-in var(--drawer-duration) ease-out; }
+  .nav-drawer[open].closing { animation: drawer-out var(--drawer-duration) ease-in forwards; pointer-events: none; }
+  .nav-drawer[open].closing::backdrop { animation: drawer-backdrop-out var(--drawer-duration) ease-in forwards; }
   @keyframes drawer-in { from { transform: translateX(-100%); } }
   @keyframes drawer-out { to { transform: translateX(-100%); } }
   @keyframes drawer-backdrop-in { from { background: transparent; } }
@@ -840,7 +850,7 @@ button.backlink .reply-excerpt { color: var(--ink); font-weight: 600; }
   height: 22px;
   border-radius: 50%;
   background: var(--muted-light);
-  transition: transform 0.15s ease;
+  transition: transform var(--duration-short) ease;
 }
 .settings-toggle:checked { border-color: var(--primary); background: var(--primary); }
 .settings-toggle:checked::before { transform: translateX(20px); background: var(--surface); }
@@ -925,7 +935,11 @@ button.backlink .reply-excerpt { color: var(--ink); font-weight: 600; }
   text-shadow: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .member-index button > span { transition: transform 110ms ease-out, background-color 110ms; }
+  .member-index button > span {
+    transition-property: transform, background-color;
+    transition-duration: var(--duration-shortest);
+    transition-timing-function: ease-out, ease;
+  }
 }
 .huddle-fields-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
 
@@ -947,7 +961,13 @@ button.backlink .reply-excerpt { color: var(--ink); font-weight: 600; }
 
 .thread-container { position: relative; display: flex; flex: 1; min-height: 0; width: 100vw; align-self: center; }
 .thread-container > .thread { width: 100%; }
-.scroll-bottom-fab { position: absolute; bottom: 12px; left: 50%; width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; background: var(--panel); color: var(--muted-light); transform: translateX(-50%) scale(0); opacity: 0; pointer-events: none; transition: transform 160ms ease, opacity 160ms ease; }
+.scroll-bottom-fab {
+  position: absolute; bottom: 12px; left: 50%; width: 36px; height: 36px; min-height: 36px;
+  padding: 0; border-radius: 50%; background: var(--panel); color: var(--muted-light);
+  transform: translateX(-50%) scale(0); opacity: 0; pointer-events: none;
+  transition-property: transform, opacity;
+  transition-duration: var(--duration-medium);
+}
 .scroll-bottom-fab.visible { transform: translateX(-50%) scale(1); opacity: 1; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .scroll-bottom-fab { transition: none; } }
 

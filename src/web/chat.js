@@ -23,6 +23,7 @@ import { editCanvas, supportsCanvas } from "./canvasEditor.js";
 import { composition, compositionKey } from "./canvasScene.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
+import { fadeIn } from "./motion.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, huddleIcon, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
@@ -152,7 +153,7 @@ export async function chat({ user, go, signal, connections, openLinkedHuddle, ba
       if (signal.aborted || !card.isConnected) return;
       frame.replaceChildren(content);
       card.style.visibility = "";
-      if (!reduced) card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
+      fadeIn(card);
     }
     card.loadGif = async () => {
       if (signal.aborted || !card.isConnected || card.loadingGif) return;

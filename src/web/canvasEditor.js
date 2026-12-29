@@ -1,3 +1,4 @@
+import { durationMs } from "./motion.js";
 import { app, button, confirmDialog, confirmDiscardChanges, dismissOnBackdrop, el, header, icon, tool } from "./ui.js";
 import { pb, request } from "../services/pocketbase.js";
 import { mapPocketBaseMessage } from "../services/messageService.js";
@@ -400,10 +401,11 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
         tops.splice(to,0,draggedTop);
         reorder(layer,rows.length-1-to);
         if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const duration = durationMs("--layer-duration");
         [...group.children].forEach((r,i) => {
           const delta = tops[i]-r.getBoundingClientRect().top;
           if (delta) r.animate([{transform:"translateY("+delta+"px)"},{transform:"none"}],
-            {duration:150,easing:"ease-out"});
+            {duration,easing:"ease-out"});
         });
       }
       handle.onpointermove = e => {

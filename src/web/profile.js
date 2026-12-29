@@ -2,6 +2,7 @@ import { connectionService } from "../services/connectionService.js";
 import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import { memberPicker } from "./memberPicker.js";
+import { fadeIn } from "./motion.js";
 import { app, avatar, button, confirmDiscardChanges, dismissOnBackdrop, el, form, header, input, labeledField, personCard, report, showDialog, tool } from "./ui.js";
 import { cachedNotificationState, notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
@@ -99,17 +100,14 @@ export function openDrawer({ user, go, signOut, signal }) {
     if (closing) return closing;
     closing = new Promise((resolve) => {
       if (!drawer.open || signal.aborted) return resolve();
-      if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        drawer.close();
-        return resolve();
-      }
       drawer.classList.add("closing");
       const finish = () => {
         if (drawer.open) drawer.close();
         resolve();
       };
-      drawer.addEventListener("animationend", finish, { once: true });
-      setTimeout(finish, 250);
+      const exit = drawer.getAnimations().find(animation => animation.animationName === "drawer-out");
+      if (exit) exit.finished.then(finish, finish);
+      else finish();
     });
     return closing;
   }
@@ -117,9 +115,7 @@ export function openDrawer({ user, go, signOut, signal }) {
     if (closing || signal.aborted) return;
     closeDrawer();
     await go(path);
-    if (location.pathname === path && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      app.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
-    }
+    if (location.pathname === path) fadeIn(app);
   }
   const edit = tool("Edit profile", "edit", () => navigate("/profile"));
   const huddles = button("Huddles", closeDrawer, "forum");
