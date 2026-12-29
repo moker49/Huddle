@@ -57,6 +57,46 @@ export async function profile({ user, go, signal, setNavigationGuard }) {
   if (!complete) name.focus();
 }
 
+function frontendBuild(page) {
+  const script = page.querySelector('script[type="module"][src]')?.getAttribute("src");
+  const style = page.querySelector('link[rel="stylesheet"][href]')?.getAttribute("href");
+  const js = script?.match(/\/assets\/index-([\w-]+)\.js$/)?.[1];
+  const css = style?.match(/\/assets\/index-([\w-]+)\.css$/)?.[1];
+  return js && css ? {js, css} : null;
+}
+
+async function checkFrontend(loaded) {
+  const status = el("p", "", "Checking the live site…");
+  status.ariaLive = "polite";
+  const probe = el("div", "composer-input", "BBB TEST");
+  probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none";
+  document.body.append(probe);
+  const trim = getComputedStyle(probe).getPropertyValue("text-box-trim") === "trim-both";
+  probe.remove();
+  const android = navigator.userAgent.includes("HuddleAndroid/1");
+  const dialog = showDialog("Frontend version",
+    status,
+    el("p", "", "Loaded · " + loaded.js + " / " + loaded.css),
+    el("p", "", android ? "Android WebView" : "Browser or PWA"),
+    android ? el("p", "", "Native insets · " + (document.documentElement.dataset.native === "android" ? "Active" : "Inactive")) : null,
+    android ? el("p", "", "Composer trim · " + (trim ? "Active" : "Inactive")) : null,
+  );
+  try {
+    const response = await fetch("/?build-check=" + Date.now(), { cache:"no-store", signal:AbortSignal.timeout(8000) });
+    if (!response.ok) throw Error();
+    const live = frontendBuild(new DOMParser().parseFromString(await response.text(), "text/html"));
+    if (!live) throw Error();
+    if (loaded.js === live.js && loaded.css === live.css) {
+      status.textContent = "Up to date";
+    } else {
+      status.textContent = "Update available · " + live.js + " / " + live.css;
+      dialog.append(button("Load latest", () => location.replace("/?refresh=" + Date.now())));
+    }
+  } catch {
+    status.textContent = "Couldn’t verify the live version.";
+  }
+}
+
 export function openDrawer({ user, go, signOut, signal }) {
   const drawer = el("dialog", "nav-drawer");
   drawer.setAttribute("aria-label", "Main menu");
@@ -106,6 +146,8 @@ export function openDrawer({ user, go, signOut, signal }) {
     ),
     logout,
   );
+  const build = frontendBuild(document);
+  if (build) drawer.append(button("Build " + build.js, () => checkFrontend(build), null, "drawer-build"));
   // Keep the closing drawer mounted while the router replaces the page.
   document.body.append(drawer);
   signal.addEventListener("abort", () => {

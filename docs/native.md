@@ -32,6 +32,8 @@ The Android entry point is android/MainActivity.kt. The web entry point is src/w
 - In src/web/canvasEditor.js the text editor finishes any nonempty text and adds the sticker as an image layer. The layer can be transformed immediately while GIF and WebP conversion to a still PNG and upload run in the background. Save waits for any included stickers to finish uploading. Save publishes the composition and Cancel can discard it. No separate chat message is sent.
 - In chat, keyboard GIF files go into the attachment tray and wait for Send. Other keyboard images still send immediately. The bridge identifies the file format from its bytes, so a keyboard that delivers a GIF as WebP will trigger instant send. Ordinary paste, drag and drop, gallery selection and the in-app GIF picker retain their existing behavior.
 
+Android WebView centers the editable line with CSS text-box trimming and the cap height of the active font. The composer reserves 48 px for the first line and 24 px per additional line. The empty placeholder is centered separately below any reply preview.
+
 ## Device checks for each release
 
 Chat displays keyboard stickers at up to 144 CSS pixels on their longest side and uses the original image to preserve transparency. The sender remembers sticker IDs for this session. Other clients and older messages use a transparency check on PNG and WebP photos up to 1024 pixels per side because the server stores no sticker flag.
@@ -40,3 +42,9 @@ Chat displays keyboard stickers at up to 144 CSS pixels on their longest side an
 2. Type a draft, queue a gallery image, then choose a keyboard sticker. Expect one separate message and an unchanged draft and tray. Choose a keyboard GIF and verify it stays in the tray until Send. Try a reply, repeated stickers and a focus change during delivery.
 3. In Canvas, add text and select a keyboard sticker. Check layer placement, Save, Cancel and an animated sticker appearing as a still. Verify that chat received no separate message.
 4. Test picker cancellation, multiple media, video playback, Back in dialogs, unsaved changes and linked huddles. Confirm that the browser and PWA still behave independently.
+
+## Check the loaded frontend
+
+Tap Build below Sign out in the drawer. The dialog compares the current document’s JavaScript and stylesheet filenames with a cache-bypassed request for the live homepage. On Android it also reports whether native insets arrived and whether the composer trim rule applies. Load latest performs a fresh navigation when the build differs.
+
+Android 1.1 requests the homepage with a unique launch query and a no-cache header when the activity starts or Retry is tapped. Resuming an existing activity keeps the current page and draft. The WebView still caches media and versioned assets normally. After loading, the shell reads the module filename from the document and shows a native toast the first time it sees each new build.
