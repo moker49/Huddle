@@ -60,11 +60,16 @@ function invalidateMutation(action, body) {
   cache.invalidate(invalidatedByAction[action], ids, changesLinkedDetails.has(action));
 }
 
-export async function request(action, body = {}, { prefetch = false } = {}) {
+export async function request(action, body = {}, { prefetch = false, thumbnail } = {}) {
   const token = pb.authStore.token;
   try {
     const fetcher = async () => {
       const options = { method: "POST", body };
+      if (thumbnail) {
+        options.body = new FormData();
+        options.body.append("payload", JSON.stringify(body));
+        options.body.append("thumbnail", thumbnail, "remix." + (thumbnail.type === "image/png" ? "png" : "webp"));
+      }
       if (prefetch) options.fetch = (url, init) => fetch(url, { ...init, priority: "low" });
       const path = "/api/huddle/" + action;
       try {

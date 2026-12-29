@@ -392,6 +392,7 @@ export function mapPocketBaseMessage(row) {
     body: row.body,
     attachments: row.attachments || [],
     canvas: row.canvas,
+    canvasPreview: row.canvasPreview,
     editing: row.editing,
     kind: row.kind,
     activityType: row.activity_type ?? undefined,

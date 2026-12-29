@@ -1,6 +1,6 @@
 // One transaction per operation. The authenticated account is supplied by
 // PocketBase. No action takes an acting user or author from the request body.
-module.exports = function handle(db, me, action, input) {
+module.exports = function handle(db, me, action, input, thumbnail) {
   function check(ok, message) {
     if (!ok) throw new BadRequestError(message);
   }
@@ -359,6 +359,14 @@ module.exports = function handle(db, me, action, input) {
       preview: file.getString("preview"), expired: !file.getString("original"),
     }));
   }
+  function remixPreview(row, media) {
+    if (!row.getString("canvasData")) return null;
+    const key = "remix:" + row.id;
+    const file = media ? media.get(key)?.[0] : one("media", "message={:key}", {key});
+    if (!file?.getString("original")) return null;
+    return {id:file.id, type:"remix", preview:file.getString("original"),
+      width:file.getInt("width"), height:file.getInt("height")};
+  }
   function message(row, media, reactions) {
     const lease = JSON.parse(row.getString("canvasLease") || "null");
     const gifMedia = JSON.parse(row.getString("giphyMedia") || "[]");
@@ -383,6 +391,7 @@ module.exports = function handle(db, me, action, input) {
       id: row.id,
       huddle_id: topic,
       gallery_root: row.getString("galleryRoot") || null,
+      canvasPreview: remixPreview(row, media),
       canvas: JSON.parse(row.getString("canvasData") || "null"),
       editing: lease && lease.until > Date.now() ? { name:lease.name, until:lease.until } : null,
       body: row.getString("body"),
@@ -401,7 +410,7 @@ module.exports = function handle(db, me, action, input) {
     };
   }
   if (action.startsWith("canvas-")) {
-    return require(__hooks + "/canvas.js")({db, row:getMessage(text(input.messageId)), action, input, me, name, check, one, notify, message});
+    return require(__hooks + "/canvas.js")({db, row:getMessage(text(input.messageId)), action, input, thumbnail, me, name, check, one, notify, message});
   }
   if (action === "reaction-overview") {
     const target = interactionTarget(text(input.messageId));
@@ -445,7 +454,8 @@ module.exports = function handle(db, me, action, input) {
     // Copy before reversing. Reversing a Go-backed slice can duplicate records.
     const page = Array.from(rows("messages", "topic={:topic} && seq < {:before}", { topic, before }, "-seq", limit));
     const visibleIds = page.filter(row => !row.getString("deleted") && !row.getString("activity")).map(row => row.id);
-    const media = groupRelated("media", "message", visibleIds, "stamp,id");
+    const remixIds = page.filter(row => row.getString("canvasData")).map(row => "remix:" + row.id);
+    const media = groupRelated("media", "message", visibleIds.concat(remixIds), "stamp,id");
     const reactions = groupRelated("message_reactions", "message", visibleIds);
     return page.reverse().map(row => message(row, media, reactions));
   }
@@ -556,6 +566,8 @@ module.exports = function handle(db, me, action, input) {
     if (row.getString("author") !== me || row.getString("activity"))
       throw new ForbiddenError("Only the author can change this message.");
     check(!row.getString("deleted"), "Message already deleted.");
+    const preview = one("media", "message={:key}", {key:"remix:"+row.id});
+    if (preview) db.delete(preview);
     if (action === "edit") {
       check(!(JSON.parse(row.getString("canvasLease") || "null")?.until > Date.now()), "Canvas editing is in progress.");
       check(row.getString("body"), "Cannot edit a media-only message.");

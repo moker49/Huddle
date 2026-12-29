@@ -57,3 +57,16 @@ test("a late download cannot overwrite the next account's entry and failures can
   assert.equal(await stale, undefined);
   assert.equal(cache.get("a"), fresh);
 });
+
+test("replacing a remix retires both cached and pending revisions", async t => {
+  const cache = setup(t);
+  const load = id => cache.load(id, () => new Blob([id]));
+  await load("old");
+  cache.remove("old");
+  assert.equal(cache.get("old"), undefined);
+  const pending = load("previous");
+  cache.remove("previous");
+  const current = await load("current");
+  assert.equal(await pending, undefined);
+  assert.equal(cache.get("current"), current);
+});

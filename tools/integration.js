@@ -263,15 +263,39 @@ try {
   const firstEdit = await imageSession(a);
   await assert.rejects(commit(a,firstEdit,photoLayer,stickerLayer),{status:400});
   await call(a,"canvas-release",firstEdit);
-  const composite = await commit(c,await imageSession(c),photoLayer,stickerLayer);
+  async function saveRemix(edit, layers, width = 1) {
+    const form = new FormData();
+    form.append("payload", JSON.stringify({...edit,layers,previewSize:{width,height:1}}));
+    const webp = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA","base64");
+    form.append("thumbnail",new Blob([webp],{type:"image/webp"}),"remix.webp");
+    return call(c,"canvas-save",form);
+  }
+  const composite = await saveRemix(await imageSession(c),[photoLayer,stickerLayer]);
   assert.equal(composite.attachments.length,1);
   assert.equal(composite.canvas[1].file.original,sticker.original);
-  assert.ok(sticker.preview);
-  assert.equal(composite.canvas[1].file.preview,sticker.preview);
+  const previewUrl = async (client, file) => url + "/api/files/media/" + file.id + "/" + file.preview + "?token=" + await client.files.getToken();
+  const firstPreview = composite.canvasPreview;
+  assert.equal(firstPreview.type,"remix");
+  assert.ok(firstPreview.preview.endsWith(".webp"));
+  const firstUrl = await previewUrl(a,firstPreview);
+  assert.ok((await fetch(firstUrl)).ok);
+  assert.ok(!(await fetch(await previewUrl(b,firstPreview))).ok);
+  const pageWithRemix = await call(a,"messages",{topicId:another.id});
+  assert.deepEqual(pageWithRemix.find(m => m.id === posted.id).canvasPreview,firstPreview);
+  const nextEdit = await imageSession(c);
+  const moved = [photoLayer,{...stickerLayer,x:10}];
+  await assert.rejects(saveRemix(nextEdit,moved,721),{status:400});
+  assert.ok((await fetch(firstUrl)).ok);
+  const revised = await saveRemix(nextEdit,moved);
+  assert.notEqual(revised.canvasPreview.id,firstPreview.id);
+  assert.ok(!(await fetch(firstUrl)).ok);
+  const revisedUrl = await previewUrl(a,revised.canvasPreview);
+  assert.ok((await fetch(revisedUrl)).ok);
   const stickerUrl = url + "/api/files/media/"+sticker.id+"/"+sticker.original+"?token="+await a.files.getToken();
   assert.ok((await fetch(stickerUrl)).ok);
   await commit(a,await imageSession(a),photoLayer);
   assert.ok(!(await fetch(stickerUrl)).ok);
+  assert.ok(!(await fetch(revisedUrl)).ok);
   const secondPhoto = await upload(a,photo,"second.png");
   // Avoid a wall-clock minute rollover during the grouping assertion.
   await admin.collection("messages").update(posted.id, {stamp:new Date().toISOString()});

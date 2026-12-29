@@ -8,10 +8,25 @@ module.exports = (app, limit) => {
     let bytes = total.bytes;
     if (bytes <= limit) return;
     const changed = new Set();
+    const expired = new Set();
     for (const row of tx.findRecordsByFilter("media", "bytes>0 && message!=''", "stamp,id", 500, 0)) {
       if (bytes <= limit) break;
+      if (expired.has(row.id)) continue;
       bytes -= row.getInt("bytes");
       changed.add(row.getString("topic"));
+      // A flattened image must not outlive an expired source layer.
+      const message = row.getString("message");
+      if (!message.startsWith("remix:")) {
+        const key = "remix:" + message.replace(/^canvas:/, "");
+        const preview = tx.findRecordsByFilter("media", "message={:key} && bytes>0", "", 1, 0, {key})[0];
+        if (preview) {
+          expired.add(preview.id);
+          bytes -= preview.getInt("bytes");
+          preview.set("original", "");
+          preview.set("bytes", 0);
+          tx.save(preview);
+        }
+      }
       row.set("original", "");
       row.set("preview", "");
       row.set("bytes", 0);

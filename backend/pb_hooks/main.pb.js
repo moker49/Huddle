@@ -3,11 +3,19 @@ routerAdd(
   "/api/huddle/{action}",
   (e) => {
     const action = e.request.pathValue("action");
-    const input = e.requestInfo().body;
+    let input = e.requestInfo().body;
+    let thumbnail;
+    if (action === "canvas-save" && e.request.multipartForm?.file?.thumbnail) {
+      const files = e.findUploadedFiles("thumbnail");
+      if (files.length !== 1 || files[0].size > 524288) throw new BadRequestError("Invalid remix thumbnail.");
+      thumbnail = files[0];
+      try { input = JSON.parse(input.payload); }
+      catch { throw new BadRequestError("Invalid remix data."); }
+    }
     const handle = require(__hooks + "/huddle.js");
     let result;
     e.app.runInTransaction((tx) => {
-      result = handle(tx, e.auth.getString("principal"), action, input);
+      result = handle(tx, e.auth.getString("principal"), action, input, thumbnail);
     });
     if (action === "send" && result && result.huddle_id && !result.already_sent) {
       for (const topicId of [result.huddle_id, ...result.attachments.filter((item) => item.type === "huddle").map((link) => link.id)]) {

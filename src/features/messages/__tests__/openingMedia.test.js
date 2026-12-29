@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { openingMedia } from "../openingMedia.js";
 
 function media(id, props = {}) {
-  return { id, attachments: [{ id, type: "photo", width: 400, height: 800 }], ...props };
+  return { id, attachments: [{ id, type: "photo", original: "photo.jpg", preview: "preview.jpg", width: 400, height: 800 }], ...props };
 }
 const candidates = messages => openingMedia(messages, 800, 400).map(item => item.id);
 
@@ -18,11 +18,12 @@ test("an unread gallery opens near the divider, even when newer messages exist",
   ]), ["root", "part", "after", "before"]);
 });
 
-test("include GIF posters and remix layers but skip deleted messages and links", () => {
+test("include GIF posters and flattened remixes but skip deleted messages and links", () => {
   assert.deepEqual(candidates([
-    media("deleted", { isDeleted: true }), media("remix", { canvas: [{ id: "photo" }, { file: { id: "layer" } }] }),
+    media("deleted", { isDeleted: true }), media("remix", { canvasPreview: {id:"flat",width:500,height:320}, canvas: [{ id: "photo" }, { file: media("layer").attachments[0] }] }),
     { id: "links", attachments: [{ type: "huddle" }, { type: "giphy", id: "gif" }] },
-  ]), ["gif", "remix", "layer"]);
+  ]), ["gif", "flat"]);
+  assert.deepEqual(candidates([media("legacy", {canvas:[{id:"photo"}]})]), []);
 });
 
 test("the first unread message at the top leaves the whole screen for newer rows", () => {

@@ -1,4 +1,4 @@
-import { cachedThumbnail, fileUrl, isSticker, viewComposition } from "./media.js";
+import { cachedThumbnail, loadThumbnail, fileUrl, isSticker, viewComposition } from "./media.js";
 import { el, button } from "./ui.js";
 import { pb } from "../services/pocketbase.js";
 import { fadeIn } from "./motion.js";
@@ -141,12 +141,17 @@ export function paint(canvas, boxes, zoom, x, y, selected) {
 const recent = new Map();
 const maxPixels = 8 * 1024 * 1024; // Approximately 32 MiB of RGBA pixels.
 let pixels = 0;
+let accountId = pb.authStore.record?.id;
 pb.authStore.onChange(() => {
+  const next = pb.authStore.record?.id;
+  if (next && accountId === next) return;
+  accountId = next;
   recent.clear();
   pixels = 0;
 });
 
 export function compositionKey(message) {
+  if (message.canvasPreview) return "remix:" + message.canvasPreview.id;
   // Background refreshes can reorder object keys or update nonvisual metadata.
   // Only the ordered layers and the inputs used to paint them affect the pixels.
   const fileKey = file => file && [file.id,file.original,file.width,file.height,!!file.expired];
@@ -176,58 +181,115 @@ function remember(key, canvas, width) {
   pixels += size;
 }
 
+function render(canvas, {boxes,left,top,width,height}, zoom) {
+  canvas.width = Math.max(1, Math.round(width * zoom));
+  canvas.height = Math.max(1, Math.round(height * zoom));
+  paint(canvas, boxes, zoom, -left * zoom, -top * zoom);
+}
+
+// Encode the cropped scene, independent of editor pan, selection and device scale.
+export async function encodeRemixPreview(bounds) {
+  if (!bounds.boxes.every(box => box.lines || box.img?.naturalWidth)) return;
+  const canvas = document.createElement("canvas");
+  const {width,height} = bounds;
+  for (const limit of [720, 480, 320]) {
+    const zoom = Math.min(2, limit / Math.max(width,height));
+    render(canvas, bounds, zoom);
+    // Browsers without a WebP encoder return a transparent PNG.
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.88));
+    if (blob && blob.size <= 524288) {
+      return {blob, size:{
+        width:Math.min(canvas.width, Math.ceil(width)),
+        height:Math.min(canvas.height, Math.ceil(height)),
+      }};
+    }
+  }
+  throw Error("Could not create the remix preview.");
+}
+
 export function composition(message, signal, previews, key = compositionKey(message)) {
   const canvas = el("canvas","");
-  const card = button("", () => viewComposition(canvas,signal),null,"composition");
+  const card = button("", open, null, "composition");
   card.ariaLabel = "View remix";
   card.append(canvas);
+  const preview = message.canvasPreview;
   const cached = recent.get(key);
+  let model, painted = false, showingPreview = false;
+  let full = canvas;
+  function reserve({width,height}) {
+    card.style.width = "min(100%, 390px, " + Math.ceil(width) + "px)";
+    canvas.style.aspectRatio = width + "/" + height;
+  }
+  function open() {
+    if (!painted) {
+      if (showingPreview && full === canvas) {
+        // The viewer can refine its own copy without resizing the chat underneath.
+        full = document.createElement("canvas");
+        copyPixels(canvas, full);
+      }
+      previews.unobserve(card);
+      loadOriginals();
+    }
+    viewComposition(full,signal);
+  }
+  function loadOriginals() {
+    if (painted || signal.aborted) return;
+    model ??= scene(message, draw);
+    draw();
+  }
+  function draw() {
+    if (signal.aborted || painted) return;
+    const bounds = model.layout(message.canvas);
+    if (!model.ready) return;
+    painted = true;
+    model = null;
+    const complete = bounds.boxes.every(box => box.lines || box.img?.naturalWidth);
+    if (complete || full === canvas) {
+      if (full === canvas) reserve(bounds);
+      render(full, bounds, Math.min(3,2048/Math.max(bounds.width,bounds.height)));
+      if (complete && !preview) remember(key,canvas,card.style.width);
+      if (!showingPreview && bounds.boxes.some(box => !box.lines)) fadeIn(canvas, "--media-fade-duration");
+    }
+    full.dataset.ready = "true";
+    full.dispatchEvent(new Event("paint"));
+  }
+  function showPreview(image, animate) {
+    if (signal.aborted || painted || model) return;
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext("2d").drawImage(image,0,0);
+    showingPreview = true;
+    if (animate) fadeIn(canvas, "--media-fade-duration");
+  }
+
   if (cached) {
     recent.delete(key);
     recent.set(key,cached);
     card.style.width = cached.width;
     copyPixels(cached.image,canvas);
-    return card;
-  }
-  // Reserve the cropped space before fetching the protected images.
-  const model = scene(message,draw);
-  const hasImages = message.attachments.length || message.canvas.some(l => l.file);
-  let painted = false, previewed = false;
-  function draw() {
-    if (signal.aborted || painted) return;
-    const {boxes,left,top,width,height} = model.layout(message.canvas);
-    if (!model.ready) return;
     painted = true;
-    canvas.style.aspectRatio = "";
-    const zoom = Math.min(3,2048/Math.max(width,height));
-    canvas.width = Math.ceil(width*zoom);
-    canvas.height = Math.ceil(height*zoom);
-    card.style.width = "min(100%, 390px, " + Math.ceil(width) + "px)";
-    paint(canvas,boxes,zoom,-left*zoom,-top*zoom);
-    if (hasImages && boxes.every(box => box.lines || box.img?.naturalWidth))
-      remember(key,canvas,card.style.width);
-    if (hasImages && !previewed) fadeIn(canvas, "--media-fade-duration");
-    canvas.dispatchEvent(new Event("paint"));
+    canvas.dataset.ready = "true";
+  } else if (preview) {
+    reserve(preview);
+    const image = cachedThumbnail(preview);
+    if (image) showPreview(image, false);
+    else {
+      card.loadPreview = async background => {
+        const entry = await loadThumbnail(preview, background).catch(() => null);
+        if (signal.aborted) return;
+        if (entry) showPreview(entry.image, true);
+        else loadOriginals();
+      };
+      previews.observe(card, true);
+    }
+  } else {
+    // Legacy remixes have no saved preview. Render the complete scene once.
+    model = scene(message, draw);
+    if (message.attachments.length || message.canvas.some(layer => layer.file)) {
+      reserve(model.layout(message.canvas,true));
+      card.loadPreview = loadOriginals;
+      previews.observe(card);
+    } else draw();
   }
-  if (hasImages) {
-    const bounds = model.layout(message.canvas,true);
-    card.style.width = "min(100%, 390px, " + Math.ceil(bounds.width) + "px)";
-    canvas.style.aspectRatio = bounds.width + "/" + bounds.height;
-    // Paint only complete previews. The full scene still loads on intersection.
-    for (const box of bounds.boxes) {
-      const file = box.id === "photo" ? message.attachments[0] : box.file;
-      if (file) box.img = cachedThumbnail(file);
-    }
-    if (bounds.boxes.every(box => box.lines || box.img)) {
-      const {boxes, left, top, width, height} = bounds;
-      const zoom = Math.min(1, 720 / Math.max(width, height));
-      canvas.width = Math.ceil(width * zoom);
-      canvas.height = Math.ceil(height * zoom);
-      paint(canvas, boxes, zoom, -left * zoom, -top * zoom);
-      previewed = true;
-    }
-    card.loadPreview = draw;
-    previews.observe(card);
-  } else draw();
   return card;
 }

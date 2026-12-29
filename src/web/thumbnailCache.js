@@ -7,6 +7,7 @@ export function createThumbnailCache({ maxEntries = 96, maxBytes = 12 * 1024 * 1
 
   function remove(key) {
     const entry = entries.get(key);
+    pending.delete(key);
     if (!entry) return;
     URL.revokeObjectURL(entry.url);
     bytes -= entry.size;
@@ -55,5 +56,5 @@ export function createThumbnailCache({ maxEntries = 96, maxBytes = 12 * 1024 * 1
     pending.set(key, task);
     return task;
   }
-  return { get, load, clear };
+  return { get, load, remove, clear };
 }

@@ -1,5 +1,5 @@
 // Called inside the authenticated huddle transaction. Only the editor gets the lease token.
-module.exports = function canvas({db, row, action, input, me, name, check, one, notify, message}) {
+module.exports = function canvas({db, row, action, input, thumbnail, me, name, check, one, notify, message}) {
   const maxScale = 20;
   const leaseMs = 15000;
   const author = row.getString("author");
@@ -74,7 +74,7 @@ module.exports = function canvas({db, row, action, input, me, name, check, one, 
           // Separate from the original gallery, but included in media retention and access rules.
           file.set("message","canvas:"+row.id);
           db.save(file);
-          layer.file = {id:file.id, original:file.getString("original"),preview:file.getString("preview"),width:file.getInt("width"),height:file.getInt("height")};
+          layer.file = {id:file.id, original:file.getString("original"),width:file.getInt("width"),height:file.getInt("height")};
         }
       } else {
         check(typeof l.text === "string" && l.text.trim() && l.text.length <= 500, "Enter up to 500 characters.");
@@ -106,6 +106,26 @@ module.exports = function canvas({db, row, action, input, me, name, check, one, 
   }
   const pristine = result.length === bases.length && result.every((l,i) =>
     l.id === bases[i] && !l.x && !l.y && !l.angle && l.scale === 1);
+  // Replace the protected image in the same transaction as its source layers.
+  const key = "remix:" + row.id;
+  const priorPreview = one("media","message={:key}",{key});
+  if (priorPreview) db.delete(priorPreview);
+  if (!pristine && thumbnail) {
+    const {width,height} = input.previewSize || {};
+    check([width,height].every(n => Number.isInteger(n) && n > 0 && n <= 720), "Invalid remix size.");
+    const header = new Uint8Array(12);
+    const reader = thumbnail.reader.open();
+    try { reader.read(header); } finally { reader.close(); }
+    const signature = String.fromCharCode(...header);
+    const webp = signature.startsWith("RIFF") && signature.endsWith("WEBP");
+    check(webp || signature.startsWith("\x89PNG\r\n\x1a\n"), "Invalid remix thumbnail.");
+    thumbnail.name = "remix_" + $security.randomString(12) + (webp ? ".webp" : ".png");
+    const file = new Record(db.findCollectionByNameOrId("media"));
+    const fields = {topic:row.getString("topic"),owner:me,message:key,kind:"remix",width,height,
+      bytes:thumbnail.size,stamp:new Date().toISOString(),original:thumbnail};
+    for (const field in fields) file.set(field,fields[field]);
+    db.save(file);
+  }
   row.set("canvasData", pristine ? "" : JSON.stringify(result));
   row.set("canvasRevision", revision+1);
   release();

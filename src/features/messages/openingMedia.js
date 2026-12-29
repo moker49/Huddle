@@ -14,10 +14,7 @@ export function openingMedia(messages, height, width) {
       const media = files.filter(file => file.type === "photo" || file.type === "video");
       if (!row.isDeleted) {
         if (row.canvas) {
-          for (const layer of row.canvas) {
-            const file = layer.id === "photo" ? files[0] : layer.file;
-            if (file) items.push(file);
-          }
+          if (row.canvasPreview) items.push(row.canvasPreview);
         } else {
           // A large gallery can span many screens. Include a spare row for layout differences.
           const limit = 3 * (Math.ceil(remaining / (galleryWidth / 3)) + 1);
@@ -25,10 +22,14 @@ export function openingMedia(messages, height, width) {
           items.push(...files.filter(file => file.type === "giphy"));
         }
       }
-      remaining -= 42 + Math.floor((row.body?.length || 0) / 40) * 22;
+      remaining -= 42;
+      if (!row.canvas) remaining -= Math.floor((row.body?.length || 0) / 40) * 22;
       if (row.isDeleted) continue;
-      if (row.canvas) remaining -= Math.min(320, galleryWidth);
-      else if (media.length > 1) remaining -= galleryWidth * (media.length === 2 ? 0.625 : 1);
+      if (row.canvas) {
+        const preview = row.canvasPreview;
+        remaining -= preview ? Math.min(height * 0.55, Math.min(galleryWidth, preview.width) * preview.height / preview.width)
+          : Math.min(320, galleryWidth);
+      } else if (media.length > 1) remaining -= galleryWidth * (media.length === 2 ? 0.625 : 1);
       else if (media.length === 1) {
         const file = media[0];
         const ratio = file.width && file.height ? file.width / file.height : 4 / 3;

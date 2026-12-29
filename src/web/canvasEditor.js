@@ -2,9 +2,9 @@ import { durationMs } from "./motion.js";
 import { app, button, confirmDialog, confirmDiscardChanges, dismissOnBackdrop, el, header, icon, tool } from "./ui.js";
 import { pb, request } from "../services/pocketbase.js";
 import { mapPocketBaseMessage } from "../services/messageService.js";
-import { addMedia } from "./media.js";
+import { addMedia, replaceRemixPreview } from "./media.js";
 import { onKeyboardImage } from "./native.js";
-import { bases, identity, original, paint, scene } from "./canvasScene.js";
+import { bases, encodeRemixPreview, identity, original, paint, scene } from "./canvasScene.js";
 
 export function supportsCanvas(m) {
   const file = m.attachments?.[0];
@@ -97,7 +97,6 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     const layer = current();
     reset.disabled = !layer || Object.keys(identity).every(key => layer[key] === identity[key]);
     edit.disabled = !layer?.text;
-    save.disabled = saving || busy() || !changed();
     showStatus();
     draw();
   }
@@ -111,6 +110,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     stage.width = Math.round(w*pixel);
     stage.height = Math.round(h*pixel);
     const {boxes,left,top,width,height} = model.layout(layers);
+    save.disabled = saving || busy() || !changed() || !model.ready;
     if (w<=32 || h<=32) return;
     if (!pointers.size) zoom = Math.min((w-32)/Math.max(400,-2*left,2*(left+width)),
       (h-32)/Math.max(400,-2*top,2*(top+height)));
@@ -489,16 +489,24 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     return !leaseWarning;
   }
   async function submit() {
-    if (busy() || saving || !changed()) return;
+    if (busy() || saving || !changed() || !model.ready) return;
     saving = true;
     bar.inert = true;
     dialog.querySelector("header").inert = true;
     try {
-      if (!await renew(true) || signal.aborted) return;
+      const bounds = model.layout(layers);
       const resolved = layers.map(layer => stickerFiles.has(layer.file?.id)
         ? {...layer, file:stickerFiles.get(layer.file.id)} : layer);
-      await request("canvas-save",{...session,layers:resolved});
+      const [renewed, preview] = await Promise.all([renew(true), encodeRemixPreview(bounds)]);
+      if (!renewed || signal.aborted) return;
+      const saved = await request("canvas-save", {
+        ...session, layers:resolved, previewSize:preview?.size,
+      }, {thumbnail:preview?.blob});
       committed = true;
+      if (!signal.aborted) {
+        try { await replaceRemixPreview(message.canvasPreview, saved.canvasPreview, preview?.blob); }
+        catch { /* The saved thumbnail can still be fetched on demand. */ }
+      }
       dialog.close();
     } catch (error) { leaseWarning = error.message; }
     finally {

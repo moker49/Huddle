@@ -328,7 +328,7 @@ export function cachedThumbnail(item) {
   if (!item.expired) return thumbnails.get(thumbnailKey(item))?.image;
 }
 
-function loadThumbnail(item, background, current = () => true) {
+export function loadThumbnail(item, background, current = () => true) {
   const key = thumbnailKey(item);
   const user = owner;
   return thumbnails.load(key, async () => {
@@ -343,6 +343,11 @@ function loadThumbnail(item, background, current = () => true) {
     if (!response.ok) throw Error("Thumbnail unavailable.");
     return response.blob();
   });
+}
+
+export function replaceRemixPreview(previous, next, blob) {
+  if (previous) thumbnails.remove(thumbnailKey(previous));
+  if (next && blob) return thumbnails.load(thumbnailKey(next), () => blob);
 }
 
 export async function prefetchThumbnail(item, current) {
@@ -618,6 +623,7 @@ function view(items, index, signal, cards) {
       const source = item.canvas;
       const frame = media = el("canvas", "viewer-photo");
       function sync() {
+        download.disabled = !source.dataset.ready;
         frame.width = source.width;
         frame.height = source.height;
         frame.style.setProperty("--ratio", source.width / source.height);
