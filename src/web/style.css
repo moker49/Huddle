@@ -594,7 +594,7 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
 dialog.canvas-editor {
   width: 100%; height: 100dvh; max-width: none; max-height: none;
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
-  background: var(--surface); border-radius: 0; overflow: hidden;
+  background: var(--panel); border-radius: 0; overflow: hidden;
 }
 .canvas-editor[open] { display: flex; flex-direction: column; }
 .canvas-editor > .app-bar {
@@ -602,19 +602,43 @@ dialog.canvas-editor {
   max-width: calc(var(--page-width) - 2 * var(--safe-side, 0px));
   margin-inline: auto;
 }
-.canvas-workspace {
-  display: block;
+.canvas-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
+}
+.canvas-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 8px 10px -8px #0007, inset 0 -8px 10px -8px #0007;
+}
+.canvas-workspace {
+  display: block;
   width: 100%;
+  height: 100%;
   touch-action: none;
   background: repeating-conic-gradient(var(--surface) 0 25%, #19211f 0 50%) center / 24px 24px;
 }
-.canvas-status { text-align: center; padding: 8px; color: var(--muted-light); }
-.canvas-tools { padding: 8px 4px; gap: 0; justify-content: center; background: var(--panel); }
-.canvas-tools button { padding: 4px 8px; flex-direction: column; gap: 0; min-width: 44px; color: var(--ink); }
-.canvas-tools button[hidden] { display: none; }
-.canvas-editor.writing > :is(header, .canvas-status, .canvas-tools) { visibility: hidden; }
+.canvas-status {
+  position: absolute; inset: auto 12px 16px; margin: auto; width: fit-content;
+  max-width: calc(100% - 24px); padding: 8px 16px; border-radius: 20px;
+  background: var(--panel); color: var(--ink); text-align: center; pointer-events: none;
+}
+.canvas-status:empty { display: none; }
+.canvas-tools {
+  display: flex; flex: none; align-items: center; justify-content: center;
+  gap: clamp(0px, (100% - 272px) / 4, 12px); padding: 8px;
+  background: var(--panel);
+}
+.canvas-tools > .tool { width: 48px; height: 48px; color: var(--ink); }
+.canvas-tools > .canvas-layer-button {
+  width: 64px; border-radius: 24px; background: var(--primary); color: var(--surface);
+}
+.canvas-editor button:disabled { opacity: 0.38; }
+.canvas-editor.writing > :is(header, .canvas-tools),
+.canvas-editor.writing .canvas-status { visibility: hidden; }
 .canvas-writing {
   position: fixed; inset: 0 0 auto; height: 100dvh;
   display: flex; flex-direction: column; background: #10151433;
@@ -625,7 +649,7 @@ dialog.canvas-editor {
   border-radius: 8px; background: #808080;
   font: 20px/28px system-ui, sans-serif; text-align: center; caret-color: var(--primary); resize: none;
 }
-.canvas-text-tools { justify-content: space-between; padding: 8px 16px max(8px, env(safe-area-inset-bottom)); }
+.canvas-text-tools { gap: 4px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 8px #0003; }
 .canvas-text-tools > button:last-child { color: var(--primary); }
 .canvas-palette { display: flex; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; }
 .canvas-palette button { flex: 0 0 44px; }

@@ -38,23 +38,38 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const forward = tool("Redo","redo");
   back.onclick = () => travel(undo,redo);
   forward.onclick = () => travel(redo,undo);
-  const reset = tool("Reset transformation","restore",() => change(() => Object.assign(current(),identity)));
+  const reset = tool("Reset transformation","restore");
+  reset.onclick = () => change(() => Object.assign(current(),identity));
   const edit = tool("Edit text","edit",() => textLayer(current()));
   const picker = el("input","");
   picker.type = "file";
   picker.accept = "image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif";
   picker.multiple = true;
   picker.onchange = () => insert([...picker.files]);
-  const bar = el("div","row canvas-tools",
-    button("Image",() => { picker.value = ""; picker.click(); },"add_photo_alternate"),
-    button("Text",() => textLayer(),"text_fields"),
-    button("Layers",list,"layers"),edit,reset);
-  dialog.append(header("Remix",cancel,back,forward,save),stage,status,bar);
+  const layerButton = tool("Layers","layers",list);
+  layerButton.classList.add("canvas-layer-button");
+  const bar = el("div","canvas-tools",
+    tool("Add image","add_photo_alternate",() => { picker.value = ""; picker.click(); }),
+    tool("Add text","text_fields",() => textLayer()),
+    layerButton,edit,reset);
+  dialog.append(header("Remix",tool("Close","close",cancel),back,forward,save),
+    el("div","canvas-stage",stage,status),bar);
   dialog.ariaLabel = "Remix";
   const current = () => layers.find(l => l.id === selected && mine(l));
   const snapshot = () => ({layers:structuredClone(layers),selected});
   const changed = () => JSON.stringify(layers) !== JSON.stringify(initial);
   const busy = () => uploads.size > 0 || layers.some(l => stickerFiles.get(l.file?.id) === null);
+  let notice = "", noticeTimer;
+  function showStatus() {
+    const upload = uploads.values().next().value;
+    status.textContent = leaseWarning || notice || (upload ? "Adding image · " + upload.progress : "");
+  }
+  function notify(text) {
+    notice = text;
+    showStatus();
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { notice = ""; showStatus(); }, 3500);
+  }
   function record(before) {
     if (JSON.stringify(before.layers) !== JSON.stringify(layers)) {
       undo.push(before);
@@ -78,10 +93,11 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   function update() {
     back.disabled = !undo.length;
     forward.disabled = !redo.length;
-    reset.hidden = !current();
-    edit.hidden = !current()?.text;
+    const layer = current();
+    reset.disabled = !layer || Object.keys(identity).every(key => layer[key] === identity[key]);
+    edit.disabled = !layer?.text;
     save.disabled = saving || busy() || !changed();
-    status.textContent = leaseWarning || (current() ? "Drag to move · Pinch and twist to transform" : "Add a layer or select one of yours in Layers");
+    showStatus();
     draw();
   }
   let zoom = 1;
@@ -149,7 +165,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   let cancelText, writingId;
   function textLayer(layer) {
     if (cancelText || saving) return;
-    if (!layer && layers.length + uploads.size >= 32) { status.textContent = "Up to 32 layers"; return; }
+    if (!layer && layers.length + uploads.size >= 32) { notify("Up to 32 layers"); return; }
     const field = el("textarea","canvas-text");
     field.ariaLabel = layer ? "Edit text" : "Add text";
     field.rows = 1;
@@ -186,7 +202,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       palette.append(swatch);
     }
     chooseColor(color);
-    const controls = el("div","row canvas-tools canvas-text-tools",tool("Cancel","close",() => finish(false)),palette,done);
+    const controls = el("div","canvas-tools canvas-text-tools",tool("Cancel","close",() => finish(false)),palette,done);
     controls.onpointerdown = event => event.preventDefault();
     const overlay = el("div","canvas-writing",el("div","canvas-text-area",field),controls);
     const viewport = window.visualViewport;
@@ -248,7 +264,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   async function insertSticker(file) {
     if (saving || signal.aborted) return;
     if (layers.length + uploads.size >= 32) {
-      status.textContent = "Up to 32 layers";
+      notify("Up to 32 layers");
       return;
     }
     const id = crypto.randomUUID();
@@ -268,7 +284,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
         state.layers = state.layers.filter(keep);
       if (!current()) selected = undefined;
       update();
-      status.textContent = "Sticker upload failed. Choose it again to retry.";
+      notify("Sticker upload failed. Choose it again to retry.");
     }
     try {
       // Flatten animated keyboard images without blocking the first draw.
@@ -300,9 +316,9 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   function insert(files) {
     if (!files.length || saving) return;
     if (files.some(f => !/\.(png|webp|jpe?g|avif|heic|heif)$/i.test(f.name) || !f.size || f.size > 10*1048576)) {
-      status.textContent = "Choose still images up to 10 MB each."; return;
+      notify("Choose still images up to 10 MB each."); return;
     }
-    if (layers.length+files.length+uploads.size>32 || files.length+uploads.size>30) { status.textContent = "Up to 32 layers and 30 images per upload"; return; }
+    if (layers.length+files.length+uploads.size>32 || files.length+uploads.size>30) { notify("Up to 32 layers and 30 images per upload"); return; }
     addMedia(files,key.topicId,uploads,() => {
       if (signal.aborted) return;
       for (const [k,item] of uploads) {
@@ -310,7 +326,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
           uploads.delete(k);
           item.dispose();
           update();
-          status.textContent = item.error;
+          notify(item.error);
         } else if (item.id) {
           uploads.delete(k);
           const {id,width,height,original} = item;
@@ -318,7 +334,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
           add({file:{id,width,height,original}});
         } else {
           save.disabled = true;
-          status.textContent = "Adding image · " + item.progress;
+          showStatus();
         }
       }
     },signal);
@@ -460,6 +476,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     route.removeEventListener("abort",close);
     if (!route.aborted) setNavigationGuard(undefined);
     clearInterval(tick);
+    clearTimeout(noticeTimer);
     resize.disconnect();
     controller.abort();
     dialog.remove();

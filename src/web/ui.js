@@ -106,7 +106,7 @@ export function header(title, back, ...actions) {
   return el(
     "header",
     "app-bar",
-    back && tool("Back", "arrow_back", back),
+    typeof back === "function" ? tool("Back", "arrow_back", back) : back,
     el("h1", "", title),
     ...actions,
   );
