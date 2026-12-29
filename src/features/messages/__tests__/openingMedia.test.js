@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openingMedia } from "../openingMedia.js";
+
+function media(id, props = {}) {
+  return { id, attachments: [{ id, type: "photo", width: 400, height: 800 }], ...props };
+}
+const candidates = messages => openingMedia(messages, 800, 400).map(item => item.id);
+
+test("caught-up chats prioritize the newest visible media", () => {
+  assert.deepEqual(candidates([media("old"), media("middle"), media("new")]), ["new", "middle"]);
+});
+
+test("an unread gallery opens near the divider, even when newer messages exist", () => {
+  assert.deepEqual(candidates([
+    media("before"), media("root"), media("part", { galleryRoot: "root", isUnread: true }),
+    media("after"), media("latest"),
+  ]), ["root", "part", "after", "before"]);
+});
+
+test("include GIF posters and remix layers but skip deleted messages and links", () => {
+  assert.deepEqual(candidates([
+    media("deleted", { isDeleted: true }), media("remix", { canvas: [{ id: "photo" }, { file: { id: "layer" } }] }),
+    { id: "links", attachments: [{ type: "huddle" }, { type: "giphy", id: "gif" }] },
+  ]), ["gif", "remix", "layer"]);
+});
+
+test("the first unread message at the top leaves the whole screen for newer rows", () => {
+  assert.deepEqual(candidates([media("first", { isUnread: true }), media("second"), media("third")]),
+    ["first", "second"]);
+});
+
+test("a many-screen gallery prioritizes the opening end", () => {
+  const attachments = Array.from({ length: 50 }, (_, id) => ({ type: "photo", id }));
+  const ids = candidates([{ attachments }]);
+  assert.equal(ids[0], 49);
+  assert.ok(ids.length < attachments.length);
+});

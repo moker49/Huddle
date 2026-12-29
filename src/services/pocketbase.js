@@ -36,6 +36,7 @@ const invalidatedByAction = {
   "rejoin": ["contacts", "topics", "abandoned", "topic", "messages"],
 };
 export const onDataUpdate = cache.onUpdate;
+export const peekCachedMessages = body => cache.peek("messages", body);
 export function primeTopicFromList(topicId) {
   const topic = cache.peek("topics", {})?.find((item) => item.id === topicId);
   if (topic) cache.seed("topic", { topicId }, { topic });

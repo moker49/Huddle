@@ -1,4 +1,4 @@
-import { fileUrl, isSticker, viewComposition } from "./media.js";
+import { cachedThumbnail, fileUrl, isSticker, viewComposition } from "./media.js";
 import { el, button } from "./ui.js";
 import { pb } from "../services/pocketbase.js";
 import { fadeIn } from "./motion.js";
@@ -192,7 +192,7 @@ export function composition(message, signal, previews, key = compositionKey(mess
   // Reserve the cropped space before fetching the protected images.
   const model = scene(message,draw);
   const hasImages = message.attachments.length || message.canvas.some(l => l.file);
-  let painted = false;
+  let painted = false, previewed = false;
   function draw() {
     if (signal.aborted || painted) return;
     const {boxes,left,top,width,height} = model.layout(message.canvas);
@@ -206,13 +206,26 @@ export function composition(message, signal, previews, key = compositionKey(mess
     paint(canvas,boxes,zoom,-left*zoom,-top*zoom);
     if (hasImages && boxes.every(box => box.lines || box.img?.naturalWidth))
       remember(key,canvas,card.style.width);
-    if (hasImages) fadeIn(canvas);
+    if (hasImages && !previewed) fadeIn(canvas, "--media-fade-duration");
     canvas.dispatchEvent(new Event("paint"));
   }
   if (hasImages) {
     const bounds = model.layout(message.canvas,true);
     card.style.width = "min(100%, 390px, " + Math.ceil(bounds.width) + "px)";
     canvas.style.aspectRatio = bounds.width + "/" + bounds.height;
+    // Paint only complete previews. The full scene still loads on intersection.
+    for (const box of bounds.boxes) {
+      const file = box.id === "photo" ? message.attachments[0] : box.file;
+      if (file) box.img = cachedThumbnail(file);
+    }
+    if (bounds.boxes.every(box => box.lines || box.img)) {
+      const {boxes, left, top, width, height} = bounds;
+      const zoom = Math.min(1, 720 / Math.max(width, height));
+      canvas.width = Math.ceil(width * zoom);
+      canvas.height = Math.ceil(height * zoom);
+      paint(canvas, boxes, zoom, -left * zoom, -top * zoom);
+      previewed = true;
+    }
     card.loadPreview = draw;
     previews.observe(card);
   } else draw();

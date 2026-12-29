@@ -74,7 +74,7 @@ module.exports = function canvas({db, row, action, input, me, name, check, one, 
           // Separate from the original gallery, but included in media retention and access rules.
           file.set("message","canvas:"+row.id);
           db.save(file);
-          layer.file = {id:file.id, original:file.getString("original"),width:file.getInt("width"),height:file.getInt("height")};
+          layer.file = {id:file.id, original:file.getString("original"),preview:file.getString("preview"),width:file.getInt("width"),height:file.getInt("height")};
         }
       } else {
         check(typeof l.text === "string" && l.text.trim() && l.text.length <= 500, "Enter up to 500 characters.");

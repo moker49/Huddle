@@ -252,7 +252,7 @@ try {
   assert.equal(posted.attachments[0].width,720);
   assert.equal(posted.attachments[0].height,1280);
   const imageTarget = {topicId:another.id,messageId:posted.id};
-  const sticker = await upload(c,photo,"sticker.png");
+  const sticker = await upload(c,photo,"sticker.png",Buffer.from([255,216,255,224,0]));
   const photoLayer = {...base,id:"photo"};
   const stickerLayer = {...base,id:"new-image",file:{id:sticker.id}};
   async function imageSession(client) {
@@ -266,6 +266,8 @@ try {
   const composite = await commit(c,await imageSession(c),photoLayer,stickerLayer);
   assert.equal(composite.attachments.length,1);
   assert.equal(composite.canvas[1].file.original,sticker.original);
+  assert.ok(sticker.preview);
+  assert.equal(composite.canvas[1].file.preview,sticker.preview);
   const stickerUrl = url + "/api/files/media/"+sticker.id+"/"+sticker.original+"?token="+await a.files.getToken();
   assert.ok((await fetch(stickerUrl)).ok);
   await commit(a,await imageSession(a),photoLayer);

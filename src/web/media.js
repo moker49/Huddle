@@ -2,6 +2,8 @@ import { pb } from "../services/pocketbase.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { app, el, icon, tool, report } from "./ui.js";
+import { createThumbnailCache } from "./thumbnailCache.js";
+import { allowsPrefetch } from "./chatPrefetch.js";
 import { fadeIn } from "./motion.js";
 
 const formats = /\.(jpe?g|png|gif|webp|heic|heif|avif|mov|mp4|m4v|webm)$/i;
@@ -224,13 +226,20 @@ export function mediaChip(item, remove) {
 }
 
 let token, until, account;
-const recentPreviews = new Map();
-pb.authStore.onChange(() => recentPreviews.clear());
+const thumbnails = createThumbnailCache();
+const recentOriginals = new Map();
+let owner = pb.authStore.record?.id;
+pb.authStore.onChange(() => {
+  const next = pb.authStore.record?.id;
+  if (!next || owner !== next) thumbnails.clear();
+  owner = next;
+  recentOriginals.clear();
+});
 export async function fileUrl(item, name, download = false) {
   if (item.type === "giphy") return gifMediaUrl(item, matchMedia("(prefers-reduced-motion: reduce)").matches ? "poster" : "original");
   if (account !== pb.authStore.token || Date.now() >= until || !token) {
     account = pb.authStore.token;
-    recentPreviews.clear();
+    recentOriginals.clear();
     until = Date.now() + 60000;
     token = pb.files.getToken().catch(error => { token = undefined; throw error; });
   }
@@ -239,14 +248,35 @@ export async function fileUrl(item, name, download = false) {
 }
 
 export function observeMedia(thread) {
-  const observer = new IntersectionObserver((entries) => {
-    for (const {target, isIntersecting} of entries) {
-      if (!isIntersecting || !target.isConnected) continue;
-      observer.unobserve(target);
-      target.loadPreview();
+  // Both observers can queue an entry for the same card in one frame.
+  const waiting = new WeakSet();
+  function load(entries, background) {
+    for (const { target, isIntersecting, boundingClientRect } of entries) {
+      if (!isIntersecting || !target.isConnected || !waiting.has(target)) continue;
+      if (background && (!allowsPrefetch() ||
+          (boundingClientRect.bottom > 0 && boundingClientRect.top < window.innerHeight))) continue;
+      unobserve(target);
+      target.loadPreview(background);
     }
-  }, {root: thread, rootMargin: "500px"});
-  return observer;
+  }
+  const near = new IntersectionObserver(entries => load(entries, false), { root: thread, rootMargin: "500px" });
+  const ahead = new IntersectionObserver(entries => load(entries, true), {
+    root: thread, rootMargin: (2 * window.innerHeight) + "px 0px",
+  });
+  function unobserve(card) {
+    waiting.delete(card);
+    near.unobserve(card);
+    ahead.unobserve(card);
+  }
+  return {
+    observe(card, thumbnail) {
+      waiting.add(card);
+      near.observe(card);
+      if (thumbnail) ahead.observe(card);
+    },
+    unobserve,
+    disconnect() { near.disconnect(); ahead.disconnect(); },
+  };
 }
 
 export function rememberSticker(id) {
@@ -285,6 +315,41 @@ function hasTransparentBackground(img) {
   return false;
 }
 
+function previewFile(item, knownSticker) {
+  const animate = /\.(gif|webp)$/i.test(item.original) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return animate || knownSticker || stickerCandidate(item) ? item.original : item.preview || (item.type === "photo" && item.original);
+}
+
+function thumbnailKey(item) {
+  return item.type === "giphy" ? "giphy/" + item.id : item.id + "/" + item.preview;
+}
+
+export function cachedThumbnail(item) {
+  if (!item.expired) return thumbnails.get(thumbnailKey(item))?.image;
+}
+
+function loadThumbnail(item, background, current = () => true) {
+  const key = thumbnailKey(item);
+  const user = owner;
+  return thumbnails.load(key, async () => {
+    if (!current() || user !== owner) return;
+    const url = item.type === "giphy" ? gifMediaUrl(item, "poster") : await fileUrl(item, item.preview);
+    if (!current() || user !== owner) return;
+    const response = await fetch(url, {
+      credentials: "omit", referrerPolicy: "no-referrer",
+      priority: background ? "low" : "auto",
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw Error("Thumbnail unavailable.");
+    return response.blob();
+  });
+}
+
+export async function prefetchThumbnail(item, current) {
+  if (item.expired || (item.type !== "giphy" && (!item.preview || item.preview === item.original))) return;
+  await loadThumbnail(item, true, current);
+}
+
 export function mediaCard(item, observer) {
   const label = item.type === "video" ? "Video" : "Photo";
   if (item.expired) return el("small", "expired-media", label + " expired");
@@ -305,8 +370,7 @@ export function mediaCard(item, observer) {
     } catch { /* Storage can be disabled. */ }
   }
 
-  const animate = /\.(gif|webp)$/i.test(item.original) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const preview = animate || knownSticker || stickerCandidate(item) ? item.original : item.preview || (item.type === "photo" && item.original);
+  const preview = previewFile(item, knownSticker);
   const key = item.id + "/" + preview;
   // A CSS animation would restart when the thread reattaches this card.
   function reveal() {
@@ -314,22 +378,26 @@ export function mediaCard(item, observer) {
       const seconds = String(item.duration % 60).padStart(2, "0");
       card.append(el("span", "media-duration", Math.floor(item.duration / 60) + ":" + seconds));
     }
-    if (!cached) for (const child of card.children) fadeIn(child, "--duration-medium");
+    if (!cached && card.querySelector("img")) {
+      for (const child of card.children) fadeIn(child, "--media-fade-duration");
+    }
   }
-  const cached = Date.now() < until && recentPreviews.get(key);
+  const thumbnail = preview && preview === item.preview && preview !== item.original;
+  const saved = cachedThumbnail(item);
+  const original = !thumbnail && Date.now() < until && recentOriginals.get(key);
+  const cached = saved || original;
   const showFallback = () => {
-    recentPreviews.delete(key);
+    recentOriginals.delete(key);
+    if (saved) return;
     card.replaceChildren(icon(item.type === "video" ? "play_circle" : "broken_image"));
     reveal();
   };
   if (preview) {
-    const img = el("img", "");
-    img.alt = "";
-    img.onload = () => {
-      if (account === pb.authStore.token && card.isConnected) {
-        recentPreviews.delete(key);
-        recentPreviews.set(key, img.src);
-        if (recentPreviews.size > 32) recentPreviews.delete(recentPreviews.keys().next().value);
+    function display(img) {
+      img.alt = "";
+      if (!thumbnail && account === pb.authStore.token && card.isConnected) {
+        recentOriginals.set(key, img.src);
+        if (recentOriginals.size > 32) recentOriginals.delete(recentOriginals.keys().next().value);
       }
       if (!knownSticker && isSticker(item, img)) styleSticker();
       card.replaceChildren(img);
@@ -340,12 +408,36 @@ export function mediaCard(item, observer) {
       }
       if (item.type === "video") card.append(icon("play_circle"));
       reveal();
-    };
-    img.onerror = showFallback;
-    if (cached) img.src = cached;
+    }
+    function showUrl(url, background) {
+      const img = new Image();
+      if (background) img.fetchPriority = "low";
+      img.onload = () => display(img);
+      img.onerror = showFallback;
+      img.src = url;
+    }
+    if (saved) {
+      if (thumbnail) {
+        display(saved.cloneNode());
+        return card;
+      }
+      // Keep a still in place until the original supplies animation or transparency.
+      card.append(saved.cloneNode());
+    }
+    if (original) showUrl(original);
     else {
-      card.loadPreview = () => fileUrl(item, preview).then(url => { img.src = url; }).catch(showFallback);
-      observer.observe(card);
+      const user = owner;
+      card.loadPreview = async background => {
+        if (thumbnail) {
+          const entry = await loadThumbnail(item, background).catch(() => null);
+          if (entry) return display(entry.image.cloneNode());
+        }
+        // Also supports servers that allow display but block cross-origin fetch.
+        if (user !== owner) return;
+        try { showUrl(await fileUrl(item, preview), background); }
+        catch { showFallback(); }
+      };
+      observer.observe(card, thumbnail);
     }
   } else showFallback();
   return card;
@@ -473,7 +565,7 @@ function view(items, index, signal, cards) {
       preview.alt = "";
       preview.draggable = false;
       preview.onerror = () => preview.remove();
-      if (thumb) preview.src = thumb.src;
+      if (thumb && (!thumb.src.startsWith("blob:") || cachedThumbnail(item)?.src === thumb.src)) preview.src = thumb.src;
       else fileUrl(item, item.preview).then(url => {
         if (media === frame && !original.ready) preview.src = url;
       }).catch(() => preview.remove());
@@ -545,7 +637,7 @@ function view(items, index, signal, cards) {
     node.playsInline = true;
     node.preload = "metadata";
     const poster = cards[index].querySelector("img")?.src;
-    if (poster) node.poster = poster;
+    if (poster && (!poster.startsWith("blob:") || cachedThumbnail(item)?.src === poster)) node.poster = poster;
     else if (item.preview) {
       fileUrl(item, item.preview).then(url => {
         if (media === node) node.poster = url;

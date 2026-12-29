@@ -32,12 +32,22 @@ test("idle queue runs serially, replaces stale work and pauses for data saver, h
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let current = rows("a", "b", "c");
   const fetched = [];
-  let preloads = 0, release;
+  let preloads = 0, release, finishPreviews;
+  const previews = new Promise(resolve => { finishPreviews = resolve; });
   const schedule = watchVisibleChats(
     { querySelectorAll: () => current },
     { getBoundingClientRect: () => ({ bottom: 0 }) },
     controller.signal,
-    async () => { preloads++; },
+    async () => {
+      preloads++;
+      return {
+        chatThumbnails: id => id === "f" ? ["f1", "f2", "f3", "f4"] : [id],
+        prefetchThumbnail: id => {
+          fetched.push("thumbnails:" + id);
+          return previews;
+        },
+      };
+    },
     id => { fetched.push(id); return new Promise(resolve => { release = resolve; }); },
   );
   const settle = () => t.mock.timers.tick(500);
@@ -66,11 +76,24 @@ test("idle queue runs serially, replaces stale work and pauses for data saver, h
   current = rows("f", "g");
   page.dispatchEvent(new Event("visibilitychange"));
   settle();
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  const first = ["thumbnails:f1", "thumbnails:f2", "thumbnails:f3"];
+  assert.deepEqual(fetched, ["a", "d", "f", "g", ...first]);
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(fetched.slice(4), first);
+  finishPreviews();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(fetched.splice(4), [...first, "thumbnails:f4", "thumbnails:g"]);
+  current = rows("h", "i");
+  schedule();
+  settle();
   controller.abort();
   release();
   await Promise.resolve();
   browser.dispatchEvent(new Event("scroll"));
   settle();
-  assert.deepEqual(fetched, ["a", "d", "f"]);
+  assert.deepEqual(fetched, ["a", "d", "f", "g", "h"]);
   assert.equal(preloads, 1);
 });

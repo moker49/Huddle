@@ -29,7 +29,9 @@ test("visible chat prefetch shares the open request and only refreshes affected 
   const warmVisible = async () => { for (const id of ["a", "b", "c"]) await warm(id); };
   await warmVisible();
   assert.deepEqual(fetched, ["a", "b", "c"]);
+  assert.equal(messageService.cachedChatMessages("b")[0].isUnread, true);
   membershipChanged({ action: "update", record: { topic: "b", status: "active" } });
+  assert.deepEqual(messageService.cachedChatMessages("b"), []);
   await warmVisible();
   assert.deepEqual(fetched.splice(3), ["b"]);
   await request("send", { topicId: "a", linkedTopics: ["c"] });

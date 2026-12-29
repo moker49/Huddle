@@ -1,4 +1,4 @@
-import { addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, rememberSticker } from "./media.js";
+import { addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, cachedThumbnail, prefetchThumbnail, rememberSticker } from "./media.js";
 import { createComposer, composerText } from "./composer.js";
 import { onKeyboardImage } from "./native.js";
 import { messageService as messages, chatPageSize } from "../services/messageService.js";
@@ -8,6 +8,7 @@ import {
   formatMessageTimestamp,
   getMessageDayKey,
 } from "../features/messages/messageDates.js";
+import { openingMedia } from "../features/messages/openingMedia.js";
 import { groupMessages, groupGalleries } from "../features/messages/messageGrouping.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
@@ -26,6 +27,14 @@ import { fadeIn } from "./motion.js";
 import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, huddleIcon, icon, personCard, report, showDialog, tool } from "./ui.js";
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
+
+export { prefetchThumbnail };
+
+export function chatThumbnails(topicId) {
+  const page = messages.cachedChatMessages(topicId);
+  const viewport = window.visualViewport || { height: window.innerHeight, width: window.innerWidth };
+  return openingMedia(page, viewport.height, viewport.width);
+}
 
 export async function chat({ user, go, signal, firstPage, contacts, openLinkedHuddle, back, setNavigationGuard }, topic) {
   const id = topic.id;
@@ -156,13 +165,16 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     frame.ariaLabel = "Open GIF";
     const card = el("div", "giphy-message", frame);
     if (attachment.ratio > 0) card.style.setProperty("--ratio", attachment.ratio);
-    card.style.visibility = "hidden";
+    const poster = cachedThumbnail(attachment);
+    if (poster) frame.append(poster.cloneNode());
+    else card.style.visibility = "hidden";
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (poster && reduced) return card;
     function reveal(content) {
       if (signal.aborted || !card.isConnected) return;
       frame.replaceChildren(content);
       card.style.visibility = "";
-      fadeIn(card);
+      if (!poster && typeof content !== "string") fadeIn(card, "--media-fade-duration");
     }
     card.loadGif = async () => {
       if (signal.aborted || !card.isConnected || card.loadingGif) return;
@@ -184,7 +196,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         card.retryGif = true;
         frame.ariaLabel = "Retry GIF";
         frame.onclick = event => { event.preventDefault(); card.loadGif(); };
-        reveal("Retry GIF");
+        if (!poster) reveal("Retry GIF");
       } finally {
         card.loadingGif = false;
       }

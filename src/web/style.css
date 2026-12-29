@@ -8,7 +8,7 @@
 }
 *::-webkit-scrollbar { display: none; }
 :root {
-  /* Keep these in milliseconds. motion.js reads the same scale for Web Animations. */
+  /* Shared by CSS transitions and Web Animations in motion.js. */
   --duration-shortest: 90ms;
   --duration-short: 130ms;
   --duration-medium: 170ms;
@@ -18,6 +18,7 @@
   --attachment-duration: var(--duration-medium);
   --layer-duration: var(--duration-short);
   --fade-duration: var(--duration-short);
+  --media-fade-duration: 300ms;
   --field-inset: 24px;
   --field-leading-width: 48px;
   --search-clear-inset: 6px;

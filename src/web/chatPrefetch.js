@@ -16,22 +16,48 @@ export function visibleTopicIds(rows, top, bottom) {
   return ids;
 }
 
+export function allowsPrefetch() {
+  const connection = navigator.connection;
+  return !document.hidden && navigator.onLine !== false && !connection?.saveData &&
+    !["slow-2g", "2g"].includes(connection?.effectiveType);
+}
+
 export function watchVisibleChats(list, bar, signal, preloadChat, prefetchChat) {
   const connection = navigator.connection;
   const viewport = window.visualViewport;
-  const enabled = () => !signal.aborted && !document.hidden && navigator.onLine !== false &&
-    !connection?.saveData && !["slow-2g", "2g"].includes(connection?.effectiveType);
-  let timer, idle, loading = false, moduleStarted = false;
-  let queue = [];
+  const enabled = () => !signal.aborted && allowsPrefetch();
+  let timer, idle, loading = false, chatModule;
+  let queue = [], thumbnails = [], active = 0;
+
+  // Fill the available download slots in home-list order, even across galleries.
+  function drainThumbnails(chat) {
+    const batch = queue;
+    const current = () => queue === batch && enabled();
+    while (active < 3 && thumbnails.length && current()) {
+      active++;
+      chat.prefetchThumbnail(thumbnails.shift(), current)
+        .catch(() => {}).finally(() => {
+          active--;
+          drainThumbnails(chat);
+        });
+    }
+  }
 
   async function drain() {
     if (loading) return;
     loading = true;
     try {
       while (queue.length && enabled()) {
+        const batch = queue;
         const id = queue.shift();
-        try { await prefetchChat(id); }
-        catch { /* A foreground read can retry without a background error banner. */ }
+        try {
+          await prefetchChat(id);
+          chatModule.then(chat => {
+            if (!chat || queue !== batch || !enabled()) return;
+            thumbnails.push(...chat.chatThumbnails(id));
+            drainThumbnails(chat);
+          }).catch(() => {});
+        } catch { /* A foreground read can retry without a background error banner. */ }
       }
     } finally { loading = false; }
   }
@@ -41,11 +67,10 @@ export function watchVisibleChats(list, bar, signal, preloadChat, prefetchChat) 
     if (!enabled()) return;
     const top = Math.max(bar.getBoundingClientRect().bottom, viewport?.offsetTop ?? 0);
     const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-    queue = visibleTopicIds(list.querySelectorAll("[data-topic-id]"), top, bottom);
-    if (queue.length && !moduleStarted) {
-      moduleStarted = true;
-      preloadChat().catch(() => { moduleStarted = false; });
-    }
+    const ids = visibleTopicIds(list.querySelectorAll("[data-topic-id]"), top, bottom);
+    if (!ids.length) return;
+    chatModule ??= preloadChat().catch(() => { chatModule = undefined; });
+    queue = ids;
     drain();
   }
 
@@ -55,14 +80,15 @@ export function watchVisibleChats(list, bar, signal, preloadChat, prefetchChat) 
     idle = undefined;
     // Leave the current request available to a user opening that same chat.
     queue = [];
+    thumbnails = [];
   }
   function schedule() {
     pause();
     if (!enabled()) return;
     timer = setTimeout(() => {
-      if (window.requestIdleCallback) idle = window.requestIdleCallback(start, { timeout: 1000 });
+      if (window.requestIdleCallback) idle = window.requestIdleCallback(start, { timeout: 250 });
       else start();
-    }, 180);
+    }, 100);
   }
 
   for (const target of [window, viewport]) {

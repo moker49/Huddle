@@ -1,4 +1,4 @@
-import { request, subscribe } from "./pocketbase.js";
+import { peekCachedMessages, request, subscribe } from "./pocketbase.js";
 import { localJsonStorage } from "./localJsonStorage.js";
 import { createId } from "../utils/createId.js";
 const initialMessages = [];
@@ -269,12 +269,16 @@ export class LocalMessageService {
     await this.storage.write(messageStorageKey, this.messages);
   }
 }
+function messagePageBody(topicId, limit, before) {
+  return { topicId, beforeId: before?.id, limit: limit + 1 };
+}
+
 class PocketBaseMessageRepositoryClient {
   listMessages(topicId) {
     return request("messages", { topicId });
   }
   listMessagePage(topicId, { before, limit, prefetch }) {
-    return request("messages", { topicId, beforeId: before?.id, limit: limit + 1 }, { prefetch });
+    return request("messages", messagePageBody(topicId, limit, before), { prefetch });
   }
   listMessageSegment(topicId, messageId, limit, relativeSegment) {
     return request("messages", { topicId, messageId, limit, relativeSegment });
@@ -304,8 +308,12 @@ export class PocketBaseMessageService {
   async listMessages(topicId) {
     return (await this.repository.listMessages(topicId)).map(mapPocketBaseMessage);
   }
+  cachedChatMessages(topicId) {
+    const rows = peekCachedMessages(messagePageBody(topicId, chatPageSize));
+    return rows ? rows.slice(-chatPageSize).map(mapPocketBaseMessage) : [];
+  }
   prefetchChat(topicId) {
-    // Only warm the first request. Gallery expansion, media and receipts belong to open chats.
+    // Leave gallery expansion and read receipts to the open chat.
     return this.repository.listMessagePage(topicId, { limit: chatPageSize, prefetch: true });
   }
   async listMessagePage(topicId, options = {}) {

@@ -146,7 +146,7 @@ export async function home({ go, user, contacts, filters, signal, signOut, huddl
   const pressTimers = new Set();
   const pendingTopics = new Map();
   let connections = [];
-  let contactsLoaded = false, contactsFailed = false, preferencesLoaded = false;
+  let contactsLoaded = false, contactsFailed = false;
   let lookup = createMemberLookup(connections);
   const rows = new WeakMap();
   let all = huddles, preferences = {},
@@ -313,7 +313,7 @@ export async function home({ go, user, contacts, filters, signal, signOut, huddl
   );
   let queueVisibleChats;
   function schedulePrefetch() {
-    if (signal.aborted || !contactsLoaded || !preferencesLoaded) return;
+    if (signal.aborted) return;
     queueVisibleChats ??= watchVisibleChats(list, bar, signal, loadChat, id => messageService.prefetchChat(id));
     queueVisibleChats();
   }
@@ -325,10 +325,7 @@ export async function home({ go, user, contacts, filters, signal, signOut, huddl
     preferences = updated;
     draw();
   }
-  refreshPreferences().catch(report).finally(() => {
-    preferencesLoaded = true;
-    schedulePrefetch();
-  });
+  refreshPreferences().catch(report);
   const stopCache = onDataUpdate((action) => {
     if (action === "topics") load().catch(report);
     if (action === "notification-preferences") refreshPreferences().catch(report);
