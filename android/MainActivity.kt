@@ -78,6 +78,8 @@ class MainActivity : Activity() {
             allowContentAccess = false
             userAgentString += " HuddleAndroid/1"
         }
+        web.isVerticalScrollBarEnabled = false
+        web.isHorizontalScrollBarEnabled = false
         web.setBackgroundColor(0xff101514.toInt())
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

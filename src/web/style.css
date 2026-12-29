@@ -6,7 +6,7 @@
   -webkit-touch-callout: none;
   scrollbar-width: none;
 }
-*::-webkit-scrollbar { display: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
 :root {
   /* Shared by CSS transitions and Web Animations in motion.js. */
   --duration-shortest: 90ms;
@@ -135,6 +135,8 @@ button,
   max-width: 480px;
 }
 .signin {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 24px 0;
   min-height: 90dvh;
   align-content: center;
   text-align: center;
@@ -787,9 +789,29 @@ button.backlink .reply-excerpt { color: var(--ink); font-weight: 600; }
   height: 56px;
   margin: auto;
 }
-.signin {
-  grid-template-columns: minmax(0, 1fr);
-  padding: 24px 0;
+/* Fit sign-in to the space left by the keyboard and system bars. */
+:root:has(main > .login) { overflow: hidden; overscroll-behavior: none; }
+main:has(> .login) {
+  container-type: size;
+  height: 100dvh;
+  padding-block: var(--safe-top, 0px) var(--safe-bottom, 0px);
+}
+.login {
+  margin-block: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+}
+@container (height < 390px) {
+  .login .brand { display: none; }
+}
+@container (height < 316px) {
+  .login h1 { display: none; }
+  .login form { margin: 0; gap: 8px; }
+}
+@container (height < 220px) {
+  .login .field-label { display: none; }
+  .login input { padding-block: 8px; }
 }
 .signin > button:last-child {
   color: var(--muted-light);
@@ -1007,7 +1029,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 /* The host resizes for the keyboard. Keep the WebView behind the system bars. */
 :root[data-native] { --safe-side: max(var(--safe-left), var(--safe-right)); }
 [data-native] main { --page-inset: max(16px, var(--safe-side)); }
-[data-native] main:not(:has(.chat)), [data-native] .huddle-picker > div {
+[data-native] main:not(:has(.chat, .login)), [data-native] .huddle-picker > div {
   padding-block: var(--safe-top) calc(24px + var(--safe-bottom));
 }
 [data-native] .chat { padding-block: var(--safe-top) var(--safe-bottom); }

@@ -79,7 +79,7 @@ export function signIn(register = Boolean(sessionStorage.getItem(inviteKey)), in
   app.replaceChildren(
     el(
       "section",
-      "signin stack",
+      register ? "signin stack" : "signin stack login",
       logo,
       el("h1", "", register ? "Join Huddle" : "Sign in to Huddle"),
       fields,
