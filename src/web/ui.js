@@ -20,6 +20,18 @@ export function el(tag, className, ...children) {
   return node;
 }
 
+let activeToast;
+export function toast(message) {
+  activeToast?.remove();
+  const notice = el("div", "toast");
+  notice.setAttribute("role", "status");
+  const host = document.querySelector("dialog[open]") || document.body;
+  host.append(notice);
+  notice.textContent = message;
+  activeToast = notice;
+  setTimeout(() => notice.remove(), 4000);
+}
+
 export function icon(name) {
   const glyph = el("span", "symbol");
   glyph.dataset.symbol = name;

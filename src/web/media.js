@@ -1,7 +1,7 @@
 import { pb } from "../services/pocketbase.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
-import { app, el, icon, tool, report } from "./ui.js";
+import { app, el, icon, tool, report, toast } from "./ui.js";
 import { createThumbnailCache } from "./thumbnailCache.js";
 import { allowsPrefetch } from "./chatPrefetch.js";
 import { fadeIn } from "./motion.js";
@@ -21,12 +21,15 @@ export function chooseMedia(topic, selected, redraw, signal) {
 export function addMedia(files, topic, selected, redraw, signal) {
   if (signal.aborted) return;
   const limitError = mediaLimitError(selected, files);
-  if (limitError) return report(Error(limitError));
+  if (limitError) return toast(limitError);
   for (const file of files) {
     const video = /\.(mp4|m4v|mov|webm)$/i.test(file.name);
-    const limit = video ? 250 : 10;
-    if (!formats.test(file.name) || file.size > limit * 1048576 || !file.size) {
-      report(Error(file.name + ": choose a supported photo up to 10 MB or video up to 250 MB."));
+    if (!formats.test(file.name) || !file.size) {
+      toast("Choose a supported photo or video.");
+      continue;
+    }
+    if (!video && file.size > 10 * 1048576) {
+      toast("That photo is too large. Choose a photo up to 10 MB.");
       continue;
     }
     const key = crypto.randomUUID();
@@ -88,7 +91,8 @@ export function addMedia(files, topic, selected, redraw, signal) {
       } catch (error) {
         if (!active()) return;
         item.error = error.message;
-        report(error);
+        if (item.tooLarge) toast(item.error);
+        else report(error);
       }
       if (active()) redraw();
     }
@@ -130,7 +134,10 @@ export function addMedia(files, topic, selected, redraw, signal) {
         request.onloadend = () => {
           clearTimeout(timer);
           if (request.status === 200 && request.response?.id) resolve(request.response);
-          else {
+          else if (request.status === 413) {
+            item.tooLarge = true;
+            reject(Error("File too large. 250MB limit."));
+          } else {
             const error = Error(request.response?.message || (request.status
               ? "Upload failed (HTTP " + request.status + "). Tap retry."
               : "Upload interrupted. Tap retry."));

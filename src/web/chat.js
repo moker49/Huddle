@@ -25,7 +25,7 @@ import { composition, compositionKey } from "./canvasScene.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { fadeIn } from "./motion.js";
-import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, huddleIcon, icon, personCard, report, showDialog, tool } from "./ui.js";
+import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, huddleIcon, icon, personCard, report, showDialog, toast, tool } from "./ui.js";
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
 
@@ -122,6 +122,11 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   function drawTray() {
     tray.replaceChildren();
     for (const t of selected.values()) {
+      if (t.tooLarge) {
+        selected.delete(t.key);
+        t.dispose();
+        continue;
+      }
       const remove = tool("Remove " + (t.title || t.name), "close", () => {
         selected.delete(t.key || (t.type === "giphy" ? "giphy:" + t.id : t.id));
         t.dispose?.();
@@ -279,7 +284,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       if (item.error) {
         item.dispose();
         renderPage(lastPage);
-        report(Error("Sticker was not sent. Choose it again to retry."));
+        if (!item.tooLarge) report(Error("Sticker was not sent. Choose it again to retry."));
         return;
       }
       rememberSticker(item.id);
@@ -937,7 +942,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       setAttachments(false);
       openGifPicker(item => {
         const error = mediaLimitError(selected, [{ size: 0 }]);
-        if (error) return report(Error(error));
+        if (error) return toast(error);
         selected.set("giphy:" + item.id, { type: "giphy", id: item.id, url: item.preview, originalUrl: item.url, poster: item.poster, ratio: item.ratio });
         drawTray();
       }, signal);
