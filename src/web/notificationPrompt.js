@@ -1,5 +1,5 @@
 import { notificationState, enableNotifications } from "../services/notifications.js";
-import { button, el, showDialog } from "./ui.js";
+import { button, el, report, showDialog } from "./ui.js";
 
 import { nativePush } from "./native.js";
 
@@ -14,25 +14,21 @@ export async function promptForNotifications(accountId, isCurrent) {
   let state;
   try { state = await notificationState(); } catch { return; }
   if (!isCurrent() || !state.supported || state.subscription) return;
-  let dialog;
-  const error = el("p", "danger");
-  error.setAttribute("role", "alert");
-  dialog = showDialog(
+  const dialog = showDialog(
     "Enable notifications?",
     el("p", "", "Get notified about new messages, even when Huddle is closed."),
-    error,
-    el("div", "row",
+    el("div", "dialog-actions",
       button("Not now", () => dialog.close()),
       button("Enable", async () => {
+        dialog.close();
         try {
           await enableNotifications(state);
-          dialog.close();
         } catch (err) {
-          error.textContent = nativePush ? err.message : window.Notification?.permission === "denied"
+          report(nativePush ? err : Error(window.Notification?.permission === "denied"
             ? "Notifications are blocked in your device settings."
-            : "Couldn't enable notifications. Please try again.";
+            : "Couldn't enable notifications. Try again in Notifications."));
         }
-      }, null, "primary"),
+      }),
     ),
   );
   dialog.addEventListener("close", () => {

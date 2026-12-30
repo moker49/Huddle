@@ -14,7 +14,7 @@ android {
     sourceSets.main {
         manifest.srcFile 'AndroidManifest.xml'
         kotlin.srcDirs = ['src']
-        res.srcDirs = ['icons']
+        res.srcDirs = ['icons', 'res']
     }
     signingConfigs {
         release {

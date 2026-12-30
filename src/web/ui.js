@@ -147,16 +147,11 @@ export function dismissOnBackdrop(dialog, dismiss = () => dialog.close()) {
 }
 
 export function showDialog(title, ...children) {
-  const dialog = el(
-    "dialog",
-    "",
-    el(
-      "header", "row",
-      el("h1", "", title),
-      tool("Close", "close", () => dialog.close()),
-    ),
-    ...children,
-  );
+  const dialog = el("dialog", "app-dialog", el("h2", "", title), ...children);
+  dialog.setAttribute("aria-label", title);
+  if (!dialog.querySelector(".dialog-actions")) {
+    dialog.append(el("div", "dialog-actions", button("Close", () => dialog.close())));
+  }
   app.append(dialog);
   dismissOnBackdrop(dialog);
   dialog.onclose = () => dialog.remove();
@@ -175,9 +170,9 @@ export function confirmDialog(title, message, confirmLabel = "Continue", cancelL
     dialog = showDialog(
       title,
       el("p", "", message),
-      el("div", "row dialog-actions",
+      el("div", "dialog-actions",
         button(cancelLabel, () => dialog.close()),
-        button(confirmLabel, () => { result = true; dialog.close(); }, null, "primary"),
+        button(confirmLabel, () => { result = true; dialog.close(); }),
       ),
     );
     dialog.addEventListener("close", () => resolve(result), { once: true });
@@ -192,9 +187,9 @@ export function editTextDialog(title, value) {
     field.rows = 4;
     field.setAttribute("aria-label", title);
     let dialog;
-    dialog = showDialog(title, field, el("div", "row dialog-actions",
+    dialog = showDialog(title, field, el("div", "dialog-actions",
       button("Cancel", () => dialog.close()),
-      button("Save", () => { result = field.value; dialog.close(); }, null, "primary"),
+      button("Save", () => { result = field.value; dialog.close(); }),
     ));
     dialog.addEventListener("close", () => resolve(result), { once: true });
     field.focus();

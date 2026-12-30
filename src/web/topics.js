@@ -123,7 +123,7 @@ function confirmLeave(topic, onLeave) {
     "Leave huddle?",
     el("p", "", `Leave “${topic.title}”?`),
     error,
-    el("div", "row dialog-actions",
+    el("div", "dialog-actions",
       button("Cancel", () => dialog.close()),
       button("Leave huddle", async () => {
         error.textContent = "";
@@ -131,7 +131,7 @@ function confirmLeave(topic, onLeave) {
         catch (err) { error.textContent = err.message || "Could not leave huddle."; return; }
         dialog.close();
         await onLeave();
-      }, null, "primary"),
+      }),
     ),
   );
 }
@@ -412,7 +412,7 @@ async function pickIcon(select, signal) {
     "Huddle icon",
     clearable(search),
     grid,
-    el("div", "row dialog-actions", button("Reset", () => choose(""))),
+    el("div", "dialog-actions", button("Cancel", () => dialog.close()), button("Reset", () => choose(""))),
   );
   grid.textContent = "Loading icons…";
   const close = () => dialog.close();

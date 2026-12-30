@@ -121,7 +121,9 @@ class MainActivity : Activity() {
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame || isFinishing || isDestroyed) return
-                AlertDialog.Builder(this@MainActivity).setMessage("Could not load Huddle.")
+                AlertDialog.Builder(this@MainActivity, R.style.HuddleDialog)
+                    .setTitle("Could not load Huddle")
+                    .setMessage("Check your connection and try again.")
                     .setPositiveButton("Retry") { _, _ -> loadHome() }
                     .setNegativeButton("Close") { _, _ -> finish() }.show()
             }

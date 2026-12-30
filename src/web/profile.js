@@ -89,7 +89,7 @@ async function checkFrontend(loaded) {
       status.textContent = "Up to date";
     } else {
       status.textContent = "Update available · " + live.js + " / " + live.css;
-      dialog.append(button("Load latest", () => location.replace("/?refresh=" + Date.now())));
+      dialog.querySelector(".dialog-actions").append(button("Load latest", () => location.replace("/?refresh=" + Date.now())));
     }
   } catch {
     status.textContent = "Couldn’t verify the live version.";
@@ -161,12 +161,12 @@ export function openDrawer({ go, signOut, signal, path: currentPath }) {
     dialog = showDialog(
       "Sign out?",
       el("p", "", "You'll need to sign in again to access your huddles on this device."),
-      el("div", "row dialog-actions",
+      el("div", "dialog-actions",
         button("Cancel", () => dialog.close()),
         button("Sign out", async () => {
           dialog.close();
           await signOut();
-        }, null, "primary"),
+        }),
       ),
     );
   }
@@ -292,6 +292,9 @@ export function network({ menuButton, signal, contacts }) {
       dialog.close();
       contacts.refresh();
     }, labeledField("Phone number", identifier), error);
+    const submit = add.querySelector("button[type=submit]");
+    submit.classList.remove("primary");
+    add.append(el("div", "dialog-actions", button("Cancel", () => dialog.close()), submit));
     dialog = showDialog("Add member", add);
     identifier.focus();
   }

@@ -379,7 +379,43 @@ textarea {
 .emoji-category { display: flex; align-items: center; color: var(--muted-light); font-size: 0.85rem; }
 .emoji-row { display: grid; }
 .emoji-option { min-width: 0; padding: 0; font-size: 1.5rem; }
-.dialog-actions { justify-content: flex-end; flex-wrap: wrap; }
+dialog.app-dialog {
+  width: min(560px, calc(100% - 48px));
+  max-height: calc(100dvh - 48px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
+  padding: 24px;
+  border-radius: 28px;
+  background: var(--sheet-card);
+  box-shadow: 0 4px 8px #0003, 0 1px 3px #0004;
+}
+.app-dialog::backdrop { background: #0005; }
+.app-dialog > h2 {
+  margin: 0 0 16px;
+  font: 400 1.5rem/2rem system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.app-dialog p { margin: 0; font-size: 0.875rem; line-height: 1.25rem; }
+.app-dialog p:not(.danger) { color: var(--muted-light); }
+.app-dialog p + p { margin-top: 8px; }
+.app-dialog .danger:empty { display: none; }
+.app-dialog form.stack { margin: 0; max-width: none; }
+.app-dialog form.stack .dialog-actions { margin-top: 8px; }
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+.dialog-actions button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 8px 12px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+.dialog-actions button:is(:hover, :focus-visible) { background: #82d5c714; }
+.dialog-actions button:active { background: #82d5c723; }
 .fab {
   position: fixed;
   bottom: 24px;
