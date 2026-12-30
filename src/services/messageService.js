@@ -346,7 +346,7 @@ export class PocketBaseMessageService {
     return mapPocketBaseMessage(
       await this.repository.createMessage(input.topicId, body, input.replyToMessageId, input.clientRequestId,
         input.attachments?.filter(item => item.type === "huddle").map(item => item.id),
-        input.attachments?.filter(item => item.type === "photo" || item.type === "video").map(item => item.id),
+        input.attachments?.filter(item => item.type === "photo" || item.type === "video" || item.type === "file").map(item => item.id),
         input.attachments?.filter(item => item.type === "giphy")),
     );
   }

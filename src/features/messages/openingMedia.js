@@ -37,7 +37,7 @@ export function openingMedia(messages, height, width) {
       }
       for (const file of files) {
         if (file.type === "giphy") remaining -= 200;
-        if (file.type === "huddle") remaining -= 64;
+        if (file.type === "huddle" || file.type === "file") remaining -= 64;
       }
     }
     return { items, spare: Math.max(0, remaining) };

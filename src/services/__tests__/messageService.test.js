@@ -5,6 +5,19 @@ import {
   messagePageSize,
   PocketBaseMessageService,
 } from "../messageService.js";
+test("a file can be sent alone or alongside gallery media", async () => {
+  const file = { id: "doc", type: "file", name: "Agenda.pdf", size: 1024 };
+  const service = new PocketBaseMessageService({
+    async createMessage(topic, body, reply, request, links, ids) {
+      return { id: "sent", attachments: ids.map(id => id === file.id ? file : { id, type: "photo" }) };
+    },
+  });
+  for (const attachments of [[file], [file, { id: "pic", type: "photo" }]]) {
+    const sent = await service.createMessage({ topicId: "topic", body: "", attachments });
+    assert.deepEqual(sent.attachments, attachments);
+  }
+});
+
 class MemoryJsonStorage {
   values = new Map();
   async read(key) {

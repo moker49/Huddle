@@ -35,6 +35,8 @@
   --primary: #82d5c7;
   --accent: #005048;
   --on-accent: #9ef2e3;
+  --secondary-accent: #4c4068;
+  --on-secondary-accent: #eaddff;
   --danger: #ffb4ab;
   font:
     16px/1.5 system-ui,
@@ -587,6 +589,7 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
 }
 .composer-field { position: relative; flex: 1; min-width: 0; background: var(--panel); border-radius: 24px; }
 .composer-input {
+  position: relative;
   min-height: 48px;
   max-height: 30dvh;
   line-height: 24px;
@@ -597,7 +600,16 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
   overflow-wrap: anywhere;
 }
 .composer-input * { -webkit-user-select: text; user-select: text; }
-.composer-input.empty::before { content: attr(aria-label); position: absolute; color: var(--muted-medium); pointer-events: none; }
+.composer-input.empty::before {
+  content: attr(aria-label);
+  position: absolute;
+  inset: 0;
+  padding-inline: inherit;
+  display: flex;
+  align-items: center;
+  color: var(--muted-medium);
+  pointer-events: none;
+}
 .composer-reply { padding: 4px 8px 0 16px; gap: 4px; }
 .composer-reply[hidden] { display: none; }
 .composer-reply .reply-preview { padding: 0; max-width: none; justify-content: flex-start; }
@@ -613,6 +625,7 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
   padding: 0;
 }
 .attachment-toggle { bottom: 0; color: var(--muted-light); }
+.file-chip small { flex: none; color: var(--muted-light); }
 .attachment-toggle[aria-expanded="true"] .symbol { transform: rotate(45deg); }
 @media (prefers-reduced-motion: no-preference) {
   .attachment-toggle .symbol { transition: transform var(--attachment-duration) ease-out; }
@@ -634,8 +647,26 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
   .attachment-menu { transition: transform var(--attachment-duration) ease-out, opacity var(--fade-duration) ease-out; }
 }
 .attachment-menu button { width: 100%; justify-content: flex-start; gap: 12px; min-height: 48px; color: var(--ink); cursor: default; opacity: 1; }
-.attachment-menu .symbol { color: var(--primary); }
-.composer > .tool { width: 48px; height: 48px; }
+.attachment-menu :is(.symbol, .mdi) { color: var(--primary); }
+.composer-action { display: grid; place-items: center; width: 48px; height: 48px; }
+.composer-action.opens-canvas {
+  background: var(--secondary-accent);
+  color: var(--on-secondary-accent);
+}
+.composer-action .symbol { grid-area: 1 / 1; }
+.composer-action.opens-canvas [data-symbol="send"],
+.composer-action:not(.opens-canvas) [data-symbol="draw"] {
+  transform: scale(0);
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer-action {
+    transition: background-color var(--duration-medium), color var(--duration-medium);
+  }
+  .composer-action .symbol {
+    transition: transform var(--duration-short) ease-out, opacity var(--duration-short);
+  }
+}
 .system-message { color: var(--muted-dark); }
 .message-timestamp { color: var(--muted-medium); }
 .chat-message-group {
@@ -693,6 +724,7 @@ dialog.canvas-editor {
   background: var(--panel); border-radius: 0; overflow: hidden;
 }
 .canvas-editor[open] { display: flex; flex-direction: column; }
+.canvas-editor > .app-bar > button[aria-label="Close"]:focus { outline: none; }
 .canvas-editor > .app-bar {
   width: 100%;
   max-width: calc(var(--page-width) - 2 * var(--safe-side, 0px));

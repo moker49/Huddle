@@ -20,5 +20,5 @@ test("250 MB combined is inclusive, including queued attachments", () => {
 test("a single file over 250 MB is rejected before the upload queue", () => {
   const size = 250 * 1048576;
   assert.equal(mediaLimitError(new Map(), [{ size }]), undefined);
-  assert.match(mediaLimitError(new Map(), [{ size: size + 1 }]), /file.*250 MB/);
+  assert.match(mediaLimitError(new Map(), [{ size: size + 1 }]), /file.*250\s*MB/i);
 });

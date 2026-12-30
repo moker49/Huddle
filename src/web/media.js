@@ -1,7 +1,7 @@
 import { pb } from "../services/pocketbase.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
-import { app, el, icon, tool, report, toast } from "./ui.js";
+import { app, el, huddleIcon, icon, tool, report, toast } from "./ui.js";
 import { createThumbnailCache } from "./thumbnailCache.js";
 import { allowsPrefetch } from "./chatPrefetch.js";
 import { fadeIn } from "./motion.js";
@@ -9,31 +9,32 @@ import { fadeIn } from "./motion.js";
 const formats = /\.(jpe?g|png|gif|webp|heic|heif|avif|mov|mp4|m4v|webm)$/i;
 // Keep multiple picker selections from preparing and sending large files in parallel.
 let uploadQueue = Promise.resolve();
-export function chooseMedia(topic, selected, redraw, signal) {
+export function chooseMedia(topic, selected, redraw, signal, asFile = false) {
   const picker = el("input", "");
   picker.type = "file";
-  picker.accept = "image/*,video/*";
+  picker.accept = asFile ? "*/*" : "image/*,video/*";
   picker.multiple = true;
-  picker.onchange = () => addMedia(Array.from(picker.files), topic, selected, redraw, signal);
+  picker.onchange = () => addMedia(Array.from(picker.files), topic, selected, redraw, signal, asFile);
   picker.click();
 }
 
-export function addMedia(files, topic, selected, redraw, signal) {
+export function addMedia(files, topic, selected, redraw, signal, asFile = false) {
   if (signal.aborted) return;
   const limitError = mediaLimitError(selected, files);
   if (limitError) return toast(limitError);
   for (const file of files) {
-    const video = /\.(mp4|m4v|mov|webm)$/i.test(file.name);
-    if (!formats.test(file.name) || !file.size) {
-      toast("Choose a supported photo or video.");
+    const documentFile = asFile || !formats.test(file.name);
+    const video = !documentFile && /\.(mp4|m4v|mov|webm)$/i.test(file.name);
+    if (!file.size) {
+      toast("Choose a file that isn’t empty.");
       continue;
     }
-    if (!video && file.size > 10 * 1048576) {
+    if (!documentFile && !video && file.size > 10 * 1048576) {
       toast("That photo is too large. Choose a photo up to 10 MB.");
       continue;
     }
     const key = crypto.randomUUID();
-    const item = { type: video ? "video" : "photo", key, url: URL.createObjectURL(file), name: file.name, size: file.size };
+    const item = { type: documentFile ? "file" : video ? "video" : "photo", key, url: documentFile ? undefined : URL.createObjectURL(file), name: file.name, size: file.size };
     selected.set(key, item);
     let xhr, timer, prepared, reader;
     const controller = new AbortController();
@@ -46,7 +47,7 @@ export function addMedia(files, topic, selected, redraw, signal) {
       xhr?.abort();
       prepared = undefined;
       if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
-      URL.revokeObjectURL(item.url);
+      if (item.url) URL.revokeObjectURL(item.url);
       signal.removeEventListener("abort", item.dispose);
       window.removeEventListener("pagehide", onHide);
     };
@@ -66,6 +67,7 @@ export function addMedia(files, topic, selected, redraw, signal) {
       item.progress = "Preparing";
       redraw();
       try {
+        if (documentFile) prepared = { original: file };
         if (!prepared) {
           // Read small videos once so seeking and uploading don't compete for a mobile picker file.
           let original = file;
@@ -103,6 +105,10 @@ export function addMedia(files, topic, selected, redraw, signal) {
         redraw();
         const form = new FormData();
         form.append("original", original, file.name);
+        if (documentFile) {
+          form.append("kind", "file");
+          form.append("displayName", file.name);
+        }
         if (width && height) { form.append("width", width); form.append("height", height); }
         if (duration) form.append("duration", duration);
         if (thumb) form.append("preview", thumb, "preview.jpg");
@@ -217,8 +223,11 @@ async function thumbnail(url, video, signal) {
 }
 
 export function mediaChip(item, remove) {
-  const chip = el("div", "media-chip");
-  if (item.type === "video" && !item.thumbUrl) chip.append(icon("videocam"));
+  const chip = item.type === "file"
+    ? el("div", "row attachment-chip file-chip", huddleIcon("file-document-outline"), el("span", "", item.name))
+    : el("div", "media-chip");
+  if (item.type === "file") chip.title = item.name;
+  else if (item.type === "video" && !item.thumbUrl) chip.append(icon("videocam"));
   else chip.append(Object.assign(el("img", ""), { src: item.thumbUrl || item.url, alt: "" }));
   if (item.error) {
     const retry = tool("Retry " + item.name, "refresh", item.start);
@@ -460,6 +469,18 @@ function setRatio(card, width, height) {
   card.style.setProperty("--ratio", width / height);
 }
 
+export function fileSizeLabel(bytes) {
+  const scale = bytes >= 1048576 ? 2 : bytes >= 1024 ? 1 : 0;
+  return (bytes / 1024 ** scale).toLocaleString(undefined, { maximumFractionDigits: 1 }) + [" B", " KB", " MB"][scale];
+}
+
+export async function downloadFile(item) {
+  const link = el("a", "");
+  link.href = await fileUrl(item, item.original, true);
+  link.download = item.name || item.original;
+  link.click();
+}
+
 export function mediaGallery(items) {
   const gallery = el("div", "media-gallery");
   gallery.dataset.count = items.length;
@@ -520,9 +541,7 @@ function view(items, index, signal, cards) {
       link.click();
       return;
     }
-    link.href = await fileUrl(item, item.original, true);
-    link.download = item.original;
-    link.click();
+    await downloadFile(item);
   });
   const previous = tool("Previous", "chevron_left", () => show(index - 1));
   const next = tool("Next", "chevron_right", () => show(index + 1));

@@ -132,10 +132,10 @@ class MainActivity : Activity() {
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 if (picker != null || !trusted(Uri.parse(view.url.orEmpty()))) return false
                 val types = params.acceptTypes.flatMap { it.split(",") }.map { it.trim() }
-                    .filter { it.startsWith("image/") || it.startsWith("video/") }
+                    .filter { it == "*/*" || it.startsWith("image/") || it.startsWith("video/") }
                 if (types.isEmpty()) return false
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+                    .setType("*/*").apply { if ("*/*" !in types) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray()) }
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
                 return try {
                     startActivityForResult(intent, 1)
@@ -147,7 +147,8 @@ class MainActivity : Activity() {
         web.setDownloadListener { url, _, disposition, mime, _ ->
             val uri = Uri.parse(url)
             if (trusted(uri) && uri.path.orEmpty().startsWith("/api/files/")) {
-                val name = URLUtil.guessFileName(url, disposition, mime).substringAfterLast('/')
+                val name = URLUtil.guessFileName(url, disposition, if (uri.path?.endsWith(".bin") == true) null else mime)
+                    .substringAfterLast('/').substringAfterLast('\\').takeUnless { it.isBlank() || it == "." || it == ".." } ?: "download"
                 runCatching {
                     val request = DownloadManager.Request(uri).setTitle(name)
                         .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)

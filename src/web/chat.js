@@ -1,4 +1,4 @@
-import { addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, cachedThumbnail, prefetchThumbnail, rememberSticker } from "./media.js";
+import { downloadFile, fileSizeLabel, addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, cachedThumbnail, prefetchThumbnail, rememberSticker } from "./media.js";
 import { createComposer, composerText } from "./composer.js";
 import { onKeyboardImage } from "./native.js";
 import { messageService as messages, chatPageSize } from "../services/messageService.js";
@@ -115,9 +115,13 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   const tray = el("div", "attachment-tray");
   const selected = new Map();
   let checking = false;
-  function updateSend(value = composerText(text)) {
+  function updateComposer(value = composerText(text)) {
     text.classList.toggle("empty", !value);
-    send.disabled = checking || [...selected.values()].some(t => !t.id) || (!value.trim() && !selected.size);
+    const empty = !value && !selected.size;
+    composerAction.classList.toggle("opens-canvas", empty);
+    composerAction.title = composerAction.ariaLabel = empty ? "Canvas" : "Send";
+    composerAction.disabled = checking || [...selected.values()].some(t => !t.id) ||
+      (!empty && !value.trim() && !selected.size);
   }
   function drawTray() {
     tray.replaceChildren();
@@ -145,7 +149,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       }
       tray.append(el("div", "row attachment-chip", huddleIcon(t.icon || "forum"), el("span", "", t.title), remove));
     }
-    updateSend();
+    updateComposer();
   }
   let connections = [];
   let people = new Map();
@@ -240,6 +244,20 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       icon(t.id ? "chevron_right" : "lock"));
     return card;
   }
+  function fileCard(file, pending) {
+    const card = button("", () => downloadFile(file), null, "item huddle-link");
+    card.disabled = pending || file.expired;
+    card.title = file.name;
+    card.ariaLabel = file.expired ? file.name + " expired" : "Download " + file.name;
+    card.append(
+      el("span", "badge", huddleIcon("file-document-outline")),
+      el("span", "grow huddle-info",
+        el("strong", "huddle-title-line", file.name),
+        el("small", "", file.expired ? "File expired" : fileSizeLabel(file.size))),
+      icon(file.expired ? "lock" : "download"),
+    );
+    return card;
+  }
   async function confirmLinks(attachments) {
     const { warnings } = await request("link-check", { topicId: id, linkedTopics: attachments.map((t) => t.id) });
     if (signal.aborted) return false;
@@ -293,20 +311,31 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       enqueue("", [item], replyTo);
     }, signal);
   });
-  const send = el("button", "tool primary", icon("send"));
-  send.title = send.ariaLabel = "Send";
-  send.onclick = async () => {
-    if (send.disabled) return;
+  const composerAction = el("button", "tool primary composer-action", icon("draw"), icon("send"));
+  composerAction.type = "button";
+  updateComposer();
+  composerAction.onclick = async () => {
+    if (composerAction.disabled) return;
+    if (composerAction.classList.contains("opens-canvas")) {
+      setAttachments(false);
+      report();
+      composerAction.disabled = true;
+      try {
+        await editCanvas({ topicId: id, replyToMessageId: reply }, user, signal, refreshCanvas, setNavigationGuard);
+      } catch (error) { report(error); }
+      finally { updateComposer(); }
+      return;
+    }
     const attachments = [...selected.values()];
     const links = attachments.filter(t => t.type === "huddle");
     if (links.length) {
       checking = true;
-      updateSend();
+      updateComposer();
       try {
         if (!(await confirmLinks(links)) || signal.aborted ||
           attachments.length !== selected.size || attachments.some((t) => selected.get(t.key || (t.type === "giphy" ? "giphy:" + t.id : t.id)) !== t)) return;
       } catch (error) { report(error); return; }
-      finally { checking = false; updateSend(); }
+      finally { checking = false; updateComposer(); }
     }
     report();
     const body = composerText(text);
@@ -323,20 +352,19 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       if (t.type === "giphy") return t;
       if (!t.key) return t;
       t.dispose();
+      if (t.type === "file") return { type: t.type, id: t.id, name: t.name, size: t.size, original: t.original };
       return { type: t.type, id: t.id, original: t.original, preview: t.preview, width: t.width, height: t.height, duration: t.duration };
     });
     outbox.enqueue(user.id, { topicId: id, attachments: ready, body: body.trim(), simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
     thread.scrollTop = thread.scrollHeight;
   }
-  updateSend();
-
   // Keep the focused composer active during a touch or mouse press.
-  send.addEventListener("pointerdown", (event) => {
+  composerAction.addEventListener("pointerdown", (event) => {
     if (document.activeElement === text) event.preventDefault();
   });
   text.oninput = () => {
     const value = composerText(text);
-    updateSend(value);
+    updateComposer(value);
     messages.saveDraft(id, value).catch(report);
   };
 
@@ -346,9 +374,9 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
 
   function messageLabel(m) {
     if (isStandaloneCanvas(m)) return "Canvas";
-    if (!m.body && m.attachments?.length > 1 && m.attachments.every(t => t.type !== "huddle"))
+    if (!m.body && m.attachments?.length > 1 && m.attachments.every(t => t.type !== "huddle" && t.type !== "file"))
       return "Gallery (" + m.attachments.length + ")";
-    return m.body || m.attachments?.map((t) => t.type === "video" ? "Video" : t.type === "photo" ? "Photo" : t.type === "giphy" ? "GIF" : t.title || "Private huddle").join(", ") || "Huddle link";
+    return m.body || m.attachments?.map((t) => t.type === "video" ? "Video" : t.type === "photo" ? "Photo" : t.type === "giphy" ? "GIF" : t.type === "file" ? t.name : t.title || "Private huddle").join(", ") || "Huddle link";
   }
 
   function showOriginal(m) {
@@ -478,7 +506,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       action("Delete", "delete", async () => {
         const count = m.attachments?.filter(t => t.type !== "huddle").length || 0;
         const confirmed = count > 1
-          ? await confirmDialog("Delete gallery?", "Delete this message and all " + count + " attachments?", "Delete")
+          ? await confirmDialog(m.attachments.some(t => t.type === "file") ? "Delete message?" : "Delete gallery?", "Delete this message and all " + count + " attachments?", "Delete")
           : await confirmDialog("Delete message?", "Delete this message?", "Delete");
         if (!confirmed) return;
         pendingEdits.set(m.id, { isDeleted: true });
@@ -854,10 +882,14 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
             bubble.classList.add("link-only");
             bubble.setAttribute("aria-label", "Message actions");
           }
-          const media = m.attachments.filter(t => t.type !== "huddle" && t.type !== "giphy");
+          const media = m.attachments.filter(t => t.type === "photo" || t.type === "video");
           const gallery = mediaGallery(media);
           for (const t of m.attachments) {
             let card;
+            if (t.type === "file") {
+              entry.append(fileCard(t, m.status === "sending" || m.status === "failed"));
+              continue;
+            }
             if (t.type === "huddle") card = linkCard(t);
             else {
               const key = t.type === "giphy"
@@ -932,11 +964,11 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   menu.id = "attachment-menu";
   menu.setAttribute("role", "group");
   menu.setAttribute("aria-label", "Attachments");
-  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "gif_box"], ["Canvas", "draw"], ["Huddle", "forum"]]) {
-    const option = el("button", "", icon(glyph), label);
-    if (label === "Gallery") option.onclick = () => {
+  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "gif_box"], ["File", "file-document-outline"], ["Huddle", "link"]]) {
+    const option = el("button", "", label === "File" || label === "Huddle" ? huddleIcon(glyph) : icon(glyph), label);
+    if (label === "Gallery" || label === "File") option.onclick = () => {
       setAttachments(false);
-      chooseMedia(id, selected, drawTray, signal);
+      chooseMedia(id, selected, drawTray, signal, label === "File");
     };
     if (label === "GIF") option.onclick = () => {
       setAttachments(false);
@@ -946,10 +978,6 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         selected.set("giphy:" + item.id, { type: "giphy", id: item.id, url: item.preview, originalUrl: item.url, poster: item.poster, ratio: item.ratio });
         drawTray();
       }, signal);
-    };
-    if (label === "Canvas") option.onclick = () => {
-      setAttachments(false);
-      editCanvas({topicId:id, replyToMessageId:reply}, user, signal, refreshCanvas, setNavigationGuard).catch(report);
     };
     if (label === "Huddle") option.onclick = () => {
       setAttachments(false);
@@ -991,7 +1019,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       pin,
       el("div", "thread-container", thread, scrollBottom),
       tray,
-      el("div", "row composer", el("div", "composer-field", context, text, attach, menu), send),
+      el("div", "row composer", el("div", "composer-field", context, text, attach, menu), composerAction),
     ),
   );
   const chatWindow = app.querySelector(".chat");

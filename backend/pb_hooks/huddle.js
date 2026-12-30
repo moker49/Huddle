@@ -355,6 +355,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
   function mediaFor(row, media) {
     const files = media ? media.get(row.id) || [] : rows("media", "message={:id}", { id: row.id }, "stamp,id");
     return files.map((file) => ({
+      ...(file.getString("kind") === "file" ? { name: file.getString("displayName"), size: file.getInt("bytes") } : {}),
       id: file.id, type: file.getString("kind"), width: file.getInt("width"), height: file.getInt("height"), duration: file.getInt("duration"), original: file.getString("original"),
       preview: file.getString("preview"), expired: !file.getString("original"),
     }));
@@ -418,7 +419,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
         const total = uploads.reduce((sum, file) => sum + (file.getString("preview")
           ? storage.attributes(file.baseFilesPath() + "/" + file.getString("original")).size
           : file.getInt("bytes")), 0);
-        check(total <= maxBytes, "Photos and videos must total 250 MB or less per message.");
+        check(total <= maxBytes, "Attachments must total 250 MB or less per message.");
       } finally { storage.close(); }
     }
   }
@@ -488,7 +489,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
         result.reply_preview = original.deleted_at ? { isDeleted: true } : {
           authorName: original.author_name, body: original.body.slice(0, 256),
           hasCanvas: !!original.canvas?.length,
-          attachments: original.attachments.map(({ type, title, id }) => ({ type, title, id })),
+          attachments: original.attachments.map(({ type, title, id, name }) => ({ type, title, id, name })),
         };
       }
       return result;
@@ -536,7 +537,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       return media;
     });
     const media = input.mediaIds ?? [];
-    check(Array.isArray(media) && media.length <= 30, "Choose up to 30 photos or videos per message.");
+    check(Array.isArray(media) && media.length <= 30, "Choose up to 30 files per message.");
     check(new Set(media.map(text)).size === media.length, "Invalid media attachments.");
     const uploads = media.map((id) => {
       const file = one("media", "id={:id} && owner={:me} && topic={:topic} && message=''", {id:text(id),me,topic});
@@ -544,7 +545,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       return file;
     });
     checkUploadSize(uploads);
-    check(media.length + giphyIds.length <= 30, "Choose up to 30 photos or videos per message.");
+    check(media.length + giphyIds.length <= 30, "Choose up to 30 files per message.");
     check((body || targets.length || uploads.length || giphyIds.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
     check((!targets.length && !uploads.length && !giphyIds.length) || clientRequestId, "Missing message request identifier.");
     const row = append(body, "", reply, clientRequestId, targets.map((t) => t.id));
@@ -553,11 +554,11 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       if (gifMedia.length) row.set("giphyMedia", JSON.stringify(gifMedia));
       db.save(row);
     }
-    if (uploads.length && !body && !reply && !targets.length) {
+    if (uploads.length && !body && !reply && !targets.length && !uploads.some(file => file.getString("kind") === "file")) {
       const prior = one("messages", "topic={:topic} && seq={:seq} && author={:me} && body='' && deleted='' && reply='' && activity='' && linkedTopics=''",
         {topic, seq:row.getInt("seq") - 1, me});
       if (prior && !prior.getString("canvasData") && !(JSON.parse(prior.getString("canvasLease") || "null")?.until > Date.now()) && prior.getString("stamp").slice(0,16) === row.getString("stamp").slice(0,16) &&
-          one("media", "message={:id}", {id:prior.id})) {
+          one("media", "message={:id}", {id:prior.id}) && !one("media", "message={:id} && kind='file'", {id:prior.id})) {
         row.set("galleryRoot", prior.getString("galleryRoot") || prior.id);
         db.save(row);
       }
