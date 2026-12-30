@@ -126,8 +126,10 @@ export function paint(canvas, boxes, zoom, x, y, selected) {
     }
     ctx.restore();
   }
-  const box = boxes.find(b => b.id === selected);
-  if (box) {
+  if (!selected?.size) return;
+  for (const box of boxes) {
+    if (!selected.has(box.id)) continue;
+    ctx.save();
     const pixel = canvas.width / canvas.clientWidth / zoom;
     ctx.translate(box.x,box.y);
     ctx.rotate(box.angle);
@@ -135,6 +137,7 @@ export function paint(canvas, boxes, zoom, x, y, selected) {
     ctx.lineWidth = 1.5*pixel;
     const w = box.w*box.scale+20*pixel, h = box.h*box.scale+20*pixel;
     ctx.strokeRect(-w/2,-h/2,w,h);
+    ctx.restore();
   }
 }
 

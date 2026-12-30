@@ -1,3 +1,4 @@
+import { layerTransform, moveLayerBlock } from "../features/messages/canvasSelection.js";
 import { durationMs } from "./motion.js";
 import { app, button, confirmDialog, confirmDiscardChanges, dismissOnBackdrop, el, header, icon, tool } from "./ui.js";
 import { pb, request } from "../services/pocketbase.js";
@@ -27,7 +28,8 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const mine = layer => layer.owner === user.id;
   const baseLayers = bases(message);
   const initial = message.canvas || baseLayers;
-  let layers = structuredClone(initial), selected = layers.find(mine)?.id;
+  let layers = structuredClone(initial), multi = false;
+  let selected = new Set(layers.filter(mine).slice(0,1).map(layer => layer.id));
   const undo = [], redo = [];
   const controller = new AbortController();
   const {signal} = controller;
@@ -53,6 +55,8 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   picker.onchange = () => insert([...picker.files]);
   const layerButton = tool("Layers","layers",list);
   layerButton.classList.add("canvas-layer-button");
+  const count = el("span","layer-count");
+  layerButton.append(count);
   const bar = el("div","canvas-tools",
     tool("Add image","add_photo_alternate",() => { picker.value = ""; picker.click(); }),
     tool("Add text","text_fields",() => textLayer()),
@@ -61,8 +65,8 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   dialog.append(header(title,tool("Close","close",cancel),back,forward,save),
     el("div","canvas-stage",stage,status),bar);
   dialog.ariaLabel = title;
-  const current = () => layers.find(l => l.id === selected && mine(l));
-  const snapshot = () => ({layers:structuredClone(layers),selected});
+  const current = () => selected.size === 1 ? layers.find(l => selected.has(l.id) && mine(l)) : undefined;
+  const snapshot = () => ({layers:structuredClone(layers), selected:new Set(selected), multi});
   const changed = () => JSON.stringify(layers) !== JSON.stringify(initial);
   const busy = () => uploads.size > 0 || layers.some(l => stickerFiles.get(l.file?.id) === null);
   let notice = "", noticeTimer;
@@ -93,12 +97,14 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   function travel(from,to) {
     if (saving || !from.length) return;
     to.push(snapshot());
-    ({layers,selected} = from.pop());
+    ({layers,selected,multi} = from.pop());
     update();
   }
   function update() {
     back.disabled = !undo.length;
     forward.disabled = !redo.length;
+    count.textContent = selected.size > 1 ? selected.size : "";
+    layerButton.ariaLabel = multi ? "Layers, " + selected.size + " selected" : "Layers";
     const layer = current();
     reset.disabled = !layer || Object.keys(identity).every(key => layer[key] === identity[key]);
     edit.disabled = !layer?.text;
@@ -126,46 +132,46 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(b.x-a.x,b.y-a.y)),a:Math.atan2(b.y-a.y,b.x-a.x)};
   }
   const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
+  function selectionTransform() {
+    return layerTransform(layers, model.layout(layers).boxes, selected, maxScale);
+  }
   stage.onpointerdown = e => {
-    if (!current() || saving || e.button || pointers.size >= 2) return;
+    if (!selected.size || saving || e.button || pointers.size >= 2) return;
     stage.setPointerCapture(e.pointerId);
     if (!pointers.size) beforeGesture = snapshot();
     pointers.set(e.pointerId,e);
-    start = {...gesture(),layer:{...current()}};
+    start = {...gesture(), apply:selectionTransform()};
     draw();
   };
   stage.onpointermove = e => {
-    if (!pointers.has(e.pointerId) || !current()) return;
+    if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId,e);
-    const g = gesture(), l = start.layer;
-    const angle = l.angle + g.a - start.a;
-    const snap = Math.round(angle/(Math.PI/2))*Math.PI/2;
-    Object.assign(current(), {
-      x:clamp(l.x+(g.x-start.x)/zoom,-2048,2048),
-      y:clamp(l.y+(g.y-start.y)/zoom,-2048,2048),
-      scale:clamp(l.scale*g.d/start.d,0.1,maxScale),
-      angle:(Math.abs(angle-snap)<0.06 ? snap : angle)%(2*Math.PI),
+    const g = gesture();
+    start.apply({
+      dx:(g.x-start.x)/zoom, dy:(g.y-start.y)/zoom,
+      factor:g.d/start.d, rotation:g.a-start.a, snap:true,
     });
     draw();
   };
   stage.onpointerup = stage.onpointercancel = e => {
     if (!pointers.delete(e.pointerId)) return;
-    if (pointers.size) start = {...gesture(),layer:{...current()}};
+    if (pointers.size) start = {...gesture(), apply:selectionTransform()};
     else record(beforeGesture);
   };
   stage.onwheel = e => {
-    if (!current()) return;
+    if (!selected.size || pointers.size || saving) return;
     e.preventDefault();
-    change(() => {
-      if (e.shiftKey) current().angle += Math.sign(e.deltaY)*Math.PI/36;
-      else current().scale = clamp(current().scale*Math.exp(-e.deltaY/500),0.1,maxScale);
-    });
+    const apply = selectionTransform();
+    change(() => apply(e.shiftKey ? {rotation:Math.sign(e.deltaY)*Math.PI/36} :
+      {factor:Math.exp(-e.deltaY/500)}));
   };
   stage.ondblclick = () => { if (current()?.text) textLayer(current()); };
   function add(props) {
     change(() => {
-      selected = crypto.randomUUID();
-      layers.push({id:selected,owner:user.id,name:user.displayName,...identity,...props});
+      const id = crypto.randomUUID();
+      selected = new Set([id]);
+      multi = false;
+      layers.push({id,owner:user.id,name:user.displayName,...identity,...props});
     });
   }
   let cancelText, writingId;
@@ -285,9 +291,11 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       URL.revokeObjectURL(url);
       const keep = layer => layer.file?.id !== id;
       layers = layers.filter(keep);
-      for (const state of [...undo, ...redo, beforeGesture].filter(Boolean))
+      for (const state of [...undo, ...redo, beforeGesture].filter(Boolean)) {
         state.layers = state.layers.filter(keep);
-      if (!current()) selected = undefined;
+        for (const key of state.selected) if (!state.layers.some(l => l.id === key)) state.selected.delete(key);
+      }
+      for (const key of selected) if (!layers.some(l => l.id === key)) selected.delete(key);
       update();
       notify("Sticker upload failed. Choose it again to retry.");
     }
@@ -354,34 +362,51 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     const sheet = el("dialog","bottom-sheet canvas-layers");
     sheet.ariaLabel = "Layers";
     const group = el("div","huddle-group");
+    const toggle = button("Multi-select", () => {
+      multi = !multi;
+      if (!multi && selected.size > 1) selected = new Set([...selected].slice(-1));
+      render();
+      update();
+    }, "layers", "multi-select");
+    function reflectSelection() {
+      toggle.ariaPressed = String(multi);
+      for (const row of group.children) {
+        const chosen = selected.has(row.dataset.layer);
+        row.classList.toggle("chosen", chosen);
+        row.querySelector(".canvas-choice").ariaPressed = String(chosen);
+      }
+    }
     function dragLayer(event,layer) {
       if (event.button || !event.isPrimary || group.children.length < 2 || group.classList.contains("dragging")) return;
       const handle = event.currentTarget;
-      const row = handle.parentElement;
+      const order = [...layers].reverse();
       const rows = [...group.children];
       for (const r of rows) for (const animation of r.getAnimations()) animation.finish();
-      const from = rows.indexOf(row);
+      const from = order.indexOf(layer);
+      const moving = selected.has(layer.id) ? selected : new Set([layer.id]);
+      const lifted = rows.filter(r => moving.has(r.dataset.layer));
+      if (lifted.length === rows.length) return;
       // Measure the resting slots once so moving rows never affect hit testing.
       const pitch = rows[1].offsetTop - rows[0].offsetTop;
       const startScroll = sheet.scrollTop;
       let y = event.clientY, to = from, frame;
       handle.setPointerCapture(event.pointerId);
       group.classList.add("dragging");
-      row.classList.add("lifted");
+      for (const r of lifted) r.classList.add("lifted");
       function position() {
         const offset = clamp(y-event.clientY+sheet.scrollTop-startScroll,-from*pitch,(rows.length-1-from)*pitch);
-        row.style.transform = "translateY("+offset+"px)";
-        const next = from + Math.round(offset/pitch);
-        if (next === to) return;
-        to = next;
-        rows.forEach((other,i) => {
-          if (other === row) return;
-          const shift = i > from && i <= to ? -pitch : i < from && i >= to ? pitch : 0;
-          other.style.transform = shift ? "translateY("+shift+"px)" : "";
+        to = from + Math.round(offset/pitch);
+        const next = moveLayerBlock(order, moving, from, to);
+        const anchor = next.indexOf(layer);
+        const follow = anchor === to ? offset - (to-from)*pitch : 0;
+        rows.forEach((r,i) => {
+          const slot = next.indexOf(order[i]);
+          const shift = (slot-i)*pitch + (lifted.includes(r) ? follow : 0);
+          r.style.transform = shift ? "translateY("+shift+"px)" : "";
         });
       }
       function scroll() {
-        if (!sheet.open || !row.isConnected) return;
+        if (!sheet.open || !handle.isConnected) return;
         const bounds = sheet.getBoundingClientRect();
         const speed = clamp((Math.min(0,y-bounds.top-56)+Math.max(0,y-bounds.bottom+56))/4,-12,12);
         const before = sheet.scrollTop;
@@ -395,19 +420,17 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
         cancelAnimationFrame(frame);
         handle.onpointermove = handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = null;
         group.classList.remove("dragging");
-        row.classList.remove("lifted");
+        for (const r of lifted) r.classList.remove("lifted");
         if (e.type !== "pointerup" || to === from || !sheet.open) {
           for (const other of rows) other.style.transform = "";
           return;
         }
-        const tops = rows.map(r => r.getBoundingClientRect().top);
-        const [draggedTop] = tops.splice(from,1);
-        tops.splice(to,0,draggedTop);
-        reorder(layer,rows.length-1-to);
+        const tops = new Map(rows.map(r => [r.dataset.layer,r.getBoundingClientRect().top]));
+        reorder(order,from,to);
         if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
         const duration = durationMs("--layer-duration");
-        [...group.children].forEach((r,i) => {
-          const delta = tops[i]-r.getBoundingClientRect().top;
+        [...group.children].forEach(r => {
+          const delta = tops.get(r.dataset.layer)-r.getBoundingClientRect().top;
           if (delta) r.animate([{transform:"translateY("+delta+"px)"},{transform:"none"}],
             {duration,easing:"ease-out"});
         });
@@ -421,12 +444,9 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       };
       handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = finish;
     }
-    function reorder(layer,index) {
-      if (!mine(layer) || index < 0 || index >= layers.length) return;
-      change(() => {
-        layers.splice(layers.indexOf(layer),1);
-        layers.splice(index,0,layer);
-      });
+    function reorder(order,from,to) {
+      const next = moveLayerBlock(order,selected,from,to);
+      change(() => { layers = next.reverse(); });
       render();
     }
     function render() {
@@ -435,9 +455,18 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       for (const layer of [...layers].reverse()) {
         const index = layers.indexOf(layer);
         const row = el("div","row item sheet-action layer-row");
-        if (selected === layer.id) row.classList.add("chosen");
+        row.dataset.layer = layer.id;
         const label = layer.id === "body" ? "Original text" : layer.id === "photo" ? "Original photo" : layer.text || "Image";
-        const choose = button("",() => { selected = layer.id; sheet.close(); update(); },null,"grow canvas-choice");
+        const choose = button("",() => {
+          if (multi) {
+            if (!selected.delete(layer.id)) selected.add(layer.id);
+            reflectSelection();
+          } else {
+            selected = new Set([layer.id]);
+            sheet.close();
+          }
+          update();
+        },null,"grow canvas-choice");
         choose.disabled = !mine(layer);
         const image = boxes[index].img;
         choose.append(image?.src ? image.cloneNode() : icon(layer.text || layer.id === "body" ? "text_fields" : "image"),
@@ -451,27 +480,34 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
             event.preventDefault();
             const next = index + (event.key === "ArrowUp" ? 1 : -1);
             if (next < 0 || next >= layers.length) return;
-            reorder(layer,next);
-            group.children[layers.length-1-next].querySelector(".layer-grip").focus();
+            reorder([...layers].reverse(), layers.length-1-index, layers.length-1-next);
+            group.children[layers.length-1-layers.indexOf(layer)].querySelector(".layer-grip").focus();
           };
           handle.onpointerdown = event => dragLayer(event,layer);
           row.append(handle,choose);
         } else row.append(icon("lock"),choose);
-        if (!original(layer) && (mine(layer) || moderator)) row.append(tool("Delete layer","delete",() => {
-          change(() => { layers.splice(index,1); if (selected === layer.id) selected = undefined; });
+        if (multi && mine(layer)) row.append(icon("check"));
+        else if (!multi && !original(layer) && (mine(layer) || moderator)) row.append(tool("Delete layer","delete",() => {
+          change(() => { layers.splice(index,1); selected.delete(layer.id); });
           render();
         }));
         group.append(row);
       }
+      reflectSelection();
     }
     const clear = moderator ? "Clear all layers" : "Clear my layers";
     const explanation = !moderator ? "Remove your additions when you save." :
       baseLayers.length ? "Restore the original message when you save." : "Remove all layers from this canvas.";
-    sheet.append(el("div","sheet-handle"),group,el("div","huddle-group",button(clear,async () => {
-      if (!await confirmDialog(clear+"?",explanation,"Clear")) return;
-      change(() => { layers = moderator ? structuredClone(baseLayers) : layers.filter(l => !mine(l)); selected = undefined; });
-      sheet.close();
-    },"delete_sweep","item sheet-action danger")));
+    sheet.append(el("div","sheet-handle"), group,
+      el("div","layer-actions",toggle,button(clear,async () => {
+        if (!await confirmDialog(clear+"?",explanation,"Clear")) return;
+        change(() => {
+          layers = moderator ? structuredClone(baseLayers) : layers.filter(l => !mine(l));
+          selected.clear();
+          multi = false;
+        });
+        sheet.close();
+      },"delete_sweep","danger")));
     render();
     dismissOnBackdrop(sheet);
     dialog.append(sheet);

@@ -703,7 +703,13 @@ dialog.canvas-editor {
   box-shadow: inset 0 0 0 1px #ffffff33;
 }
 .canvas-palette button[aria-pressed="true"]::before { outline: 2px solid var(--ink); outline-offset: 3px; }
+.layer-count:empty { display: none; }
+.canvas-layers .layer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+.layer-actions button { flex: 1 0 auto; padding-inline: 10px; background: var(--sheet-card); }
+.layer-actions .multi-select[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .canvas-layers .layer-row { gap: 0; padding: 0; }
+.layer-row:not(.chosen) > .symbol[data-symbol="check"] { visibility: hidden; }
+.layer-row.chosen > .symbol[data-symbol="check"] { color: var(--primary); }
 .canvas-layers .huddle-group > .layer-row.chosen { background: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
   .canvas-layers .layer-row { transition: transform var(--layer-duration) ease-out; }
