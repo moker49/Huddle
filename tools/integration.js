@@ -397,7 +397,7 @@ try {
   await assert.rejects(sendCanvas([{...added,text:"   "}]), {status:400});
   assert.equal((await call(c,"messages",{topicId:another.id})).length,countBefore);
   const canvasImage = await upload(c,photo,"canvas.png");
-  const layers = [added,{...stickerLayer,file:{id:canvasImage.id}}];
+  const layers = [added,{...stickerLayer,drawing:true,file:{id:canvasImage.id}}];
   await admin.collection("media").update(canvasImage.id, {bytes:250 * 1048576 + 1});
   await assert.rejects(sendCanvas(layers), error => error.status === 400 && error.response.message.includes("250 MB"));
   await admin.collection("media").update(canvasImage.id, {bytes:photo.length});
@@ -408,6 +408,8 @@ try {
   assert.equal(standalone.reply_to_message_id,galleryReply.id);
   assert.equal(standalone.canvas.length,3);
   assert.equal(standalone.canvas[2].file.id,canvasImage.id);
+  assert.equal(standalone.canvas[1].drawing,true);
+  assert.equal(standalone.canvas[2].drawing,true);
   assert.ok(standalone.canvas.every(layer => layer.owner === standalone.author_id));
   assert.ok((await fetch(await previewUrl(a,standalone.canvasPreview))).ok);
   assert.equal((await sendCanvas(layers)).id,standalone.id);
@@ -419,6 +421,7 @@ try {
   await assert.rejects(commit(a,session,{...added,x:3},layers[1]),{status:400});
   const remixed = await commit(a,session,...layers,{...added,id:"other-text",text:"Nice!"});
   assert.equal(remixed.canvas.length,4);
+  assert.equal(remixed.canvas[1].drawing,true);
   assert.notEqual(remixed.canvas[3].owner,standalone.author_id);
   await call(c,"delete-message",canvasTarget);
 

@@ -3,6 +3,7 @@ import { el, button } from "./ui.js";
 import { pb } from "../services/pocketbase.js";
 import { fadeIn } from "./motion.js";
 
+export const imageLayerSize = 150;
 export const identity = { x:0, y:0, angle:0, scale:1, flipX:false, flipY:false, opacity:100 };
 export const original = layer => layer.id === "body" || layer.id === "photo";
 export function bases(message) {
@@ -78,7 +79,7 @@ export function scene(message, redraw, local = new Map()) {
       if (file) {
         const img = measureOnly ? null : picture(file);
         const ratio = file.width / file.height || img?.naturalWidth / img?.naturalHeight || 1;
-        const size = source === "photo" ? photoSize : 150;
+        const size = source === "photo" ? photoSize : imageLayerSize;
         box = {img,w:size * Math.min(1,ratio),h:size / Math.max(1,ratio)};
       } else box = source === "body" ? caption : label(layer.text);
       const y = layer.y - (source === "body" && photo ? caption.h/2 + photoSize/2 + 8 : 0);

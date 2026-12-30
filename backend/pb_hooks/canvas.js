@@ -84,6 +84,7 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
           "Cannot copy this original layer.");
         layer.source = l.source;
       } else if (prior?.file || l.file) {
+        if (prior ? prior.drawing : l.drawing === true) layer.drawing = true;
         if (prior) {
           check(prior.file && prior.file.id === l.file?.id, "Cannot replace a saved image.");
           layer.file = prior.file;

@@ -1,4 +1,5 @@
 import { layerTransform, moveLayerBlock } from "../features/messages/canvasSelection.js";
+import { drawingSurface } from "./canvasDrawing.js";
 import { durationMs } from "./motion.js";
 import { app, button, confirmDiscardChanges, dismissOnBackdrop, el, header, huddleIcon, icon, tool } from "./ui.js";
 import { pb, request } from "../services/pocketbase.js";
@@ -6,6 +7,32 @@ import { mapPocketBaseMessage } from "../services/messageService.js";
 import { addMedia, replaceRemixPreview } from "./media.js";
 import { onKeyboardImage } from "./native.js";
 import { bases, encodeRemixPreview, identity, original, paint, scene } from "./canvasScene.js";
+
+function colorTools(label, glyph, paletteLabel, initial, changeColor, finish) {
+  const option = tool(label, huddleIcon(glyph));
+  option.disabled = true;
+  const done = tool("Done", "check", finish);
+  const palette = el("div", "canvas-palette");
+  palette.setAttribute("role", "group");
+  palette.ariaLabel = paletteLabel;
+  function choose(value) {
+    changeColor(value);
+    for (const swatch of palette.children) swatch.ariaPressed = String(swatch.value === value);
+  }
+  const colors = {
+    Pearl:"#e1eae7", Black:"#192420", Red:"#ff6262", Yellow:"#ffe066",
+    Green:"#89e889", Blue:"#6699ff", Violet:"#bd92ff",
+  };
+  for (const [name, value] of Object.entries(colors)) {
+    const swatch = button("", () => choose(value));
+    swatch.ariaLabel = name;
+    swatch.value = value;
+    swatch.style.setProperty("--swatch", value);
+    palette.append(swatch);
+  }
+  choose(initial ?? colors.Pearl);
+  return { controls: el("div", "canvas-tools canvas-color-tools", option, palette, done), done };
+}
 
 export function supportsCanvas(m) {
   const file = m.attachments?.[0];
@@ -32,7 +59,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const undo = [], redo = [];
   const controller = new AbortController();
   const {signal} = controller;
-  const uploads = new Map(), local = new Map(), stickerFiles = new Map();
+  const uploads = new Map(), local = new Map(), localUploads = new Map();
   let saving = false, savedMessage, leaseWarning = "";
   const dialog = el("dialog","canvas-editor");
   const stage = el("canvas","canvas-workspace");
@@ -60,8 +87,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   layerButton.classList.add("canvas-layer-button");
   const count = el("span","layer-count");
   layerButton.append(count);
-  const drawTool = tool("Draw", huddleIcon("pencil"));
-  drawTool.disabled = true;
+  const drawTool = tool("Draw", huddleIcon("gesture"), drawLayer);
   const reset = tool("Reset layer", "restore");
   reset.onclick = () => {
     if (pointers.size) return;
@@ -80,7 +106,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const current = () => selected.size === 1 ? layers.find(l => selected.has(l.id) && mine(l)) : undefined;
   const snapshot = () => ({layers:structuredClone(layers), selected:new Set(selected), multi});
   const changed = () => JSON.stringify(layers) !== JSON.stringify(initial);
-  const busy = () => uploads.size > 0 || layers.some(l => stickerFiles.get(l.file?.id) === null);
+  const busy = () => uploads.size > 0 || layers.some(l => localUploads.get(l.file?.id) === null);
   let notice = "", noticeTimer;
   function showStatus() {
     const upload = uploads.values().next().value;
@@ -138,7 +164,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     if (w<=32 || h<=32) return;
     if (!pointers.size) zoom = Math.min((w-32)/Math.max(400,-2*left,2*(left+width)),
       (h-32)/Math.max(400,-2*top,2*(top+height)));
-    paint(stage,boxes.filter(box => box.id !== writingId),zoom*pixel,stage.width/2,stage.height/2,pointers.size || cancelText ? null : selected);
+    paint(stage,boxes.filter(box => box.id !== writingId),zoom*pixel,stage.width/2,stage.height/2,pointers.size || cancelMode ? null : selected);
   }
   function gesture() {
     const [a,b=a] = pointers.values();
@@ -187,47 +213,64 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       layers.push({id,owner:user.id,name:user.displayName,...identity,...props});
     });
   }
-  let cancelText, writingId;
+  let cancelMode, writingId;
+  function drawLayer() {
+    if (cancelMode || saving || pointers.size) return;
+    if (layers.length + uploads.size >= 32) return notify("Up to 32 layers");
+    let color;
+    const { controls } = colorTools("Stroke size", "format-line-weight", "Stroke color", null,
+      value => { color = value; }, finish);
+    const undoStroke = tool("Undo stroke", "undo");
+    const redoStroke = tool("Redo stroke", "redo");
+    const strokeBar = el("header", "app-bar", el("h1", "", "Draw"), undoStroke, redoStroke);
+    const drawing = drawingSurface(stage, () => color, (canUndo, canRedo) => {
+      undoStroke.disabled = !canUndo;
+      redoStroke.disabled = !canRedo;
+    });
+    undoStroke.onclick = drawing.undo;
+    redoStroke.onclick = drawing.redo;
+    const heading = dialog.querySelector("header");
+    function exit() {
+      cancelMode = undefined;
+      drawing.canvas.remove();
+      controls.replaceWith(bar);
+      strokeBar.replaceWith(heading);
+      draw();
+    }
+    async function finish() {
+      if (!drawing.bounds) return exit();
+      strokeBar.inert = controls.inert = drawing.canvas.inert = true;
+      const result = await drawing.exportLayer(zoom, maxScale).catch(() => null);
+      if (signal.aborted || cancelMode !== exit) return;
+      if (!result) {
+        strokeBar.inert = controls.inert = drawing.canvas.inert = false;
+        return notify("Couldn't prepare the drawing. Try again.");
+      }
+      exit();
+      insertLocalImage(result.file, { ...result.placement, drawing: true });
+    }
+    cancelMode = exit;
+    heading.replaceWith(strokeBar);
+    bar.replaceWith(controls);
+    stage.after(drawing.canvas);
+    draw();
+  }
+
   function textLayer(layer) {
-    if (cancelText || saving) return;
+    if (cancelMode || saving) return;
     if (!layer && layers.length + uploads.size >= 32) { notify("Up to 32 layers"); return; }
     const field = el("textarea","canvas-text");
     field.ariaLabel = layer ? "Edit text" : "Add text";
     field.rows = 1;
     field.maxLength = 500;
     field.value = layer?.text || "";
-    const done = tool("Done","check",() => finish(true));
-    const palette = el("div","canvas-palette");
-    palette.setAttribute("role","group");
-    palette.ariaLabel = "Text color";
-    const metrics = document.createElement("canvas").getContext("2d");
-    let color = layer?.color;
-    function chooseColor(value) {
+    let color;
+    const { controls, done } = colorTools("Font", "format-font", "Text color", layer?.color, value => {
       color = value;
-      field.style.color = color;
-      for (const swatch of palette.children) swatch.ariaPressed = String(swatch.value === color);
-    }
-    for (const [name,cssColor] of Object.entries({
-      Pearl:"hsl(160, 17%, 90%)",
-      Black:"hsl(160, 17%, 12%)",
-      Red:"#ff6262",
-      Yellow:"#ffe066",
-      Green:"#89e889",
-      Blue:"#6699ff",
-      Violet:"#bd92ff",
-    })) {
-      // Normalize opaque HSL and RGB swatches to the hex format PocketBase accepts.
-      metrics.fillStyle = cssColor;
-      const value = metrics.fillStyle;
-      color ??= value;
-      const swatch = button("",() => chooseColor(value));
-      swatch.ariaLabel = name;
-      swatch.value = value;
-      swatch.style.setProperty("--swatch",value);
-      palette.append(swatch);
-    }
-    chooseColor(color);
-    const controls = el("div","canvas-tools canvas-text-tools",tool("Cancel","close",() => finish(false)),palette,done);
+      field.style.color = value;
+    }, () => finish(true));
+    const metrics = document.createElement("canvas").getContext("2d");
+    // Keep the textarea focused while choosing a swatch, including on touch.
     controls.onpointerdown = event => event.preventDefault();
     const overlay = el("div","canvas-writing",el("div","canvas-text-area",field),controls);
     const viewport = window.visualViewport;
@@ -248,9 +291,11 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       resizeText();
     }
     function finish(apply) {
+      if (!overlay.isConnected) return;
+      field.onblur = null;
       viewport?.removeEventListener("resize",fit);
       viewport?.removeEventListener("scroll",fit);
-      cancelText = undefined;
+      cancelMode = undefined;
       writingId = undefined;
       overlay.remove();
       for (const child of dialog.children) child.inert = false;
@@ -260,13 +305,14 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       if (layer) change(() => { layer.text = value; layer.color = color; });
       else add({text:value,color});
     }
-    cancelText = () => finish(false);
+    cancelMode = () => finish(false);
     onKeyboardImage(field, file => {
       finish(true);
-      insertSticker(file);
+      insertLocalImage(file);
     });
     writingId = layer?.id;
     draw();
+    field.onblur = () => finish(dialog.open && !signal.aborted);
     field.oninput = resizeText;
     field.onkeydown = event => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
@@ -285,7 +331,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   }
   // Keep a stable local ID through transforms and undo/redo. Resolve it
   // to the uploaded file only when serializing the final composition.
-  async function insertSticker(file) {
+  async function insertLocalImage(file, placement) {
     if (saving || signal.aborted) return;
     if (layers.length + uploads.size >= 32) {
       notify("Up to 32 layers");
@@ -294,13 +340,13 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     const id = crypto.randomUUID();
     const url = URL.createObjectURL(file);
     local.set(id, url);
-    stickerFiles.set(id, null);
+    localUploads.set(id, null);
     signal.addEventListener("abort", () => URL.revokeObjectURL(url), {once:true});
-    add({file:{id}});
+    add({file:{id}, ...placement});
     function fail() {
       if (signal.aborted) return;
       local.delete(id);
-      stickerFiles.delete(id);
+      localUploads.delete(id);
       URL.revokeObjectURL(url);
       const keep = layer => layer.file?.id !== id;
       layers = layers.filter(keep);
@@ -310,7 +356,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       }
       for (const key of selected) if (!layers.some(l => l.id === key)) selected.delete(key);
       update();
-      notify("Sticker upload failed. Choose it again to retry.");
+      notify(placement ? "Drawing upload failed." : "Sticker upload failed. Choose it again to retry.");
     }
     try {
       // Flatten animated keyboard images without blocking the first draw.
@@ -333,7 +379,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
         upload.clear();
         item.dispose();
         if (item.error) return fail();
-        stickerFiles.set(id, {id:item.id,width:item.width,height:item.height,original:item.original});
+        localUploads.set(id, {id:item.id,width:item.width,height:item.height,original:item.original});
         update();
       }, signal);
       if (!upload.size) fail();
@@ -366,7 +412,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     },signal);
   }
   dialog.onpaste = event => {
-    if (cancelText) return;
+    if (cancelMode) return;
     if (!event.clipboardData.files.length) return;
     event.preventDefault();
     insert([...event.clipboardData.files]);
@@ -510,7 +556,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
         const index = layers.indexOf(layer);
         const row = el("div","row item sheet-action layer-row");
         row.dataset.layer = layer.id;
-        const label = layer.id === "body" ? "Original text" : layer.id === "photo" ? "Original photo" : layer.source === "body" ? message.body : layer.text || "Image";
+        const label = layer.id === "body" ? "Original text" : layer.id === "photo" ? "Original photo" : layer.source === "body" ? message.body : layer.text || (layer.drawing ? "Drawing" : "Image");
         const choose = button("",() => {
           if (multi && !opacityMode) {
             if (!selected.delete(layer.id)) selected.add(layer.id);
@@ -598,8 +644,8 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     dialog.querySelector("header").inert = true;
     try {
       const bounds = model.layout(layers);
-      const resolved = layers.map(layer => stickerFiles.has(layer.file?.id)
-        ? {...layer, file:stickerFiles.get(layer.file.id)} : layer);
+      const resolved = layers.map(layer => localUploads.has(layer.file?.id)
+        ? {...layer, file:localUploads.get(layer.file.id)} : layer);
       const [renewed, preview] = await Promise.all([creating || renew(true), encodeRemixPreview(bounds)]);
       if (!renewed || signal.aborted) return;
       if (creating && !preview) throw Error("An image could not load. Remove it or add it again.");
@@ -620,7 +666,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     }
   }
   async function cancel() {
-    if (cancelText) return cancelText();
+    if (cancelMode) return cancelMode();
     if (!saving && (!(busy() || changed()) || await confirmDiscardChanges())) dialog.close();
   }
   dialog.oncancel = e => { e.preventDefault(); cancel(); };
@@ -642,7 +688,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   guard.hasChanges = () => dialog.open;
   setNavigationGuard(guard);
   dialog.onclose = async () => {
-    cancelText?.();
+    cancelMode?.();
     route.removeEventListener("abort",close);
     if (!route.aborted) setNavigationGuard(undefined);
     clearInterval(tick);
