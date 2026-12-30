@@ -305,9 +305,7 @@ export async function home({ go, user, contacts, filters, signal, menuButton, hu
   const profile = button("", () => go("/profile"), avatar(user), "tool profile-button");
   profile.ariaLabel = "Profile";
   const bar = el("header", "app-bar",
-    menuButton(),
-    el("div", "home-search", clearable(search)),
-    profile,
+    el("div", "home-search", menuButton(), clearable(search), profile),
   );
   app.replaceChildren(
     bar,
