@@ -48,6 +48,7 @@ export function createDataCache({ maxMessagePages = 32, maxMessageChars = 4_000_
       const links = new Set();
       for (const row of value) {
         for (const item of row.attachments || []) if (item.type === "huddle") links.add(item.id);
+        for (const item of row.reply_preview?.attachments || []) if (item.type === "huddle") links.add(item.id);
       }
       if (changedLinks && (links.has(undefined) || [...links].some(id => changedLinks.has(id)))) {
         values.delete(key);

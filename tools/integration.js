@@ -385,7 +385,10 @@ try {
 
   const pushCount = queuedPushes.length;
   await b.send("/api/push/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });
-  await call(a, "send", { topicId: topic.id, body: "Another message" });
+  const replySource = await call(a, "send", { topicId: topic.id, body: "Another message" });
+  await call(a, "send", { topicId: topic.id, body: "Reply", replyToMessageId: replySource.id });
+  const replies = await call(b, "messages", { topicId: topic.id, limit: 2 });
+  assert.equal(replies.at(-1).reply_preview.body, "Another message");
   assert.equal(queuedPushes.length, pushCount);
   const newGhost = await call(a, "add-contact", { identifier: "#60" });
   await call(a, "update-members", { topicId: topic.id, memberIds: [ghost.id, otherGhost.id, newGhost.id] });

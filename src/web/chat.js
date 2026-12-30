@@ -12,6 +12,7 @@ import { openingMedia } from "../features/messages/openingMedia.js";
 import { groupMessages, groupGalleries } from "../features/messages/messageGrouping.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
+import { createChatRefresh } from "./chatRefresh.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
 import { pickHuddle } from "./topics.js";
 import { isTopicArchived, getNextTopicArchiveTime } from "../features/topics/topicArchive.js";
@@ -335,7 +336,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   };
 
   function isStandaloneCanvas(m) {
-    return m.canvas?.length && !m.body && !m.attachments?.length;
+    return (m.canvas?.length || m.hasCanvas) && !m.body && !m.attachments?.length;
   }
 
   function messageLabel(m) {
@@ -675,7 +676,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
 
   async function load({ initial = false, older = false, page } = {}) {
     const request = ++version;
-    page ??= await messages.listMessagePage(id, { limit });
+    page ??= await messages.listMessagePage(id, { limit, fresh: !initial });
     if (signal.aborted || request !== version) return;
     if (initial && (topic.unreadCount || page.messages.some((message) => message.isUnread))) {
       while (page.hasOlderMessages && page.messages.findIndex(message => message.isUnread) <= 0) {
@@ -685,6 +686,8 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       }
       initialUnreadId = page.messages.find((message) => message.isUnread)?.id;
     }
+    // Keep the expanded window if the first row was part of a gallery.
+    limit = Math.max(limit, page.messages.length);
     lastPage = page;
     renderPage(page, older);
     if (!initial && thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
@@ -806,7 +809,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         bubble.disabled = m.isDeleted || m.status === "sending" || m.status === "failed";
         if (!bubble.disabled) attachMessageActions(entry, m);
         if (m.replyToMessageId && !m.isDeleted) {
-          const original = byId.get(m.replyToMessageId);
+          const original = byId.get(m.replyToMessageId) ?? m.replyPreview;
           const preview = button("", () => jump(m.replyToMessageId), null, "reply-preview");
           function updatePreview(source) {
             preview.replaceChildren(el("span", "reply-arrow", icon("subdirectory_arrow_right")),
@@ -814,7 +817,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
               el("span", "reply-excerpt", source ? (source.isDeleted ? "Message deleted" : messageLabel(source)) : "Original message unavailable"));
           }
           updatePreview(original);
-          if (!original) messages.listMessageSegment(id, m.replyToMessageId, 1).then((items) => {
+          if (!original && m.replyPreview === undefined) messages.listMessageSegment(id, m.replyToMessageId, 1).then((items) => {
             if (!signal.aborted && preview.isConnected) updatePreview(items.find((item) => item.id === m.replyToMessageId));
           }).catch(() => { });
           entry.append(preview);
@@ -1049,25 +1052,29 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       if (heading) heading.textContent = current.title;
     }
     const stopCache = onDataUpdate((action, body) => {
-      if (action === "messages" && body.topicId === id) load().catch(report);
       if (action === "topic" && body.topicId === id) {
         topics.getTopic(id).then(applyTopicUpdate).catch(report);
       }
     });
     signal.addEventListener("abort", stopCache, { once: true });
     topics.getTopic(id).then(applyTopicUpdate).catch(report);
+    // Refreshes consume the network result directly. Cache notifications for
+    // other pages and reply previews must never reload the whole thread.
+    const refresh = createChatRefresh(load, signal, report);
     const stop = await messages.subscribeToMessages(undefined, async (membership) => {
       if (signal.aborted) return;
       if (membership.topic !== id) {
-        const linked = lastPage.messages.some((m) => m.attachments?.some((t) => t.type === "huddle" && (!t.id || t.id === membership.topic)));
-        if (linked) load().catch(report);
+        const linksToChange = t => t.type === "huddle" && (!t.id || t.id === membership.topic);
+        const linked = lastPage.messages.some(m =>
+          m.attachments?.some(linksToChange) || m.replyPreview?.attachments?.some(linksToChange));
+        if (linked) refresh();
         return;
       }
       if (membership.status !== "active") return go("/", true);
       try {
         if (lastRevision !== undefined && membership.revision <= lastRevision) return;
         lastRevision = membership.revision;
-        load().catch(error => { if (!signal.aborted) report(error); });
+        refresh();
         const current = await topics.getTopic(id);
         if (signal.aborted || membership.revision !== lastRevision) return;
         if (current?.memberIds.some(key => !topic.memberIds.includes(key)))
@@ -1084,11 +1091,11 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       () => {
         if (!document.hidden) {
           clearNotification().catch(() => { });
-          load().catch(report);
+          refresh();
         }
       },
       { signal },
     );
-    await load();
+    refresh();
   }
 }

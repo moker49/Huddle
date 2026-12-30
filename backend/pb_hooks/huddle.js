@@ -471,7 +471,28 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     const remixIds = page.filter(row => row.getString("canvasData")).map(row => "remix:" + row.id);
     const media = groupRelated("media", "message", visibleIds.concat(remixIds), "stamp,id");
     const reactions = groupRelated("message_reactions", "message", visibleIds);
-    return page.reverse().map(row => message(row, media, reactions));
+    // The last (oldest) row is a pagination sentinel and may be discarded.
+    // Return small excerpts for older replies in this same response.
+    const displayed = new Set(page.slice(0, -1).map(row => row.id));
+    const missing = [...new Set(page.map(row => row.getString("reply")).filter(id => id && !displayed.has(id)))];
+    const originals = groupRelated("messages", "id", missing);
+    const files = groupRelated("media", "message", missing, "stamp,id");
+    return page.reverse().map(row => {
+      const result = message(row, media, reactions);
+      const id = result.reply_to_message_id;
+      if (!id || displayed.has(id) || result.deleted_at) return result;
+      const source = originals.get(id)?.[0];
+      result.reply_preview = null;
+      if (source && source.getString("topic") === topic) {
+        const original = message(source, files, new Map());
+        result.reply_preview = original.deleted_at ? { isDeleted: true } : {
+          authorName: original.author_name, body: original.body.slice(0, 256),
+          hasCanvas: !!original.canvas?.length,
+          attachments: original.attachments.map(({ type, title, id }) => ({ type, title, id })),
+        };
+      }
+      return result;
+    });
   }
   if (action === "send") {
     const body = text(input.body);

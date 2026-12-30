@@ -60,7 +60,7 @@ function invalidateMutation(action, body) {
   cache.invalidate(invalidatedByAction[action], ids, changesLinkedDetails.has(action));
 }
 
-export async function request(action, body = {}, { prefetch = false, thumbnail } = {}) {
+export async function request(action, body = {}, { prefetch = false, fresh = false, thumbnail } = {}) {
   const token = pb.authStore.token;
   try {
     const fetcher = async () => {
@@ -80,7 +80,7 @@ export async function request(action, body = {}, { prefetch = false, thumbnail }
       }
     };
     if (cachedActions.has(action)) {
-      return await (prefetch ? cache.prefetch : cache.read)(action, body, fetcher);
+      return await (prefetch ? cache.prefetch : fresh ? cache.refresh : cache.read)(action, body, fetcher);
     }
     invalidateMutation(action, body);
     const result = await fetcher();

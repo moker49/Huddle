@@ -277,8 +277,8 @@ class PocketBaseMessageRepositoryClient {
   listMessages(topicId) {
     return request("messages", { topicId });
   }
-  listMessagePage(topicId, { before, limit, prefetch }) {
-    return request("messages", messagePageBody(topicId, limit, before), { prefetch });
+  listMessagePage(topicId, { before, limit, prefetch, fresh }) {
+    return request("messages", messagePageBody(topicId, limit, before), { prefetch, fresh });
   }
   listMessageSegment(topicId, messageId, limit, relativeSegment) {
     return request("messages", { topicId, messageId, limit, relativeSegment });
@@ -320,6 +320,7 @@ export class PocketBaseMessageService {
     const limit = options.limit ?? messagePageSize;
     const rows = await this.repository.listMessagePage(topicId, {
       before: options.before,
+      fresh: options.fresh,
       limit,
     });
     const messages = rows.map(mapPocketBaseMessage);
@@ -401,6 +402,7 @@ export function mapPocketBaseMessage(row) {
     authorAvatarUrl: row.author_avatar_url ?? undefined,
     createdAt: row.created_at,
     replyToMessageId: row.reply_to_message_id ?? undefined,
+    replyPreview: row.reply_preview,
     editedAt: row.edited_at ?? undefined,
     isDeleted: Boolean(row.deleted_at),
     // Some mutation RPCs do not include the derived unread flag. Treat an
