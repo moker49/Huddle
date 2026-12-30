@@ -260,7 +260,7 @@ textarea {
   /* Extend the scrollport to the viewport without moving the first chip. */
   --rail-inset: calc(50vw - 50%);
   margin-inline: calc(0px - var(--rail-inset));
-  padding: 4px calc(var(--rail-inset) + 2px) 8px;
+  padding: 4px calc(var(--rail-inset) + 2px);
   overflow-x: auto;
 }
 .rail > .chip {
@@ -268,6 +268,10 @@ textarea {
   min-width: 0;
   overflow: hidden;
   padding-inline: 2px;
+}
+.rail .chip-name {
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 .huddle-list {
   padding-bottom: 96px;
@@ -686,10 +690,10 @@ dialog.canvas-editor {
 }
 .canvas-text-tools { gap: 4px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 8px #0003; }
 .canvas-text-tools > button:last-child { color: var(--primary); }
-.canvas-palette { display: flex; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; }
-.canvas-palette button { flex: 0 0 44px; }
+.canvas-palette { display: flex; flex-wrap: wrap; justify-content: center; flex: 1; max-width: 308px; }
+.canvas-palette button { flex: 1 0 28px; max-width: 44px; padding: 0; }
 .canvas-palette button::before {
-  content: ""; width: 26px; height: 26px; border-radius: 50%; background: var(--swatch);
+  content: ""; width: clamp(18px, 100% - 10px, 26px); aspect-ratio: 1; border-radius: 50%; background: var(--swatch);
   box-shadow: inset 0 0 0 1px #ffffff33;
 }
 .canvas-palette button[aria-pressed="true"]::before { outline: 2px solid var(--ink); outline-offset: 3px; }

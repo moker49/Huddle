@@ -253,7 +253,6 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     for (const child of dialog.children) child.inert = true;
     dialog.classList.add("writing");
     dialog.append(overlay);
-    palette.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest",inline:"center"});
     viewport?.addEventListener("resize",fit);
     viewport?.addEventListener("scroll",fit);
     fit();

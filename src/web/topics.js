@@ -44,7 +44,7 @@ function memberRail(connections, selected, query, change) {
     const active = selected.includes(c.id);
     if (!active && matches?.size && !matches.has(c)) continue;
     const chip = button(
-      getConnectionDisplayName(c),
+      el("span", "chip-name", getConnectionDisplayName(c)),
       () => {
         if (active) selected.splice(selected.indexOf(c.id), 1);
         else selected.push(c.id);
