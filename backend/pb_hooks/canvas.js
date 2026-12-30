@@ -52,6 +52,12 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
   const previous = new Map(old.map(layer => [layer.id, layer]));
   const seen = new Set();
   const uploads = [];
+  // Copies share a single stored image. Only reuse files owned by this editor
+  // in this canvas, including uploads already bound earlier in this save.
+  const images = new Map();
+  for (const layer of old) {
+    if (layer.owner === me && layer.file) images.set(layer.file.id, layer.file);
+  }
   const result = layers.map(l => {
     check(l && typeof l.id === "string" && !seen.has(l.id), "Invalid layer.");
     seen.add(l.id);
@@ -67,13 +73,22 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
       check(l[key] === undefined || typeof l[key] === "boolean", "Invalid reflection.");
       if (l[key] ?? prior?.[key]) layer[key] = true;
     }
+    const opacity = l.opacity === undefined ? prior?.opacity ?? 100 : l.opacity;
+    check(Number.isInteger(opacity) && opacity >= 0 && opacity <= 100 && opacity % 10 === 0, "Invalid opacity.");
+    if (opacity !== 100) layer.opacity = opacity;
     check(l.scale >= 0.1 && l.scale <= maxScale, "Invalid scale.");
     if (!base) {
       check(/^[a-zA-Z0-9-]{8,64}$/.test(l.id), "Invalid layer ID.");
-      if (prior?.file || l.file) {
+      if (prior?.source || l.source) {
+        check(!l.file && bases.includes(l.source) && (prior ? prior.source === l.source : author === me),
+          "Cannot copy this original layer.");
+        layer.source = l.source;
+      } else if (prior?.file || l.file) {
         if (prior) {
           check(prior.file && prior.file.id === l.file?.id, "Cannot replace a saved image.");
           layer.file = prior.file;
+        } else if (images.has(l.file.id)) {
+          layer.file = images.get(l.file.id);
         } else {
           const file = one("media", "id={:id} && owner={:me} && topic={:topic} && message=''",
             {id:l.file.id, me, topic:row.getString("topic")});
@@ -83,6 +98,7 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
           file.set("message","canvas:"+row.id);
           db.save(file);
           layer.file = {id:file.id, original:file.getString("original"),width:file.getInt("width"),height:file.getInt("height")};
+          images.set(file.id, layer.file);
         }
       } else {
         check(typeof l.text === "string" && l.text.trim() && l.text.length <= 500, "Enter up to 500 characters.");
@@ -96,7 +112,7 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
     }
     if (owner !== me) {
       const locked = prior || {x:0,y:0,scale:1,angle:0};
-      check(["x","y","angle","scale","flipX","flipY","text","color"].every(key => locked[key] === layer[key]), "Only the layer creator can change it.");
+      check(["x","y","angle","scale","flipX","flipY","opacity","source","text","color"].every(key => locked[key] === layer[key]), "Only the layer creator can change it.");
     }
     return layer;
   });
@@ -108,16 +124,17 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
   const fixed = list => list.filter(l => l.owner !== me && seen.has(l.id)).map(l => l.id);
   const initial = bases.map(id => ({id,owner:author}));
   check(JSON.stringify(fixed(old.length ? old : initial)) === JSON.stringify(fixed(result)), "Cannot reorder other members' layers.");
+  const retainedImages = new Set(result.map(layer => layer.file?.id));
   for (const layer of old) {
     if (seen.has(layer.id)) continue;
     check(author === me || layer.owner === me, "Cannot delete this layer.");
-    if (layer.file) {
+    if (layer.file && !retainedImages.has(layer.file.id)) {
       const file = one("media","id={:id} && message={:key}",{id:layer.file.id,key:"canvas:"+row.id});
       if (file) db.delete(file);
     }
   }
   const pristine = result.length === bases.length && result.every((l,i) =>
-    l.id === bases[i] && !l.x && !l.y && !l.angle && l.scale === 1 && !l.flipX && !l.flipY);
+    l.id === bases[i] && !l.x && !l.y && !l.angle && l.scale === 1 && !l.flipX && !l.flipY && l.opacity === undefined);
   // Replace the protected image in the same transaction as its source layers.
   const key = "remix:" + row.id;
   const priorPreview = one("media","message={:key}",{key});

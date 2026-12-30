@@ -757,10 +757,10 @@ dialog.canvas-editor {
 .canvas-status:empty { display: none; }
 .canvas-tools {
   display: flex; flex: none; align-items: center; justify-content: center;
-  gap: clamp(0px, (100% - 272px) / 4, 12px); padding: 8px;
+  gap: clamp(0px, (100% - 368px) / 6, 12px); padding: 8px 16px;
   background: var(--panel);
 }
-.canvas-tools > .tool { width: 48px; height: 48px; color: var(--ink); }
+.canvas-tools > .tool { flex-shrink: 1; min-width: 0; width: 48px; height: 48px; color: var(--ink); }
 .canvas-tools > .canvas-layer-button {
   width: 64px; border-radius: 24px; background: var(--primary); color: var(--surface);
 }
@@ -794,8 +794,9 @@ dialog.canvas-editor {
   margin-block: 12px;
 }
 .layer-actions button { padding-inline: 6px; background: var(--sheet-card); }
-.layer-actions .multi-select[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.layer-actions button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .canvas-layers .layer-row { gap: 0; padding: 0; }
+.opacity-value { width: 48px; flex: none; text-align: center; font-size: .875rem; font-variant-numeric: tabular-nums; }
 .layer-row:not(.chosen) > .symbol[data-symbol="check"] { visibility: hidden; }
 .layer-row.chosen > .symbol[data-symbol="check"] { color: var(--primary); }
 .canvas-layers .huddle-group > .layer-row.chosen { background: var(--accent); }

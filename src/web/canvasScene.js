@@ -3,7 +3,7 @@ import { el, button } from "./ui.js";
 import { pb } from "../services/pocketbase.js";
 import { fadeIn } from "./motion.js";
 
-export const identity = { x:0, y:0, angle:0, scale:1, flipX:false, flipY:false };
+export const identity = { x:0, y:0, angle:0, scale:1, flipX:false, flipY:false, opacity:100 };
 export const original = layer => layer.id === "body" || layer.id === "photo";
 export function bases(message) {
   const ids = [];
@@ -72,15 +72,16 @@ export function scene(message, redraw, local = new Map()) {
   function layout(layers, measureOnly = false) {
     const caption = message.body && label(message.body);
     const boxes = layers.map(layer => {
-      const file = layer.id === "photo" ? photo : layer.file;
+      const source = layer.source || layer.id;
+      const file = source === "photo" ? photo : layer.file;
       let box;
       if (file) {
         const img = measureOnly ? null : picture(file);
         const ratio = file.width / file.height || img?.naturalWidth / img?.naturalHeight || 1;
-        const size = layer.id === "photo" ? photoSize : 150;
+        const size = source === "photo" ? photoSize : 150;
         box = {img,w:size * Math.min(1,ratio),h:size / Math.max(1,ratio)};
-      } else box = layer.id === "body" ? caption : label(layer.text);
-      const y = layer.y - (layer.id === "body" && photo ? caption.h/2 + photoSize/2 + 8 : 0);
+      } else box = source === "body" ? caption : label(layer.text);
+      const y = layer.y - (source === "body" && photo ? caption.h/2 + photoSize/2 + 8 : 0);
       return {...box,...layer,y};
     });
     if (!boxes.length) return {boxes,left:0,top:0,width:0,height:0};
@@ -106,6 +107,7 @@ export function paint(canvas, boxes, zoom, x, y, selected) {
   ctx.scale(zoom,zoom);
   for (const box of boxes) {
     ctx.save();
+    ctx.globalAlpha = (box.opacity ?? 100) / 100;
     ctx.translate(box.x,box.y);
     ctx.rotate(box.angle);
     ctx.scale(box.flipX ? -box.scale : box.scale, box.flipY ? -box.scale : box.scale);
@@ -160,7 +162,7 @@ export function compositionKey(message) {
   // Only the ordered layers and the inputs used to paint them affect the pixels.
   const fileKey = file => file && [file.id,file.original,file.width,file.height,!!file.expired];
   const layers = message.canvas.map(layer => [
-    layer.id,layer.x,layer.y,layer.scale,layer.angle,!!layer.flipX,!!layer.flipY,layer.text,layer.color,fileKey(layer.file),
+    layer.id,layer.source,layer.opacity ?? 100,layer.x,layer.y,layer.scale,layer.angle,!!layer.flipX,!!layer.flipY,layer.text,layer.color,fileKey(layer.file),
   ]);
   return JSON.stringify(["canvas",message.id,message.body,layers,fileKey(message.attachments[0])]);
 }

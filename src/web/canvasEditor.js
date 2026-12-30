@@ -1,6 +1,6 @@
 import { layerTransform, moveLayerBlock } from "../features/messages/canvasSelection.js";
 import { durationMs } from "./motion.js";
-import { app, button, confirmDialog, confirmDiscardChanges, dismissOnBackdrop, el, header, huddleIcon, icon, tool } from "./ui.js";
+import { app, button, confirmDiscardChanges, dismissOnBackdrop, el, header, huddleIcon, icon, tool } from "./ui.js";
 import { pb, request } from "../services/pocketbase.js";
 import { mapPocketBaseMessage } from "../services/messageService.js";
 import { addMedia, replaceRemixPreview } from "./media.js";
@@ -26,8 +26,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const message = creating ? {authorId:user.id, body:"", attachments:[]} : mapPocketBaseMessage(opened.message);
   const moderator = message.authorId === user.id;
   const mine = layer => layer.owner === user.id;
-  const baseLayers = bases(message);
-  const initial = message.canvas?.map(layer => ({...identity,...layer})) || baseLayers;
+  const initial = message.canvas?.map(layer => ({...identity,...layer})) || bases(message);
   let layers = structuredClone(initial), multi = false;
   let selected = new Set(layers.filter(mine).slice(0,1).map(layer => layer.id));
   const undo = [], redo = [];
@@ -61,10 +60,19 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   layerButton.classList.add("canvas-layer-button");
   const count = el("span","layer-count");
   layerButton.append(count);
+  const drawTool = tool("Draw", huddleIcon("pencil"));
+  drawTool.disabled = true;
+  const reset = tool("Reset layer", "restore");
+  reset.onclick = () => {
+    if (pointers.size) return;
+    change(() => {
+      for (const layer of layers) if (selected.has(layer.id) && mine(layer)) Object.assign(layer, identity);
+    });
+  };
   const bar = el("div","canvas-tools",
     tool("Add image","add_photo_alternate",() => { picker.value = ""; picker.click(); }),
     tool("Add text","text_fields",() => textLayer()),
-    layerButton,horizontal,vertical);
+    drawTool,layerButton,horizontal,vertical,reset);
   const title = creating ? "Canvas" : "Remix";
   dialog.append(header(title,tool("Close","close",cancel),back,forward,save),
     el("div","canvas-stage",stage,status),bar);
@@ -110,6 +118,9 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     count.textContent = selected.size > 1 ? selected.size : "";
     layerButton.ariaLabel = multi ? "Layers, " + selected.size + " selected" : "Layers";
     horizontal.disabled = vertical.disabled = !selected.size;
+    reset.title = reset.ariaLabel = selected.size > 1 ? "Reset selected layers" : "Reset layer";
+    reset.disabled = !layers.some(layer => selected.has(layer.id) && mine(layer) &&
+      Object.keys(identity).some(key => layer[key] !== identity[key]));
     showStatus();
     draw();
   }
@@ -364,14 +375,21 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     const sheet = el("dialog","bottom-sheet canvas-layers");
     sheet.ariaLabel = "Layers";
     const group = el("div","huddle-group");
+    let opacityMode = false;
+    const opacityToggle = button("Opacity", () => {
+      opacityMode = !opacityMode;
+      render();
+    }, huddleIcon("opacity"));
     const toggle = button("Multi-select", () => {
-      multi = !multi;
+      multi = opacityMode || !multi;
+      opacityMode = false;
       if (!multi && selected.size > 1) selected = new Set([...selected].slice(-1));
       render();
       update();
     }, "layers", "multi-select");
     function reflectSelection() {
-      toggle.ariaPressed = String(multi);
+      toggle.ariaPressed = String(multi && !opacityMode);
+      opacityToggle.ariaPressed = String(opacityMode);
       for (const row of group.children) {
         const chosen = selected.has(row.dataset.layer);
         row.classList.toggle("chosen", chosen);
@@ -451,6 +469,40 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       change(() => { layers = next.reverse(); });
       render();
     }
+    function duplicateLayer(layer, index, box) {
+      if (layers.length + uploads.size >= 32) return;
+      const copy = { ...layer, id: crypto.randomUUID() };
+      if (layer.id === "body" && message.body.length <= 500) {
+        copy.text = message.body;
+        copy.y = box.y;
+      } else if (original(layer)) copy.source = layer.id;
+      copy.x += copy.x > 2032 ? -16 : 16;
+      copy.y += copy.y > 2032 ? -16 : 16;
+      change(() => {
+        layers.splice(index + 1, 0, copy);
+        selected = new Set([copy.id]);
+      });
+      render();
+    }
+    function opacityControls(row, layer) {
+      const amount = el("span","opacity-value");
+      amount.ariaLive = "polite";
+      const decrease = tool("Decrease opacity", huddleIcon("minus"));
+      const increase = tool("Increase opacity", "add");
+      function reflect() {
+        amount.textContent = layer.opacity + "%";
+        decrease.disabled = !mine(layer) || layer.opacity === 0;
+        increase.disabled = !mine(layer) || layer.opacity === 100;
+      }
+      function adjust(step) {
+        change(() => { layer.opacity = clamp(layer.opacity + step, 0, 100); });
+        reflect();
+      }
+      decrease.onclick = () => adjust(-10);
+      increase.onclick = () => adjust(10);
+      reflect();
+      row.append(decrease,amount,increase);
+    }
     function render() {
       group.replaceChildren();
       const {boxes} = model.layout(layers);
@@ -458,9 +510,9 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
         const index = layers.indexOf(layer);
         const row = el("div","row item sheet-action layer-row");
         row.dataset.layer = layer.id;
-        const label = layer.id === "body" ? "Original text" : layer.id === "photo" ? "Original photo" : layer.text || "Image";
+        const label = layer.id === "body" ? "Original text" : layer.id === "photo" ? "Original photo" : layer.source === "body" ? message.body : layer.text || "Image";
         const choose = button("",() => {
-          if (multi) {
+          if (multi && !opacityMode) {
             if (!selected.delete(layer.id)) selected.add(layer.id);
             reflectSelection();
           } else {
@@ -471,7 +523,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
         },null,"grow canvas-choice");
         choose.disabled = !mine(layer);
         const image = boxes[index].img;
-        choose.append(image?.src ? image.cloneNode() : icon(layer.text || layer.id === "body" ? "text_fields" : "image"),
+        choose.append(image?.src ? image.cloneNode() : icon(layer.text || layer.id === "body" || layer.source === "body" ? "text_fields" : "image"),
           el("span","grow",el("span","",label),el("small","",mine(layer) ? "You" : layer.name)));
         if (mine(layer)) {
           const handle = tool("Drag to reorder","drag_handle",() => {});
@@ -488,7 +540,9 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
           handle.onpointerdown = event => dragLayer(event,layer);
           row.append(handle,choose);
         } else row.append(icon("lock"),choose);
-        if (multi) {
+        if (opacityMode) {
+          opacityControls(row, layer);
+        } else if (multi) {
           if (mine(layer)) row.append(icon("check"));
         } else {
           if (mine(layer)) {
@@ -496,12 +550,10 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
               sheet.close();
               textLayer(layer);
             }));
-            const reset = tool("Reset layer","restore",() => {
-              change(() => Object.assign(layer,identity));
-              render();
-            });
-            reset.disabled = Object.keys(identity).every(key => layer[key] === identity[key]);
-            row.append(reset);
+            const duplicate = tool("Duplicate layer", huddleIcon("content-copy"),
+              () => duplicateLayer(layer, index, boxes[index]));
+            duplicate.disabled = layers.length + uploads.size >= 32;
+            row.append(duplicate);
           }
           if (!original(layer) && (mine(layer) || moderator)) row.append(tool("Delete layer","delete",() => {
             change(() => { layers.splice(index,1); selected.delete(layer.id); });
@@ -512,19 +564,8 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       }
       reflectSelection();
     }
-    const clear = moderator ? "Clear all layers" : "Clear my layers";
-    const explanation = !moderator ? "Remove your additions when you save." :
-      baseLayers.length ? "Restore the original message when you save." : "Remove all layers from this canvas.";
     sheet.append(el("div","sheet-handle"), group,
-      el("div","layer-actions",toggle,button(clear,async () => {
-        if (!await confirmDialog(clear+"?",explanation,"Clear")) return;
-        change(() => {
-          layers = moderator ? structuredClone(baseLayers) : layers.filter(l => !mine(l));
-          selected.clear();
-          multi = false;
-        });
-        sheet.close();
-      },"delete_sweep","danger")));
+      el("div","layer-actions",toggle,opacityToggle));
     render();
     dismissOnBackdrop(sheet);
     dialog.append(sheet);
