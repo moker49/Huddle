@@ -1,6 +1,6 @@
 import { layerTransform, moveLayerBlock } from "../features/messages/canvasSelection.js";
 import { durationMs } from "./motion.js";
-import { app, button, confirmDialog, confirmDiscardChanges, dismissOnBackdrop, el, header, icon, tool } from "./ui.js";
+import { app, button, confirmDialog, confirmDiscardChanges, dismissOnBackdrop, el, header, huddleIcon, icon, tool } from "./ui.js";
 import { pb, request } from "../services/pocketbase.js";
 import { mapPocketBaseMessage } from "../services/messageService.js";
 import { addMedia, replaceRemixPreview } from "./media.js";
@@ -27,7 +27,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const moderator = message.authorId === user.id;
   const mine = layer => layer.owner === user.id;
   const baseLayers = bases(message);
-  const initial = message.canvas || baseLayers;
+  const initial = message.canvas?.map(layer => ({...identity,...layer})) || baseLayers;
   let layers = structuredClone(initial), multi = false;
   let selected = new Set(layers.filter(mine).slice(0,1).map(layer => layer.id));
   const undo = [], redo = [];
@@ -45,9 +45,13 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const forward = tool("Redo","redo");
   back.onclick = () => travel(undo,redo);
   forward.onclick = () => travel(redo,undo);
-  const reset = tool("Reset transformation","restore");
-  reset.onclick = () => change(() => Object.assign(current(),identity));
-  const edit = tool("Edit text","edit",() => textLayer(current()));
+  function flip(axis) {
+    if (!selected.size || pointers.size || saving) return;
+    const apply = selectionTransform();
+    change(() => apply({flip:axis}));
+  }
+  const horizontal = tool("Flip horizontal", huddleIcon("flip-horizontal"), () => flip("x"));
+  const vertical = tool("Flip vertical", huddleIcon("flip-vertical"), () => flip("y"));
   const picker = el("input","");
   picker.type = "file";
   picker.accept = "image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif";
@@ -60,7 +64,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   const bar = el("div","canvas-tools",
     tool("Add image","add_photo_alternate",() => { picker.value = ""; picker.click(); }),
     tool("Add text","text_fields",() => textLayer()),
-    layerButton,edit,reset);
+    layerButton,horizontal,vertical);
   const title = creating ? "Canvas" : "Remix";
   dialog.append(header(title,tool("Close","close",cancel),back,forward,save),
     el("div","canvas-stage",stage,status),bar);
@@ -105,9 +109,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     forward.disabled = !redo.length;
     count.textContent = selected.size > 1 ? selected.size : "";
     layerButton.ariaLabel = multi ? "Layers, " + selected.size + " selected" : "Layers";
-    const layer = current();
-    reset.disabled = !layer || Object.keys(identity).every(key => layer[key] === identity[key]);
-    edit.disabled = !layer?.text;
+    horizontal.disabled = vertical.disabled = !selected.size;
     showStatus();
     draw();
   }
@@ -486,11 +488,26 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
           handle.onpointerdown = event => dragLayer(event,layer);
           row.append(handle,choose);
         } else row.append(icon("lock"),choose);
-        if (multi && mine(layer)) row.append(icon("check"));
-        else if (!multi && !original(layer) && (mine(layer) || moderator)) row.append(tool("Delete layer","delete",() => {
-          change(() => { layers.splice(index,1); selected.delete(layer.id); });
-          render();
-        }));
+        if (multi) {
+          if (mine(layer)) row.append(icon("check"));
+        } else {
+          if (mine(layer)) {
+            if (layer.text) row.append(tool("Edit text","edit",() => {
+              sheet.close();
+              textLayer(layer);
+            }));
+            const reset = tool("Reset layer","restore",() => {
+              change(() => Object.assign(layer,identity));
+              render();
+            });
+            reset.disabled = Object.keys(identity).every(key => layer[key] === identity[key]);
+            row.append(reset);
+          }
+          if (!original(layer) && (mine(layer) || moderator)) row.append(tool("Delete layer","delete",() => {
+            change(() => { layers.splice(index,1); selected.delete(layer.id); });
+            render();
+          }));
+        }
         group.append(row);
       }
       reflectSelection();

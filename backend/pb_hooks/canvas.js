@@ -63,6 +63,10 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
       check(Number.isFinite(l[key]) && Math.abs(l[key]) <= 4096, "Invalid position.");
       layer[key] = l[key];
     }
+    for (const key of ["flipX","flipY"]) {
+      check(l[key] === undefined || typeof l[key] === "boolean", "Invalid reflection.");
+      if (l[key] ?? prior?.[key]) layer[key] = true;
+    }
     check(l.scale >= 0.1 && l.scale <= maxScale, "Invalid scale.");
     if (!base) {
       check(/^[a-zA-Z0-9-]{8,64}$/.test(l.id), "Invalid layer ID.");
@@ -92,7 +96,7 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
     }
     if (owner !== me) {
       const locked = prior || {x:0,y:0,scale:1,angle:0};
-      check(["x","y","angle","scale","text","color"].every(key => locked[key] === layer[key]), "Only the layer creator can change it.");
+      check(["x","y","angle","scale","flipX","flipY","text","color"].every(key => locked[key] === layer[key]), "Only the layer creator can change it.");
     }
     return layer;
   });
@@ -113,7 +117,7 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
     }
   }
   const pristine = result.length === bases.length && result.every((l,i) =>
-    l.id === bases[i] && !l.x && !l.y && !l.angle && l.scale === 1);
+    l.id === bases[i] && !l.x && !l.y && !l.angle && l.scale === 1 && !l.flipX && !l.flipY);
   // Replace the protected image in the same transaction as its source layers.
   const key = "remix:" + row.id;
   const priorPreview = one("media","message={:key}",{key});

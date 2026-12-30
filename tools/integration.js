@@ -118,6 +118,8 @@ try {
   const commit = (client,edit,...layers) => call(client,"canvas-save",{...edit,layers});
   await assert.rejects(commit(b,editB,{...base,x:10},added),{status:400});
   await assert.rejects(commit(b,editB,base,{...added,scale:20.01}),{status:400});
+  await assert.rejects(commit(b,editB,{...base,flipX:true},added),{status:400});
+  await assert.rejects(commit(b,editB,base,{...added,flipY:1}),{status:400});
   const decorated = await commit(b,editB,base,added);
   assert.equal(decorated.canvas[1].scale,20);
   assert.notEqual(decorated.canvas[1].owner,sent.author_id);
@@ -270,7 +272,9 @@ try {
     form.append("thumbnail",new Blob([webp],{type:"image/webp"}),"remix.webp");
     return call(c,action,form);
   }
-  const composite = await saveRemix(await imageSession(c),[photoLayer,stickerLayer]);
+  const composite = await saveRemix(await imageSession(c),[photoLayer,{...stickerLayer,flipX:true}]);
+  assert.equal(composite.canvas[1].file.id,sticker.id);
+  assert.equal(composite.canvas[1].flipX,true);
   assert.equal(composite.attachments.length,1);
   assert.equal(composite.canvas[1].file.original,sticker.original);
   const previewUrl = async (client, file) => url + "/api/files/media/" + file.id + "/" + file.preview + "?token=" + await client.files.getToken();
@@ -283,17 +287,24 @@ try {
   const pageWithRemix = await call(a,"messages",{topicId:another.id});
   assert.deepEqual(pageWithRemix.find(m => m.id === posted.id).canvasPreview,firstPreview);
   const nextEdit = await imageSession(c);
-  const moved = [photoLayer,{...stickerLayer,x:10}];
+  const moved = [photoLayer,{...stickerLayer,x:10,flipX:false,flipY:true}];
   await assert.rejects(saveRemix(nextEdit,moved,721),{status:400});
   assert.ok((await fetch(firstUrl)).ok);
   const revised = await saveRemix(nextEdit,moved);
+  assert.ok(!revised.canvas[1].flipX);
+  assert.equal(revised.canvas[1].flipY,true);
   assert.notEqual(revised.canvasPreview.id,firstPreview.id);
   assert.ok(!(await fetch(firstUrl)).ok);
   const revisedUrl = await previewUrl(a,revised.canvasPreview);
   assert.ok((await fetch(revisedUrl)).ok);
   const stickerUrl = url + "/api/files/media/"+sticker.id+"/"+sticker.original+"?token="+await a.files.getToken();
   assert.ok((await fetch(stickerUrl)).ok);
-  await commit(a,await imageSession(a),photoLayer);
+  const ownerEdit = await imageSession(a);
+  await assert.rejects(commit(a,ownerEdit,photoLayer,{...moved[1],flipY:false}),{status:400});
+  const mirrored = await commit(a,ownerEdit,{...photoLayer,flipX:true});
+  assert.equal(mirrored.canvas[0].flipX,true);
+  const restored = await commit(a,await imageSession(a),{...photoLayer,flipX:false});
+  assert.equal(restored.canvas,null);
   assert.ok(!(await fetch(stickerUrl)).ok);
   assert.ok(!(await fetch(revisedUrl)).ok);
   const secondPhoto = await upload(a,photo,"second.png");

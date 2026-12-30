@@ -3,7 +3,7 @@ import { el, button } from "./ui.js";
 import { pb } from "../services/pocketbase.js";
 import { fadeIn } from "./motion.js";
 
-export const identity = { x:0, y:0, angle:0, scale:1 };
+export const identity = { x:0, y:0, angle:0, scale:1, flipX:false, flipY:false };
 export const original = layer => layer.id === "body" || layer.id === "photo";
 export function bases(message) {
   const ids = [];
@@ -108,7 +108,7 @@ export function paint(canvas, boxes, zoom, x, y, selected) {
     ctx.save();
     ctx.translate(box.x,box.y);
     ctx.rotate(box.angle);
-    ctx.scale(box.scale,box.scale);
+    ctx.scale(box.flipX ? -box.scale : box.scale, box.flipY ? -box.scale : box.scale);
     const {w,h,img} = box;
     if (box.lines) {
       ctx.font = font;
@@ -160,7 +160,7 @@ export function compositionKey(message) {
   // Only the ordered layers and the inputs used to paint them affect the pixels.
   const fileKey = file => file && [file.id,file.original,file.width,file.height,!!file.expired];
   const layers = message.canvas.map(layer => [
-    layer.id,layer.x,layer.y,layer.scale,layer.angle,layer.text,layer.color,fileKey(layer.file),
+    layer.id,layer.x,layer.y,layer.scale,layer.angle,!!layer.flipX,!!layer.flipY,layer.text,layer.color,fileKey(layer.file),
   ]);
   return JSON.stringify(["canvas",message.id,message.body,layers,fileKey(message.attachments[0])]);
 }

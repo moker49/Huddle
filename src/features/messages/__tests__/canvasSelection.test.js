@@ -53,3 +53,34 @@ test("one layer rotates in place and an empty selection has no gesture", () => {
   layerTransform(layers,layers,pair,20)({rotation:Math.PI/2+0.03,snap:true});
   assert.deepEqual(layers[0],{...layer("a",30,50),angle:Math.PI/2});
 });
+
+test("horizontal flip mirrors the group, reverses rotations and leaves other layers alone", () => {
+  const layers = [layer("a",-10,5),layer("locked",7),layer("b",20,10,2)];
+  layers[0].angle = 0.4;
+  layers[0].flipX = true;
+  const flip = () => layerTransform(layers,layers,pair,20)({flip:"x"});
+  flip();
+  const [a,locked,b] = layers;
+  assert.equal(a.x,20);
+  assert.equal(a.y,5);
+  assert.equal(a.angle,-0.4);
+  assert.equal(a.flipX,false);
+  assert.equal(b.x,-10);
+  assert.equal(b.flipX,true);
+  assert.equal(b.scale,2);
+  assert.deepEqual(locked,layer("locked",7));
+  flip();
+  assert.equal(a.x,-10);
+  assert.equal(a.angle,0.4);
+  assert.equal(a.flipX,true);
+  assert.equal(b.flipX,false);
+});
+
+test("vertical flip uses visual caption positions and preserves horizontal flips", () => {
+  const layers = [layer("a",0),layer("b",0)];
+  layers[0].flipX = true;
+  layerTransform(layers,[layer("a",0,-100),layers[1]],pair,20)({flip:"y"});
+  assert.equal(layers[0].y,100);
+  assert.equal(layers[1].y,-100);
+  assert.ok(layers[0].flipY && layers[1].flipY && layers[0].flipX);
+});
