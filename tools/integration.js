@@ -246,9 +246,10 @@ try {
   await assert.rejects(call(a, "send", {topicId:topic.id, clientRequestId:"bad-giphy", giphyIds:["../bad"]}), {status:400});
   assert.equal((await call(a, "messages", { topicId: linked.id })).filter((m) => m.kind === "user").length, 2);
   const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KjR6AAAAAElFTkSuQmCC","base64");
-  async function upload(client, data, name, preview) {
+  async function upload(client, data, name, preview, strokes) {
     const form = new FormData();
     form.append("original", new Blob([data]), name);
+    if (strokes) form.append("strokes",JSON.stringify(strokes));
     if (preview) form.append("preview", new Blob([preview], {type:"image/jpeg"}), "preview.jpg");
     form.append("width","720");
     form.append("height","1280");
@@ -396,7 +397,8 @@ try {
   await assert.rejects(sendCanvas([base]), {status:400});
   await assert.rejects(sendCanvas([{...added,text:"   "}]), {status:400});
   assert.equal((await call(c,"messages",{topicId:another.id})).length,countBefore);
-  const canvasImage = await upload(c,photo,"canvas.png");
+  const drawingData = {version:1, scale:1, strokes:[{color:"#ff6262",width:5,points:[-5,0,5,0]}]};
+  const canvasImage = await upload(c,photo,"canvas.png",null,drawingData);
   const layers = [added,{...stickerLayer,drawing:true,file:{id:canvasImage.id}}];
   await admin.collection("media").update(canvasImage.id, {bytes:250 * 1048576 + 1});
   await assert.rejects(sendCanvas(layers), error => error.status === 400 && error.response.message.includes("250 MB"));
@@ -409,6 +411,12 @@ try {
   assert.equal(standalone.canvas.length,3);
   assert.equal(standalone.canvas[2].file.id,canvasImage.id);
   assert.equal(standalone.canvas[1].drawing,true);
+  const drawingFile = standalone.canvas[1].file;
+  assert.match(drawingFile.strokes,/\.json$/);
+  const drawingUrl = url + "/api/files/media/" + drawingFile.id + "/" + drawingFile.strokes;
+  assert.equal((await fetch(drawingUrl)).ok,false);
+  const drawingDownload = await fetch(drawingUrl + "?token=" + await c.files.getToken());
+  assert.deepEqual(await drawingDownload.json(),drawingData);
   assert.equal(standalone.canvas[2].drawing,true);
   assert.ok(standalone.canvas.every(layer => layer.owner === standalone.author_id));
   assert.ok((await fetch(await previewUrl(a,standalone.canvasPreview))).ok);

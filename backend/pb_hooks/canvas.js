@@ -99,8 +99,10 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
           file.set("message","canvas:"+row.id);
           db.save(file);
           layer.file = {id:file.id, original:file.getString("original"),width:file.getInt("width"),height:file.getInt("height")};
+          if (file.getString("strokes")) layer.file.strokes = file.getString("strokes");
           images.set(file.id, layer.file);
         }
+        if (layer.file.strokes) layer.drawing = true;
       } else {
         check(typeof l.text === "string" && l.text.trim() && l.text.length <= 500, "Enter up to 500 characters.");
         layer.text = l.text;

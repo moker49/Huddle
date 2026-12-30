@@ -38,6 +38,21 @@ routerAdd("POST", "/api/media/{topic}", (e) => {
     if (!name || name.length > 255) throw new BadRequestError("Choose a shorter file name.");
     record.set("displayName", name);
   }
+  // Keep the editable source out of history responses and the thumbnail cache.
+  const source = metadata.strokes?.[0];
+  if (source) {
+    if (ext !== "png" || source.length > 2 * 1048576) throw new BadRequestError("Invalid drawing size.");
+    let data;
+    try { data = JSON.parse(source); } catch { throw new BadRequestError("Invalid drawing."); }
+    if (data?.version !== 1 || !Number.isFinite(data.scale) || data.scale < 0.01 || data.scale > 20 ||
+        !Array.isArray(data.strokes) || !data.strokes.length || data.strokes.length > 10000 ||
+        !data.strokes.every(s => s && typeof s.color === "string" && /^#[a-f0-9]{6}$/i.test(s.color) &&
+          [2,5,9,14,22].includes(s.width) && Array.isArray(s.points) && s.points.length >= 2 &&
+          s.points.length % 2 === 0 && s.points.every(n => Number.isFinite(n) && Math.abs(n) <= 10000))) {
+      throw new BadRequestError("Invalid drawing.");
+    }
+    record.set("strokes", $filesystem.fileFromBytes(source, "strokes.json"));
+  }
   let preview;
   if (!document && e.request.multipartForm.file.preview) preview = e.findUploadedFiles("preview")[0];
   if (preview) {
@@ -53,7 +68,7 @@ routerAdd("POST", "/api/media/{topic}", (e) => {
   record.set("topic", topic);
   record.set("owner", owner);
   record.set("kind", document ? "file" : video ? "video" : "photo");
-  record.set("bytes", file.size + (preview ? preview.size : 0));
+  record.set("bytes", file.size + (preview ? preview.size : 0) + (source?.length || 0));
   record.set("stamp", new Date().toISOString());
   e.app.save(record);
   return e.json(200, {id: record.id, ...(document ? { name: record.getString("displayName") } : {}), type: record.getString("kind"), width: record.getInt("width"), height: record.getInt("height"), duration: record.getInt("duration"), original: record.getString("original"), preview: record.getString("preview")});
@@ -61,6 +76,12 @@ routerAdd("POST", "/api/media/{topic}", (e) => {
 
 // Arbitrary attachments must never render as active content on Huddle's origin.
 onFileDownloadRequest(e => {
+  if (e.fileField?.name === "strokes") {
+    const headers = e.requestEvent.response.header();
+    headers.set("Content-Type", "application/json");
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set("Content-Security-Policy", "sandbox; default-src 'none'");
+  }
   if (e.record?.getString("kind") === "file") {
     if (e.requestInfo().query.download !== "1") throw new ForbiddenError("Download this attachment to view it.");
     e.servedName = e.record.getString("displayName");

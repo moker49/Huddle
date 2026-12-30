@@ -1,105 +1,131 @@
+import { drawingTransform, strokeHistory } from "../features/messages/drawing.js";
 import { imageLayerSize } from "./canvasScene.js";
 
-// Keep the drawing separate from the scene so the saved PNG contains only ink.
-export function drawingSurface(stage, getColor, onHistoryChange) {
+function paintStroke(ctx, stroke, start = 0) {
+  const { points, color, width } = stroke;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(points[start], points[start + 1]);
+  for (let i = start; i < points.length; i += 2) ctx.lineTo(points[i], points[i+1]);
+  ctx.stroke();
+}
+
+export function drawingSurface(stage, layer, source, onChange) {
   const canvas = document.createElement("canvas");
   canvas.className = "canvas-drawing";
-  canvas.width = stage.width;
-  canvas.height = stage.height;
   const ctx = canvas.getContext("2d");
-  ctx.lineCap = "round";
-  ctx.lineWidth = 5 * canvas.width / stage.clientWidth;
-  // Store points, not full-size canvas snapshots. Each pointer gesture is one edit.
-  const strokes = [], undone = [];
-  let pointer, previous, bounds;
-  function syncHistory() {
-    onHistoryChange(pointer === undefined && strokes.length > 0, pointer === undefined && undone.length > 0);
+  const history = strokeHistory(source?.strokes);
+  const transform = drawingTransform(layer, source?.scale ?? 1);
+  const { strokes } = history;
+  let pointer, zoom, editing = !!source, color = "#e1eae7", width = 5;
+  function sync() {
+    onChange({
+      editing, active: pointer !== undefined,
+      canUndo: history.canUndo, canRedo: history.canRedo, empty: !strokes.length,
+      color: editing ? history.common("color") : color,
+      width: editing ? history.common("width") : width,
+    });
   }
-  function travel(from, to) {
-    if (pointer !== undefined || !from.length) return;
-    to.push(from.pop());
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    bounds = undefined;
-    for (const stroke of strokes) {
-      previous = undefined;
-      ctx.strokeStyle = stroke.color;
-      for (const point of stroke.points) paintPoint(point);
-    }
-    syncHistory();
+  function redraw(nextZoom = zoom) {
+    zoom = nextZoom;
+    canvas.width = stage.width;
+    canvas.height = stage.height;
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.scale(zoom * canvas.width / stage.clientWidth, zoom * canvas.height / stage.clientHeight);
+    transform.apply(ctx);
+    for (const stroke of strokes) paintStroke(ctx, stroke);
+    canvas.style.opacity = (layer?.opacity ?? 100) / 100;
   }
-  function stroke(event) {
+  function record(event) {
     const rect = canvas.getBoundingClientRect();
-    const x = (event.clientX - rect.left) * canvas.width / rect.width;
-    const y = (event.clientY - rect.top) * canvas.height / rect.height;
-    if (x === previous?.x && y === previous.y) return;
-    const point = { x, y };
-    strokes.at(-1).points.push(point);
-    paintPoint(point);
-  }
-  function paintPoint(point) {
-    const { x, y } = point;
-    const pad = ctx.lineWidth / 2 + 1;
-    if (!bounds) bounds = { left: x, top: y, right: x, bottom: y };
-    bounds.left = Math.max(0, Math.min(bounds.left, Math.floor(x - pad)));
-    bounds.top = Math.max(0, Math.min(bounds.top, Math.floor(y - pad)));
-    bounds.right = Math.min(canvas.width, Math.max(bounds.right, Math.ceil(x + pad)));
-    bounds.bottom = Math.min(canvas.height, Math.max(bounds.bottom, Math.ceil(y + pad)));
-    ctx.beginPath();
-    ctx.moveTo(previous?.x ?? x, previous?.y ?? y);
-    ctx.lineTo(x, y);
-    ctx.stroke();
-    previous = point;
+    const points = strokes.at(-1).points;
+    const start = Math.max(0, points.length - 2);
+    const samples = event.getCoalescedEvents?.();
+    for (const sample of samples?.length ? samples : [event]) {
+      const [x,y] = transform.local((sample.clientX-rect.left-rect.width/2)/zoom,
+        (sample.clientY-rect.top-rect.height/2)/zoom);
+      const u = Math.round(x*100)/100, v = Math.round(y*100)/100;
+      if (points.at(-2) !== u || points.at(-1) !== v) points.push(u,v);
+    }
+    paintStroke(ctx, strokes.at(-1), start);
   }
   canvas.onpointerdown = event => {
-    if (pointer !== undefined || event.button) return;
+    if (editing || pointer !== undefined || event.button) return;
     pointer = event.pointerId;
     canvas.setPointerCapture(pointer);
-    previous = undefined;
-    undone.length = 0;
-    ctx.strokeStyle = getColor();
-    strokes.push({ color: ctx.strokeStyle, points: [] });
-    syncHistory();
-    stroke(event);
+    history.add({ color, width, points: [] });
+    record(event);
+    sync();
   };
   canvas.onpointermove = event => {
-    if (pointer !== event.pointerId) return;
-    const samples = event.getCoalescedEvents?.();
-    for (const sample of samples?.length ? samples : [event]) stroke(sample);
+    if (pointer === event.pointerId) record(event);
   };
   canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = event => {
-    if (event.pointerId !== pointer) return;
-    if (event.type === "pointerup") stroke(event);
-    pointer = previous = undefined;
-    syncHistory();
+    if (pointer !== event.pointerId) return;
+    if (event.type === "pointerup") record(event);
+    pointer = undefined;
+    sync();
   };
 
-  async function exportLayer(zoom, maxScale) {
-    const { left, top, right, bottom } = bounds;
-    const width = right - left, height = bottom - top;
-    const sx = canvas.clientWidth / canvas.width / zoom;
-    const sy = canvas.clientHeight / canvas.height / zoom;
-    const w = width * sx, h = height * sy;
-    const placement = {
-      x: (left + right - canvas.width) * sx / 2,
-      y: (top + bottom - canvas.height) * sy / 2,
-      scale: Math.max(0.1, Math.min(maxScale, Math.max(w, h) / imageLayerSize)),
-    };
+  async function exportLayer(maxScale) {
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const {points, width} of strokes) {
+      const pad = width / 2 + 1;
+      for (let i = 0; i < points.length; i += 2) {
+        left = Math.min(left, points[i]-pad);
+        top = Math.min(top, points[i+1]-pad);
+        right = Math.max(right, points[i]+pad);
+        bottom = Math.max(bottom, points[i+1]+pad);
+      }
+    }
+    const cx = (left+right)/2, cy = (top+bottom)/2;
+    const side = Math.max(right-left, bottom-top);
+    const scale = Math.max(0.1, Math.min(maxScale, side * transform.factor / imageLayerSize));
+    const padded = Math.max(side, scale * imageLayerSize / transform.factor);
+    const density = Math.min(3, 1536 / padded);
     const cropped = document.createElement("canvas");
-    // Pad tiny marks so the minimum layer scale doesn't enlarge a single dot.
-    const side = Math.max(w, h, 0.1 * imageLayerSize);
-    const density = Math.min(1 / sx, 1 / sy, 1536 / side);
-    const padding = (side - Math.max(w, h)) / 2;
-    cropped.width = Math.max(1, Math.round((w + 2 * padding) * density));
-    cropped.height = Math.max(1, Math.round((h + 2 * padding) * density));
-    cropped.getContext("2d").drawImage(canvas, left, top, width, height,
-      padding * density, padding * density, w * density, h * density);
+    cropped.width = Math.ceil((right-left+padded-side)*density);
+    cropped.height = Math.ceil((bottom-top+padded-side)*density);
+    const ink = cropped.getContext("2d");
+    ink.translate(cropped.width/2, cropped.height/2);
+    ink.scale(density,density);
+    ink.translate(-cx,-cy);
+    for (const stroke of strokes) paintStroke(ink, stroke);
+    const data = {
+      version: 1, scale: padded / imageLayerSize,
+      strokes: strokes.map(s => ({ ...s, points: s.points.map((n,i) =>
+        Math.round((n - (i%2 ? cy : cx))*1000)/1000) })),
+    };
+    const serialized = JSON.stringify(data);
+    if (serialized.length > 2 * 1048576 || strokes.length > 10000 || data.scale > 20 || data.scale < 0.01) {
+      throw Error("Drawing too large. Undo a stroke or use a separate drawing layer.");
+    }
     const blob = await new Promise(resolve => cropped.toBlob(resolve));
-    if (blob) return { file: new File([blob], "drawing.png", {type:"image/png"}), placement };
+    if (!blob) throw Error("Couldn't prepare the drawing. Try again.");
+    return { file: new File([blob], "drawing.png", {type:"image/png"}), data, serialized,
+      placement: { ...transform.position(cx, cy), scale, drawing:true } };
   }
-  syncHistory();
+  function modify(action) {
+    if (pointer !== undefined) return;
+    action();
+    redraw();
+    sync();
+  }
   return {
-    canvas, get bounds() { return bounds; }, exportLayer,
-    undo: () => travel(strokes, undone),
-    redo: () => travel(undone, strokes),
+    canvas, redraw, sync, exportLayer,
+    get changed() { return history.changed; },
+    mode(edit) { if (pointer === undefined) { editing = edit && strokes.length > 0; sync(); } },
+    set(key, value) {
+      if (editing) modify(() => history.edit(key, value));
+      else {
+        if (key === "color") color = value;
+        else width = value;
+        sync();
+      }
+    },
+    undo: () => modify(() => { history.undo(); if (!strokes.length) editing = false; }),
+    redo: () => modify(history.redo),
   };
 }

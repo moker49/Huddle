@@ -29,6 +29,7 @@ module.exports = (app, limit) => {
       }
       row.set("original", "");
       row.set("preview", "");
+      row.set("strokes", "");
       row.set("bytes", 0);
       tx.save(row);
     }

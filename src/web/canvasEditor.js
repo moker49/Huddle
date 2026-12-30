@@ -1,22 +1,21 @@
 import { layerTransform, moveLayerBlock } from "../features/messages/canvasSelection.js";
+import { strokeWidths } from "../features/messages/drawing.js";
 import { drawingSurface } from "./canvasDrawing.js";
 import { durationMs } from "./motion.js";
 import { app, button, confirmDiscardChanges, dismissOnBackdrop, el, header, huddleIcon, icon, tool } from "./ui.js";
 import { pb, request } from "../services/pocketbase.js";
 import { mapPocketBaseMessage } from "../services/messageService.js";
-import { addMedia, replaceRemixPreview } from "./media.js";
+import { addMedia, fileUrl, replaceRemixPreview } from "./media.js";
 import { onKeyboardImage } from "./native.js";
 import { bases, encodeRemixPreview, identity, original, paint, scene } from "./canvasScene.js";
 
-function colorTools(label, glyph, paletteLabel, initial, changeColor, finish) {
+function colorTools(label, glyph, paletteLabel, initial, changeColor) {
   const option = tool(label, huddleIcon(glyph));
   option.disabled = true;
-  const done = tool("Done", "check", finish);
   const palette = el("div", "canvas-palette");
   palette.setAttribute("role", "group");
   palette.ariaLabel = paletteLabel;
-  function choose(value) {
-    changeColor(value);
+  function highlight(value) {
     for (const swatch of palette.children) swatch.ariaPressed = String(swatch.value === value);
   }
   const colors = {
@@ -24,14 +23,17 @@ function colorTools(label, glyph, paletteLabel, initial, changeColor, finish) {
     Green:"#89e889", Blue:"#6699ff", Violet:"#bd92ff",
   };
   for (const [name, value] of Object.entries(colors)) {
-    const swatch = button("", () => choose(value));
+    const swatch = button("", () => { highlight(value); changeColor(value); });
     swatch.ariaLabel = name;
     swatch.value = value;
     swatch.style.setProperty("--swatch", value);
     palette.append(swatch);
   }
-  choose(initial ?? colors.Pearl);
-  return { controls: el("div", "canvas-tools canvas-color-tools", option, palette, done), done };
+  if (initial !== null) {
+    highlight(initial ?? colors.Pearl);
+    changeColor(initial ?? colors.Pearl);
+  }
+  return { controls: el("div", "canvas-tools canvas-color-tools", option, palette), option, highlight };
 }
 
 export function supportsCanvas(m) {
@@ -87,7 +89,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   layerButton.classList.add("canvas-layer-button");
   const count = el("span","layer-count");
   layerButton.append(count);
-  const drawTool = tool("Draw", huddleIcon("gesture"), drawLayer);
+  const drawTool = tool("Draw", huddleIcon("gesture"), () => drawLayer());
   const reset = tool("Reset layer", "restore");
   reset.onclick = () => {
     if (pointers.size) return;
@@ -164,7 +166,17 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     if (w<=32 || h<=32) return;
     if (!pointers.size) zoom = Math.min((w-32)/Math.max(400,-2*left,2*(left+width)),
       (h-32)/Math.max(400,-2*top,2*(top+height)));
-    paint(stage,boxes.filter(box => box.id !== writingId),zoom*pixel,stage.width/2,stage.height/2,pointers.size || cancelMode ? null : selected);
+    const index = activeDrawing?.foreground ? boxes.findIndex(box => box.id === writingId) : -1;
+    const split = index >= 0;
+    const visible = split ? boxes.slice(0, index) : boxes.filter(box => box.id !== writingId);
+    paint(stage, visible, zoom*pixel, stage.width/2, stage.height/2, pointers.size || cancelMode ? null : selected);
+    activeDrawing?.redraw(zoom);
+    if (split) {
+      const { foreground } = activeDrawing;
+      foreground.width = stage.width;
+      foreground.height = stage.height;
+      paint(foreground, boxes.slice(index+1), zoom*pixel, stage.width/2, stage.height/2);
+    }
   }
   function gesture() {
     const [a,b=a] = pointers.values();
@@ -213,46 +225,127 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       layers.push({id,owner:user.id,name:user.displayName,...identity,...props});
     });
   }
-  let cancelMode, writingId;
-  function drawLayer() {
+  const drawingSources = new Map();
+  let cancelMode, writingId, activeDrawing;
+  async function editDrawing(layer, sheet) {
+    const file = layer.file;
+    let source = drawingSources.get(file.id);
+    if (!source) {
+      try {
+        const response = await fetch(await fileUrl(file, file.strokes), { signal });
+        if (!response.ok) throw Error();
+        source = await response.json();
+        if (source.version !== 1 || !source.strokes?.length) throw Error();
+        drawingSources.set(file.id, source);
+      } catch {
+        if (!signal.aborted && sheet.open) {
+          sheet.close();
+          notify("Couldn't load the drawing. Try again.");
+        }
+        return;
+      }
+    }
+    if (!sheet.open || signal.aborted || !layers.includes(layer)) return;
+    sheet.close();
+    drawLayer(layer, source);
+  }
+  function drawLayer(layer, source) {
     if (cancelMode || saving || pointers.size) return;
-    if (layers.length + uploads.size >= 32) return notify("Up to 32 layers");
-    let color;
-    const { controls } = colorTools("Stroke size", "format-line-weight", "Stroke color", null,
-      value => { color = value; }, finish);
+    if (!layer && layers.length + uploads.size >= 32) return notify("Up to 32 layers");
+    const { controls, option, highlight } = colorTools("Stroke size", "format-line-weight", "Stroke color", null,
+      value => drawing.set("color", value));
     const undoStroke = tool("Undo stroke", "undo");
     const redoStroke = tool("Redo stroke", "redo");
-    const strokeBar = el("header", "app-bar", el("h1", "", "Draw"), undoStroke, redoStroke);
-    const drawing = drawingSurface(stage, () => color, (canUndo, canRedo) => {
-      undoStroke.disabled = !canUndo;
-      redoStroke.disabled = !canRedo;
+    const drawMode = el("button", "", icon("check"), "Draw");
+    const editMode = el("button", "", icon("check"), "Edit");
+    const modes = el("div", "drawing-modes", drawMode, editMode);
+    modes.setAttribute("role", "group");
+    modes.ariaLabel = "Drawing mode";
+    const strokeBar = el("header", "app-bar", modes, undoStroke, redoStroke, button("Done", finish));
+    const sizes = el("div", "stroke-sizes");
+    sizes.setAttribute("role", "group");
+    sizes.ariaLabel = "Stroke size";
+    sizes.id = "stroke-sizes";
+    option.disabled = false;
+    option.setAttribute("aria-controls", sizes.id);
+    function showSizes(open) {
+      sizes.hidden = !open;
+      option.ariaExpanded = String(open);
+    }
+    option.onclick = () => showSizes(sizes.hidden);
+    for (const width of strokeWidths) {
+      const sample = button("", () => {
+        showSizes(false);
+        drawing.set("width", width);
+        option.focus({preventScroll:true});
+      });
+      sample.ariaLabel = "Stroke width " + width;
+      sample.style.setProperty("--stroke-width", width + "px");
+      sizes.append(sample);
+    }
+    controls.append(sizes);
+    showSizes(false);
+    function outside(event) {
+      if (sizes.hidden || sizes.contains(event.target) || option.contains(event.target)) return;
+      showSizes(false);
+      if (event.target === drawing.canvas) event.stopPropagation();
+    }
+    dialog.addEventListener("pointerdown", outside, true);
+    const drawing = drawingSurface(stage, layer, source, state => {
+      drawMode.ariaPressed = String(!state.editing);
+      editMode.ariaPressed = String(state.editing);
+      editMode.disabled = state.empty;
+      undoStroke.disabled = !state.canUndo;
+      redoStroke.disabled = !state.canRedo;
+      controls.inert = strokeBar.inert = state.active;
+      highlight(state.color);
+      option.title = option.ariaLabel = "Stroke size, " + (state.width ?? "mixed");
+      for (const [i,sample] of [...sizes.children].entries()) {
+        sample.ariaPressed = String(strokeWidths[i] === state.width);
+      }
     });
+    drawMode.onclick = () => drawing.mode(false);
+    editMode.onclick = () => drawing.mode(true);
     undoStroke.onclick = drawing.undo;
     redoStroke.onclick = drawing.redo;
     const heading = dialog.querySelector("header");
     function exit() {
-      cancelMode = undefined;
+      dialog.removeEventListener("pointerdown", outside, true);
+      cancelMode = activeDrawing = writingId = undefined;
       drawing.canvas.remove();
+      drawing.foreground?.remove();
       controls.replaceWith(bar);
       strokeBar.replaceWith(heading);
       draw();
     }
     async function finish() {
-      if (!drawing.bounds) return exit();
+      if (!drawing.changed) return exit();
       strokeBar.inert = controls.inert = drawing.canvas.inert = true;
-      const result = await drawing.exportLayer(zoom, maxScale).catch(() => null);
-      if (signal.aborted || cancelMode !== exit) return;
-      if (!result) {
+      try {
+        const result = await drawing.exportLayer(maxScale);
+        if (signal.aborted || activeDrawing !== drawing) return;
+        exit();
+        insertLocalImage(result.file, result, layer);
+      } catch (error) {
         strokeBar.inert = controls.inert = drawing.canvas.inert = false;
-        return notify("Couldn't prepare the drawing. Try again.");
+        notify(error.message);
       }
-      exit();
-      insertLocalImage(result.file, { ...result.placement, drawing: true });
     }
-    cancelMode = exit;
+    cancelMode = async () => {
+      if (dialog.open && !sizes.hidden) return showSizes(false);
+      if (dialog.open && (controls.inert || (drawing.changed && !await confirmDiscardChanges()))) return;
+      if (activeDrawing === drawing) exit();
+    };
+    activeDrawing = drawing;
+    writingId = layer?.id;
     heading.replaceWith(strokeBar);
     bar.replaceWith(controls);
     stage.after(drawing.canvas);
+    if (layer && layer !== layers.at(-1)) {
+      drawing.foreground = el("canvas", "canvas-drawing foreground");
+      drawing.canvas.after(drawing.foreground);
+    }
+    drawing.sync();
     draw();
   }
 
@@ -265,14 +358,16 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     field.maxLength = 500;
     field.value = layer?.text || "";
     let color;
-    const { controls, done } = colorTools("Font", "format-font", "Text color", layer?.color, value => {
+    const { controls } = colorTools("Font", "format-font", "Text color", layer?.color, value => {
       color = value;
       field.style.color = value;
-    }, () => finish(true));
+    });
+    const done = button("Done", () => finish(true));
+    const textBar = header("Text", null, done);
     const metrics = document.createElement("canvas").getContext("2d");
     // Keep the textarea focused while choosing a swatch, including on touch.
-    controls.onpointerdown = event => event.preventDefault();
-    const overlay = el("div","canvas-writing",el("div","canvas-text-area",field),controls);
+    done.onpointerdown = controls.onpointerdown = event => event.preventDefault();
+    const overlay = el("div","canvas-writing",textBar,el("div","canvas-text-area",field),controls);
     const viewport = window.visualViewport;
     function resizeText() {
       const style = getComputedStyle(field);
@@ -305,14 +400,27 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       if (layer) change(() => { layer.text = value; layer.color = color; });
       else add({text:value,color});
     }
-    cancelMode = () => finish(false);
+    let confirming = false;
+    cancelMode = async () => {
+      const value = field.value.trim();
+      const dirty = value !== (layer?.text ?? "") || (value && color !== layer?.color);
+      if (dialog.open && dirty) {
+        if (confirming) return;
+        // Opening the confirmation moves focus away from the textarea.
+        confirming = true;
+        const discard = await confirmDiscardChanges();
+        confirming = false;
+        if (!discard) return field.focus({preventScroll:true});
+      }
+      finish(false);
+    };
     onKeyboardImage(field, file => {
       finish(true);
       insertLocalImage(file);
     });
     writingId = layer?.id;
     draw();
-    field.onblur = () => finish(dialog.open && !signal.aborted);
+    field.onblur = () => { if (!confirming) finish(dialog.open && !signal.aborted); };
     field.oninput = resizeText;
     field.onkeydown = event => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
@@ -331,9 +439,9 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   }
   // Keep a stable local ID through transforms and undo/redo. Resolve it
   // to the uploaded file only when serializing the final composition.
-  async function insertLocalImage(file, placement) {
+  async function insertLocalImage(file, drawing, replaced) {
     if (saving || signal.aborted) return;
-    if (layers.length + uploads.size >= 32) {
+    if (!replaced && layers.length + uploads.size >= 32) {
       notify("Up to 32 layers");
       return;
     }
@@ -342,21 +450,35 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     local.set(id, url);
     localUploads.set(id, null);
     signal.addEventListener("abort", () => URL.revokeObjectURL(url), {once:true});
-    add({file:{id}, ...placement});
+    if (drawing) drawingSources.set(id, drawing.data);
+    const props = {file:{id}, ...drawing?.placement};
+    if (replaced) {
+      // A fresh ID lets the server retain the old file if a duplicate still uses it.
+      change(() => {
+        const copy = { ...replaced, ...props, id: crypto.randomUUID() };
+        layers[layers.indexOf(replaced)] = copy;
+        selected = new Set([copy.id]);
+        multi = false;
+      });
+    } else add(props);
     function fail() {
       if (signal.aborted) return;
       local.delete(id);
       localUploads.delete(id);
       URL.revokeObjectURL(url);
-      const keep = layer => layer.file?.id !== id;
-      layers = layers.filter(keep);
+      drawingSources.delete(id);
+      const restore = list => list.flatMap(layer => {
+        if (layer.file?.id !== id) return [layer];
+        return replaced ? [{ ...layer, file:replaced.file, x:replaced.x, y:replaced.y, scale:replaced.scale }] : [];
+      });
+      layers = restore(layers);
       for (const state of [...undo, ...redo, beforeGesture].filter(Boolean)) {
-        state.layers = state.layers.filter(keep);
+        state.layers = restore(state.layers);
         for (const key of state.selected) if (!state.layers.some(l => l.id === key)) state.selected.delete(key);
       }
       for (const key of selected) if (!layers.some(l => l.id === key)) selected.delete(key);
       update();
-      notify(placement ? "Drawing upload failed." : "Sticker upload failed. Choose it again to retry.");
+      notify(drawing ? "Drawing upload failed." : "Sticker upload failed. Choose it again to retry.");
     }
     try {
       // Flatten animated keyboard images without blocking the first draw.
@@ -381,7 +503,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
         if (item.error) return fail();
         localUploads.set(id, {id:item.id,width:item.width,height:item.height,original:item.original});
         update();
-      }, signal);
+      }, signal, false, drawing?.serialized);
       if (!upload.size) fail();
     } catch { fail(); }
   }
@@ -596,6 +718,9 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
               sheet.close();
               textLayer(layer);
             }));
+            if (layer.drawing && (layer.file?.strokes || drawingSources.has(layer.file?.id))) {
+              row.append(tool("Edit drawing", "edit", () => editDrawing(layer, sheet)));
+            }
             const duplicate = tool("Duplicate layer", huddleIcon("content-copy"),
               () => duplicateLayer(layer, index, boxes[index]));
             duplicate.disabled = layers.length + uploads.size >= 32;

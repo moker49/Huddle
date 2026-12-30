@@ -18,7 +18,7 @@ export function chooseMedia(topic, selected, redraw, signal, asFile = false) {
   picker.click();
 }
 
-export function addMedia(files, topic, selected, redraw, signal, asFile = false) {
+export function addMedia(files, topic, selected, redraw, signal, asFile = false, strokes) {
   if (signal.aborted) return;
   const limitError = mediaLimitError(selected, files);
   if (limitError) return toast(limitError);
@@ -105,6 +105,7 @@ export function addMedia(files, topic, selected, redraw, signal, asFile = false)
         redraw();
         const form = new FormData();
         form.append("original", original, file.name);
+        if (strokes) form.append("strokes", strokes);
         if (documentFile) {
           form.append("kind", "file");
           form.append("displayName", file.name);
