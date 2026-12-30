@@ -263,12 +263,12 @@ try {
   const firstEdit = await imageSession(a);
   await assert.rejects(commit(a,firstEdit,photoLayer,stickerLayer),{status:400});
   await call(a,"canvas-release",firstEdit);
-  async function saveRemix(edit, layers, width = 1) {
+  async function saveRemix(edit, layers, width = 1, action = "canvas-save") {
     const form = new FormData();
     form.append("payload", JSON.stringify({...edit,layers,previewSize:{width,height:1}}));
     const webp = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA","base64");
     form.append("thumbnail",new Blob([webp],{type:"image/webp"}),"remix.webp");
-    return call(c,"canvas-save",form);
+    return call(c,action,form);
   }
   const composite = await saveRemix(await imageSession(c),[photoLayer,stickerLayer]);
   assert.equal(composite.attachments.length,1);
@@ -331,6 +331,38 @@ try {
     error => error.status === 400 && error.response.message.includes("250 MB"));
   await admin.collection("media").update(batch[1].id, {bytes:remaining});
   assert.equal((await call(a, "send", batchRequest)).attachments.length, 30);
+  // A standalone canvas is a single message, with no synthetic base or empty draft.
+  const canvasRequest = {topicId:another.id, clientRequestId:"new-canvas", replyToMessageId:galleryReply.id};
+  const sendCanvas = layers => saveRemix(canvasRequest,layers,1,"send");
+  const countBefore = (await call(c,"messages",{topicId:another.id})).length;
+  await assert.rejects(sendCanvas([]), {status:400});
+  await assert.rejects(sendCanvas([base]), {status:400});
+  await assert.rejects(sendCanvas([{...added,text:"   "}]), {status:400});
+  assert.equal((await call(c,"messages",{topicId:another.id})).length,countBefore);
+  const canvasImage = await upload(c,photo,"canvas.png");
+  const layers = [added,{...stickerLayer,file:{id:canvasImage.id}}];
+  await admin.collection("media").update(canvasImage.id, {bytes:250 * 1048576 + 1});
+  await assert.rejects(sendCanvas(layers), error => error.status === 400 && error.response.message.includes("250 MB"));
+  await admin.collection("media").update(canvasImage.id, {bytes:photo.length});
+  const standalone = await sendCanvas(layers);
+  assert.equal(standalone.body,"");
+  assert.deepEqual(standalone.attachments,[]);
+  assert.equal(standalone.reply_to_message_id,galleryReply.id);
+  assert.equal(standalone.canvas.length,2);
+  assert.ok(standalone.canvas.every(layer => layer.owner === standalone.author_id));
+  assert.ok((await fetch(await previewUrl(a,standalone.canvasPreview))).ok);
+  assert.equal((await sendCanvas(layers)).id,standalone.id);
+  assert.equal((await call(a,"messages",{topicId:another.id})).length,countBefore+1);
+  const canvasTarget = {topicId:another.id,messageId:standalone.id};
+  const lease = await call(a,"canvas-open",canvasTarget);
+  const session = {...canvasTarget,token:lease.token,revision:lease.revision};
+  await assert.rejects(commit(a,session),{status:400});
+  await assert.rejects(commit(a,session,{...added,x:3},layers[1]),{status:400});
+  const remixed = await commit(a,session,...layers,{...added,id:"other-text",text:"Nice!"});
+  assert.equal(remixed.canvas.length,3);
+  assert.notEqual(remixed.canvas[2].owner,standalone.author_id);
+  await call(c,"delete-message",canvasTarget);
+
   const pushCount = queuedPushes.length;
   await b.send("/api/push/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });
   await call(a, "send", { topicId: topic.id, body: "Another message" });

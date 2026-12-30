@@ -73,7 +73,7 @@ export async function request(action, body = {}, { prefetch = false, thumbnail }
       if (prefetch) options.fetch = (url, init) => fetch(url, { ...init, priority: "low" });
       const path = "/api/huddle/" + action;
       try {
-        return await (cachedActions.has(action) || action.startsWith("canvas-") ? sendWithTimeout(path, options) : pb.send(path, options));
+        return await (cachedActions.has(action) || thumbnail || action.startsWith("canvas-") ? sendWithTimeout(path, options) : pb.send(path, options));
       } catch (error) {
         if (error.status === 401 && token === pb.authStore.token) pb.authStore.clear();
         throw error;

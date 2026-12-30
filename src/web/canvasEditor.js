@@ -8,33 +8,37 @@ import { bases, encodeRemixPreview, identity, original, paint, scene } from "./c
 
 export function supportsCanvas(m) {
   const file = m.attachments?.[0];
-  return m.editing !== undefined && !m.status && !m.isDeleted && (!file ? !!m.body :
+  return m.editing !== undefined && !m.status && !m.isDeleted && (!file ? !!(m.body || m.canvas?.length) :
     m.attachments.length === 1 && file.type === "photo" && (!file.expired || m.canvas) && !/\.gif$/i.test(file.original));
 }
 
 export async function editCanvas(target, user, route, refresh, setNavigationGuard) {
   const key = {topicId:target.topicId,messageId:target.id};
-  const opened = await request("canvas-open", key);
-  const maxScale = opened.maxScale ?? 5;
-  const session = {...key,token:opened.token,revision:opened.revision};
+  const creating = !target.id;
+  const opened = creating ? null : await request("canvas-open", key);
+  const maxScale = opened?.maxScale ?? 20;
+  const session = creating
+    ? {topicId:key.topicId, clientRequestId:crypto.randomUUID(), replyToMessageId:target.replyToMessageId}
+    : {...key,token:opened.token,revision:opened.revision};
   const release = () => request("canvas-release",session).catch(() => {});
-  if (route.aborted) return release();
-  const message = mapPocketBaseMessage(opened.message);
+  if (route.aborted) return creating ? undefined : release();
+  const message = creating ? {authorId:user.id, body:"", attachments:[]} : mapPocketBaseMessage(opened.message);
   const moderator = message.authorId === user.id;
   const mine = layer => layer.owner === user.id;
-  const initial = message.canvas || bases(message);
+  const baseLayers = bases(message);
+  const initial = message.canvas || baseLayers;
   let layers = structuredClone(initial), selected = layers.find(mine)?.id;
   const undo = [], redo = [];
   const controller = new AbortController();
   const {signal} = controller;
   const uploads = new Map(), local = new Map(), stickerFiles = new Map();
-  let saving = false, committed = false, leaseWarning = "";
+  let saving = false, savedMessage, leaseWarning = "";
   const dialog = el("dialog","canvas-editor");
   const stage = el("canvas","canvas-workspace");
   const status = el("small","canvas-status");
   status.ariaLive = "polite";
   const model = scene(message, draw, local);
-  const save = button("Save",submit);
+  const save = button(creating ? "Send" : "Save",submit);
   const back = tool("Undo","undo");
   const forward = tool("Redo","redo");
   back.onclick = () => travel(undo,redo);
@@ -53,9 +57,10 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     tool("Add image","add_photo_alternate",() => { picker.value = ""; picker.click(); }),
     tool("Add text","text_fields",() => textLayer()),
     layerButton,edit,reset);
-  dialog.append(header("Remix",tool("Close","close",cancel),back,forward,save),
+  const title = creating ? "Canvas" : "Remix";
+  dialog.append(header(title,tool("Close","close",cancel),back,forward,save),
     el("div","canvas-stage",stage,status),bar);
-  dialog.ariaLabel = "Remix";
+  dialog.ariaLabel = title;
   const current = () => layers.find(l => l.id === selected && mine(l));
   const snapshot = () => ({layers:structuredClone(layers),selected});
   const changed = () => JSON.stringify(layers) !== JSON.stringify(initial);
@@ -110,7 +115,7 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     stage.width = Math.round(w*pixel);
     stage.height = Math.round(h*pixel);
     const {boxes,left,top,width,height} = model.layout(layers);
-    save.disabled = saving || busy() || !changed() || !model.ready;
+    save.disabled = !canSubmit();
     if (w<=32 || h<=32) return;
     if (!pointers.size) zoom = Math.min((w-32)/Math.max(400,-2*left,2*(left+width)),
       (h-32)/Math.max(400,-2*top,2*(top+height)));
@@ -460,9 +465,11 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       }
     }
     const clear = moderator ? "Clear all layers" : "Clear my layers";
+    const explanation = !moderator ? "Remove your additions when you save." :
+      baseLayers.length ? "Restore the original message when you save." : "Remove all layers from this canvas.";
     sheet.append(el("div","sheet-handle"),group,el("div","huddle-group",button(clear,async () => {
-      if (!await confirmDialog(clear+"?",moderator ? "Restore the original message when you save." : "Remove your additions when you save.","Clear")) return;
-      change(() => { layers = moderator ? bases(message) : layers.filter(l => !mine(l)); selected = undefined; });
+      if (!await confirmDialog(clear+"?",explanation,"Clear")) return;
+      change(() => { layers = moderator ? structuredClone(baseLayers) : layers.filter(l => !mine(l)); selected = undefined; });
       sheet.close();
     },"delete_sweep","item sheet-action danger")));
     render();
@@ -487,8 +494,11 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     update();
     return !leaseWarning;
   }
+  function canSubmit() {
+    return layers.length > 0 && !saving && !busy() && changed() && model.ready;
+  }
   async function submit() {
-    if (busy() || saving || !changed() || !model.ready) return;
+    if (!canSubmit()) return;
     saving = true;
     bar.inert = true;
     dialog.querySelector("header").inert = true;
@@ -496,14 +506,14 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       const bounds = model.layout(layers);
       const resolved = layers.map(layer => stickerFiles.has(layer.file?.id)
         ? {...layer, file:stickerFiles.get(layer.file.id)} : layer);
-      const [renewed, preview] = await Promise.all([renew(true), encodeRemixPreview(bounds)]);
+      const [renewed, preview] = await Promise.all([creating || renew(true), encodeRemixPreview(bounds)]);
       if (!renewed || signal.aborted) return;
-      const saved = await request("canvas-save", {
+      if (creating && !preview) throw Error("An image could not load. Remove it or add it again.");
+      savedMessage = await request(creating ? "send" : "canvas-save", {
         ...session, layers:resolved, previewSize:preview?.size,
       }, {thumbnail:preview?.blob});
-      committed = true;
       if (!signal.aborted) {
-        try { await replaceRemixPreview(message.canvasPreview, saved.canvasPreview, preview?.blob); }
+        try { await replaceRemixPreview(message.canvasPreview, savedMessage.canvasPreview, savedMessage.already_sent ? null : preview?.blob); }
         catch { /* The saved thumbnail can still be fetched on demand. */ }
       }
       dialog.close();
@@ -524,9 +534,9 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
   dialog.showModal();
   const resize = new ResizeObserver(draw);
   resize.observe(stage);
-  const tick = setInterval(() => { if (!saving) renew(); }, 5000);
-  window.addEventListener("pagehide", event => {
-    if (event.persisted || saving || committed) return;
+  const tick = creating ? null : setInterval(() => { if (!saving) renew(); }, 5000);
+  if (!creating) window.addEventListener("pagehide", event => {
+    if (event.persisted || saving || savedMessage) return;
     fetch(pb.buildURL("/api/huddle/canvas-release"), {
       method:"POST", keepalive:true, headers:{"Content-Type":"application/json", Authorization:pb.authStore.token},
       body:JSON.stringify(session),
@@ -546,8 +556,10 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     resize.disconnect();
     controller.abort();
     dialog.remove();
-    if (!committed) await release();
-    if (!route.aborted) refresh();
+    if (!creating && !savedMessage) await release();
+    if (route.aborted) return;
+    if (!creating) refresh();
+    else if (savedMessage) refresh(mapPocketBaseMessage(savedMessage));
   };
   update();
 }

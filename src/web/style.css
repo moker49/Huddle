@@ -615,19 +615,26 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
 .composition canvas { display: block; width: 100%; max-height: 55svh; object-fit: contain; object-position: left; }
 .remix-tag {
   display: inline-flex;
+  align-items: center;
   vertical-align: middle;
   max-width: 100%;
   min-height: 24px;
   padding: 0 8px;
-  background: var(--panel);
-  border-radius: 8px;
   gap: 5px;
-  color: var(--muted-light);
-  font-size: 0.8rem;
+  color: var(--muted-medium);
+  font-size: 0.75rem;
   font-weight: 500;
   white-space: nowrap;
 }
-.remix-tag .symbol { font-size: 17px; }
+.remix-tag .symbol { font-size: 14px; }
+button.remix-tag:is(:hover, :active, :focus-visible) { color: var(--muted-light); }
+.remix-tag.editing {
+  background: var(--panel);
+  border-radius: 8px;
+  color: var(--muted-light);
+  font-size: 0.8rem;
+}
+.remix-tag.editing .symbol { font-size: 17px; }
 .remix-label { overflow: hidden; text-overflow: ellipsis; }
 .message-entry > .remix-tag { margin-top: 3px; }
 dialog.canvas-editor {

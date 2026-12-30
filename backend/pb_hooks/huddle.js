@@ -409,9 +409,23 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       reactions: Object.values(grouped),
     };
   }
-  if (action.startsWith("canvas-")) {
-    return require(__hooks + "/canvas.js")({db, row:getMessage(text(input.messageId)), action, input, thumbnail, me, name, check, one, notify, message});
+  function checkUploadSize(uploads) {
+    // Storage accounting includes generated previews. Only originals count toward the message limit.
+    const maxBytes = 250 * 1048576;
+    if (uploads.reduce((sum, file) => sum + file.getInt("bytes"), 0) > maxBytes) {
+      const storage = db.newFilesystem();
+      try {
+        const total = uploads.reduce((sum, file) => sum + (file.getString("preview")
+          ? storage.attributes(file.baseFilesPath() + "/" + file.getString("original")).size
+          : file.getInt("bytes")), 0);
+        check(total <= maxBytes, "Photos and videos must total 250 MB or less per message.");
+      } finally { storage.close(); }
+    }
   }
+  function canvas(row) {
+    return require(__hooks + "/canvas.js")({db, row, action, input, thumbnail, me, name, check, checkUploadSize, one, notify, message});
+  }
+  if (action.startsWith("canvas-")) return canvas(getMessage(text(input.messageId)));
   if (action === "reaction-overview") {
     const target = interactionTarget(text(input.messageId));
     check(!target.getString("deleted") && !target.getString("activity"), "Reactions unavailable.");
@@ -476,6 +490,12 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       check(!target.getString("deleted"), "Cannot reply to a deleted message.");
       reply = target.id;
     }
+    if (thumbnail || input.layers !== undefined) {
+      check(thumbnail && clientRequestId && !body && !input.mediaIds?.length && !input.giphyIds?.length &&
+        !input.linkedTopics?.length, "Send a canvas as a separate message with a preview.");
+      // The insert, layer bindings and preview commit together or all roll back.
+      return canvas(append("", "", reply, clientRequestId));
+    }
     const targets = linkTargets();
     const giphyIds = input.giphyIds ?? [];
     const sources = input.giphyMedia ?? [];
@@ -502,17 +522,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       check(file && file.getString("original"), "Upload unavailable.");
       return file;
     });
-    // Storage accounting includes generated previews. Only originals count toward the message limit.
-    const maxBytes = 250 * 1048576;
-    if (uploads.reduce((sum, file) => sum + file.getInt("bytes"), 0) > maxBytes) {
-      const storage = db.newFilesystem();
-      try {
-        const total = uploads.reduce((sum, file) => sum + (file.getString("preview")
-          ? storage.attributes(file.baseFilesPath() + "/" + file.getString("original")).size
-          : file.getInt("bytes")), 0);
-        check(total <= maxBytes, "Photos and videos must total 250 MB or less per message.");
-      } finally { storage.close(); }
-    }
+    checkUploadSize(uploads);
     check(media.length + giphyIds.length <= 30, "Choose up to 30 photos or videos per message.");
     check((body || targets.length || uploads.length || giphyIds.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
     check((!targets.length && !uploads.length && !giphyIds.length) || clientRequestId, "Missing message request identifier.");

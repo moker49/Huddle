@@ -83,6 +83,7 @@ export function scene(message, redraw, local = new Map()) {
       const y = layer.y - (layer.id === "body" && photo ? caption.h/2 + photoSize/2 + 8 : 0);
       return {...box,...layer,y};
     });
+    if (!boxes.length) return {boxes,left:0,top:0,width:0,height:0};
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     for (const box of boxes) {
       const c = Math.abs(Math.cos(box.angle)), s = Math.abs(Math.sin(box.angle));

@@ -334,7 +334,12 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     messages.saveDraft(id, value).catch(report);
   };
 
+  function isStandaloneCanvas(m) {
+    return m.canvas?.length && !m.body && !m.attachments?.length;
+  }
+
   function messageLabel(m) {
+    if (isStandaloneCanvas(m)) return "Canvas";
     if (!m.body && m.attachments?.length > 1 && m.attachments.every(t => t.type !== "huddle"))
       return "Gallery (" + m.attachments.length + ")";
     return m.body || m.attachments?.map((t) => t.type === "video" ? "Video" : t.type === "photo" ? "Photo" : t.type === "giphy" ? "GIF" : t.title || "Private huddle").join(", ") || "Huddle link";
@@ -350,7 +355,17 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     }
     showDialog("Original message",content);
   }
-  const refreshCanvas = () => load().catch(report);
+  function refreshCanvas(sent) {
+    if (sent) {
+      if (sent.replyToMessageId) clearReply();
+      if (!lastPage.messages.some(m => m.id === sent.id)) {
+        lastPage = {...lastPage, messages:[...lastPage.messages, sent]};
+        renderPage(lastPage);
+      }
+      thread.scrollTop = thread.scrollHeight;
+    }
+    return load().catch(report);
+  }
   // Keep shortcuts stable under the pointer even if preferences arrive mid-press.
   let favorites = [];
   function refreshFavorites() {
@@ -497,7 +512,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     });
     entry.addEventListener("click", (event) => {
       if (isControl(event)) return;
-      if (event.target.closest(".huddle-link, .media-card, .giphy-frame, .composition")) {
+      if (event.target.closest(".huddle-link, .media-card, .giphy-frame, .composition, .remix-tag")) {
         if (opened) { event.preventDefault(); event.stopImmediatePropagation(); }
       } else if (event.detail === 0 && !opened) actions(message);
       opened = false;
@@ -771,14 +786,19 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         const editing = !m.isDeleted && m.editing?.until > Date.now();
         const inlineEditor = editing && !m.canvas && !m.attachments?.length;
         let tag;
-        if (editing || (m.canvas && !m.isDeleted)) {
-          const label = editing ? m.editing.name || "Someone" : "Remixed";
-          const description = editing ? label + " is editing this remix." : "Remixed · View original";
-          tag = button("", () => editing
-            ? showDialog("Remix", el("p", "", description))
-            : showOriginal(m), editing ? "draw" : "layers", "remix-tag");
+        if (editing) {
+          const label = m.editing.name || "Someone";
+          const description = label + " is editing this remix.";
+          tag = button("", () => showDialog("Remix", el("p", "", description)), "draw", "remix-tag editing");
           tag.ariaLabel = description;
           tag.append(el("span", "remix-label", label));
+        } else if (m.canvas && !m.isDeleted) {
+          if (isStandaloneCanvas(m)) {
+            tag = el("span", "remix-tag", icon("layers"), "Canvas");
+          } else {
+            tag = button("Remixed", () => showOriginal(m), "layers", "remix-tag");
+            tag.ariaLabel = "Remixed · View original";
+          }
         }
         const bubble = inlineEditor ? el("div", "bubble editing-line") : button("", () => { }, null, "bubble");
         bubble.id = "msg-" + m.id;
@@ -904,7 +924,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   menu.id = "attachment-menu";
   menu.setAttribute("role", "group");
   menu.setAttribute("aria-label", "Attachments");
-  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "gif_box"], ["Huddle", "forum"]]) {
+  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "gif_box"], ["Canvas", "draw"], ["Huddle", "forum"]]) {
     const option = el("button", "", icon(glyph), label);
     if (label === "Gallery") option.onclick = () => {
       setAttachments(false);
@@ -918,6 +938,10 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         selected.set("giphy:" + item.id, { type: "giphy", id: item.id, url: item.preview, originalUrl: item.url, poster: item.poster, ratio: item.ratio });
         drawTray();
       }, signal);
+    };
+    if (label === "Canvas") option.onclick = () => {
+      setAttachments(false);
+      editCanvas({topicId:id, replyToMessageId:reply}, user, signal, refreshCanvas, setNavigationGuard).catch(report);
     };
     if (label === "Huddle") option.onclick = () => {
       setAttachments(false);

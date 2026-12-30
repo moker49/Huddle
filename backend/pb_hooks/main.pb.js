@@ -5,7 +5,7 @@ routerAdd(
     const action = e.request.pathValue("action");
     let input = e.requestInfo().body;
     let thumbnail;
-    if (action === "canvas-save" && e.request.multipartForm?.file?.thumbnail) {
+    if ((action === "canvas-save" || action === "send") && e.request.multipartForm?.file?.thumbnail) {
       const files = e.findUploadedFiles("thumbnail");
       if (files.length !== 1 || files[0].size > 524288) throw new BadRequestError("Invalid remix thumbnail.");
       thumbnail = files[0];

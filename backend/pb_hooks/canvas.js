@@ -1,5 +1,7 @@
 // Called inside the authenticated huddle transaction. Only the editor gets the lease token.
-module.exports = function canvas({db, row, action, input, thumbnail, me, name, check, one, notify, message}) {
+module.exports = function canvas({db, row, action, input, thumbnail, me, name, check, checkUploadSize, one, notify, message}) {
+  // Only send can supply a freshly inserted row. Existing messages require a lease.
+  const creating = action === "send";
   const maxScale = 20;
   const leaseMs = 15000;
   const author = row.getString("author");
@@ -24,14 +26,14 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
     const original = message(row);
     const photo = original.attachments[0];
     check(original.attachments.length <= 1 && (!photo || (photo.type === "photo" && !/\.gif$/i.test(photo.original) && (!photo.expired || original.canvas))) &&
-      (photo || original.body), "Choose a text message or single photo.");
+      (photo || original.body || original.canvas?.length), "Choose a canvas, text message or single photo.");
     const token = $security.randomString(40);
     row.set("canvasLease", JSON.stringify({person:me, name, token, until:Date.now()+leaseMs}));
     db.save(row);
     notify();
     return {token, revision, maxScale, message:original};
   }
-  check(owns && input.revision === revision, "Canvas changed or taken over. Reopen it to edit the latest version.");
+  check(creating || (owns && input.revision === revision), "Canvas changed or taken over. Reopen it to edit the latest version.");
   // An expired token can only renew if no other session has claimed the canvas.
   if (action === "canvas-renew") {
     lease.until = Date.now()+leaseMs;
@@ -40,15 +42,16 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
     if (!active) notify();
     return {until:lease.until};
   }
-  check(action === "canvas-save" && active, "Editing session expired. Reconnect and try again.");
+  check(creating || (action === "canvas-save" && active), "Editing session expired. Reconnect and try again.");
   const old = JSON.parse(row.getString("canvasData") || "[]");
   const layers = input.layers;
-  check(Array.isArray(layers) && layers.length <= 32, "Use up to 32 layers.");
+  check(Array.isArray(layers) && layers.length > 0 && layers.length <= 32, "Use 1 to 32 layers.");
   const bases = [];
   if (row.getString("body")) bases.push("body");
   if (one("media","message={:id}",{id:row.id})) bases.push("photo");
   const previous = new Map(old.map(layer => [layer.id, layer]));
   const seen = new Set();
+  const uploads = [];
   const result = layers.map(l => {
     check(l && typeof l.id === "string" && !seen.has(l.id), "Invalid layer.");
     seen.add(l.id);
@@ -70,7 +73,8 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
         } else {
           const file = one("media", "id={:id} && owner={:me} && topic={:topic} && message=''",
             {id:l.file.id, me, topic:row.getString("topic")});
-          check(file && file.getString("kind")==="photo" && !/\.gif$/i.test(file.getString("original")), "Image unavailable.");
+          check(file && file.getString("original") && file.getString("kind")==="photo" && !/\.gif$/i.test(file.getString("original")), "Image unavailable.");
+          uploads.push(file);
           // Separate from the original gallery, but included in media retention and access rules.
           file.set("message","canvas:"+row.id);
           db.save(file);
@@ -92,6 +96,10 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
     }
     return layer;
   });
+  if (creating) {
+    check(uploads.length <= 30, "Choose up to 30 photos per message.");
+    checkUploadSize(uploads);
+  }
   check(bases.every(id => seen.has(id)), "Original content cannot be removed.");
   const fixed = list => list.filter(l => l.owner !== me && seen.has(l.id)).map(l => l.id);
   const initial = bases.map(id => ({id,owner:author}));
