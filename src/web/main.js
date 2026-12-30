@@ -1,4 +1,4 @@
-import { initNative } from "./native.js";
+import { initNative, nativePush, pushCommand, syncVisibleTopic } from "./native.js";
 import { userService } from "../services/userService.js";
 import { topicService } from "../services/topicService.js";
 import { messageService, chatPageSize } from "../services/messageService.js";
@@ -55,6 +55,7 @@ async function render() {
   route = new AbortController();
   const { signal } = route;
   currentUrl = location.pathname + location.search + location.hash;
+  syncVisibleTopic();
   report();
   try {
     if (!session) return signIn();
@@ -115,7 +116,7 @@ async function render() {
 }
 
 async function signOut() {
-  try { if ('serviceWorker' in navigator) await disableNotifications(); }
+  try { if (nativePush || 'serviceWorker' in navigator) await disableNotifications(); }
   catch { report(Error("Could not disable notifications. Try again before signing out.")); return; }
   pb.authStore.clear();
 }
@@ -128,7 +129,10 @@ function setSession() {
     startUnreadBadge();
     notificationState().catch(() => {});
   }
-  else stopUnreadBadge();
+  else {
+    stopUnreadBadge();
+    if (nativePush) pushCommand("state", "").catch(() => {});
+  }
   if (next) clearInvitation();
   filters = { query: "", selected: [] };
   messageService.setAccountScope(next?.id ?? null);
@@ -165,7 +169,7 @@ window.onpopstate = async () => {
   navigationGuard = undefined;
   history.back();
 };
-initNative(() => go("/", true));
+initNative(() => go("/", true), id => go("/topics/" + id));
 pb.authStore.onChange(setSession);
 setSession();
 if (pb.authStore.isValid) {

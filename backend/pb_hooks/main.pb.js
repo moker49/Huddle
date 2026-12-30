@@ -55,6 +55,9 @@ routerAdd(
               unreadCount += e.app.countRecords("messages", $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:owner} AND activity = ''", { topic: membership.getString("topic"), read: membership.getInt("readThrough"), owner }));
             }
             const payload = { topicId: topicId, title: huddle.getString("title"), body: authors.join(", "), unreadCount };
+            for (const device of e.app.findRecordsByFilter("android_devices", "owner={:owner}", "", 0, 0, { owner })) {
+              notifications.push({ device: { token: device.getString("token"), secret: device.getString("secret") }, payload });
+            }
             const records = e.app.findRecordsByFilter("push_subscriptions", "owner={:owner}", "", 0, 0, { owner: member.getString("person") });
             for (const record of records) notifications.push({ subscription: { endpoint: record.getString("endpoint"), keys: { p256dh: record.getString("p256dh"), auth: record.getString("auth") } }, payload });
           }

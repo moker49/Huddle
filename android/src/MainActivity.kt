@@ -16,8 +16,9 @@ import android.window.OnBackInvokedDispatcher
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 import org.json.JSONObject
+import com.google.firebase.messaging.FirebaseMessaging
 
-private const val HOME = "https://chat.efren.org"
+
 private fun trusted(uri: Uri) = uri.scheme == "https" &&
     uri.encodedAuthority in listOf("chat.efren.org", "chat.efren.org:443")
 
@@ -32,6 +33,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (state == null) openNotification(intent)
         window.setDecorFitsSystemWindows(false)
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -76,7 +78,7 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
-            userAgentString += " HuddleAndroid/1"
+            userAgentString += " HuddleAndroid/1 HuddlePush/1"
         }
         web.isVerticalScrollBarEnabled = false
         web.isHorizontalScrollBarEnabled = false
@@ -103,11 +105,19 @@ class MainActivity : Activity() {
                     override fun onMessage(source: WebMessagePort, message: WebMessage) {
                         if (pair[0] !== port) return
                         val value = message.data.orEmpty()
+                        if (value.startsWith("{")) {
+                            runCatching { pushRequest(JSONObject(value)) }
+                            return
+                        }
                         target = value.takeIf { it.matches(Regex("[a-f0-9-]{36}")) }
                     }
                 })
                 web.postWebMessage(WebMessage("huddle-native-v1", arrayOf(pair[1])), Uri.parse(HOME))
                 if (insets.isNotEmpty()) send(insets)
+                pendingTopic?.let {
+                    pendingTopic = null
+                    openNotification(Intent(it))
+                }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame || isFinishing || isDestroyed) return
@@ -165,6 +175,85 @@ class MainActivity : Activity() {
         loadHome()
     }
 
+    private var pendingPermission: JSONObject? = null
+    private var pendingTopic: String? = null
+
+    private fun openNotification(intent: Intent) {
+        val id = intent.action?.takeIf { it.matches(Regex("[a-z0-9]+")) } ?: return
+        if (port == null) pendingTopic = id
+        else send(JSONObject().put("type", "openTopic").put("id", id).toString())
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openNotification(intent)
+    }
+
+    override fun onPause() {
+        visibleTopic = ""
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        send("""{"type":"resume"}""")
+    }
+
+    override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, names, results)
+        if (code == 81) pendingPermission?.let {
+            pendingPermission = null
+            pushRequest(it, false)
+        }
+    }
+
+    private fun pushRequest(request: JSONObject, ask: Boolean = true) {
+        val action = request.optString("action")
+        if (action == "visible") {
+            visibleTopic = if (web.isShown && !isFinishing) request.optString("topic") else ""
+            if (visibleTopic.isNotEmpty()) clearTopic(visibleTopic)
+            return
+        }
+        val reply = JSONObject().put("type", "push").put("id", request.optString("id"))
+        fun finish() = send(reply.toString())
+        val account = request.optString("account")
+        val saved = pushPrefs.getString("account", "")
+        if (action == "reset" || saved != "" && saved != account) {
+            pushPrefs.edit().clear().apply()
+            alerts.cancelAll()
+            FirebaseMessaging.getInstance().apply {
+                isAutoInitEnabled = false
+                deleteToken()
+            }
+            if (action == "reset") return finish()
+        }
+        if (action == "confirm" && saved == account && pushPrefs.contains("secret")) {
+            FirebaseMessaging.getInstance().isAutoInitEnabled = true
+            pushPrefs.edit().putBoolean("enabled", true).apply()
+            return finish()
+        }
+        alerts.createNotificationChannel(android.app.NotificationChannel(CHANNEL, "Messages", android.app.NotificationManager.IMPORTANCE_HIGH))
+        if (action == "enable" && ask && Build.VERSION.SDK_INT >= 33 && !alerts.areNotificationsEnabled()) {
+            pendingPermission = request
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 81)
+            return
+        }
+        val allowed = alerts.areNotificationsEnabled() && alerts.getNotificationChannel(CHANNEL).importance != 0
+        reply.put("allowed", allowed).put("enabled", pushPrefs.getBoolean("enabled", false))
+        var secret = pushPrefs.getString("secret", null)
+        if (action == "enable" && allowed && secret == null) {
+            secret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+            pushPrefs.edit().putString("secret", secret).putString("account", account).apply()
+        }
+        reply.put("secret", secret)
+        if (action == "state" && !pushPrefs.getBoolean("enabled", false)) return finish()
+        if (!allowed || secret == null || action == "remove") return finish()
+        FirebaseMessaging.getInstance().token.addOnCompleteListener(this) {
+            if (it.isSuccessful) reply.put("token", it.result)
+            finish()
+        }
+    }
+
     private fun loadHome() {
         // Refresh the entry document only. Hashed bundles and media stay cacheable.
         web.loadUrl("$HOME/?launch=${System.currentTimeMillis()}", mapOf("Cache-Control" to "no-cache"))
@@ -213,6 +302,7 @@ class MainActivity : Activity() {
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     private fun send(data: String) { port?.postMessage(WebMessage(data)) }
     private fun disconnect() {
+        visibleTopic = ""
         target = null
         port?.close()
         port = null

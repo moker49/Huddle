@@ -22,7 +22,7 @@ if ('pb_hooks\main.pb.js' -notin $manifest.Path -or 'pb_migrations\1797400000_hu
     throw 'Incomplete deployment manifest.'
 }
 $changes = @(foreach ($file in $manifest) {
-    if ($file.Path -notmatch '^(pb_hooks|pb_migrations)\\[\w.-]+\.js$') { throw 'Invalid deployment path.' }
+    if ($file.Path -notmatch '^((pb_hooks|pb_migrations)\\[\w.-]+\.js|push\\server\.cjs)$') { throw 'Invalid deployment path.' }
     $source = Join-Path $PSScriptRoot $file.Path
     if ((Get-FileHash -LiteralPath $source).Hash -ne $file.Hash) { throw "Incomplete copy of $source" }
     $target = Join-Path $app $file.Path
@@ -32,7 +32,7 @@ $changes = @(foreach ($file in $manifest) {
 if (!$changes.Count) { Write-Host 'PocketBase is already up to date.'; return }
 
 $backup = Join-Path $root ('before-update-' + [guid]::NewGuid().ToString('N'))
-foreach ($folder in 'pb_hooks','pb_migrations') {
+foreach ($folder in 'pb_hooks','pb_migrations','push') {
     New-Item -ItemType Directory -Path "$backup\$folder" -Force | Out-Null
 }
 foreach ($file in $changes) {
@@ -42,12 +42,19 @@ foreach ($file in $changes) {
     }
 }
 Write-Host "Saved previous files in $backup"
+$pushChanged = 'push\server.cjs' -in $changes.Path
 Stop-Service HuddlePocketBase
 try {
+    if ($pushChanged) { Stop-Service HuddlePush }
     foreach ($file in $changes) {
         $target = Join-Path $app $file.Path
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file.Path) -Destination $target -Force
         if ((Get-FileHash -LiteralPath $target).Hash -ne $file.Hash) { throw "Copy failed for $target" }
+    }
+    if ($pushChanged) {
+        Start-Service HuddlePush
+        Start-Sleep -Seconds 2
+        Invoke-RestMethod 'http://127.0.0.1:8092/key' -TimeoutSec 5 | Out-Null
     }
     Start-Service HuddlePocketBase
     Wait-HuddleHealth
@@ -56,6 +63,7 @@ try {
     $failure = $_
     Write-Warning 'Restoring previous files. Database migrations cannot be automatically reversed.'
     Stop-Service HuddlePocketBase
+    if ($pushChanged) { Stop-Service HuddlePush }
     foreach ($file in $changes) {
         $previous = Join-Path $backup $file.Path
         $target = Join-Path $app $file.Path
@@ -64,6 +72,11 @@ try {
         } elseif (Test-Path -LiteralPath $target -PathType Leaf) {
             Move-Item -LiteralPath $target -Destination ($previous + '.failed')
         }
+    }
+    if ($pushChanged) {
+        Start-Service HuddlePush
+        Start-Sleep -Seconds 2
+        Invoke-RestMethod 'http://127.0.0.1:8092/key' -TimeoutSec 5 | Out-Null
     }
     Start-Service HuddlePocketBase
     Wait-HuddleHealth

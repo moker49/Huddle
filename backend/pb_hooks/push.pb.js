@@ -32,3 +32,41 @@ routerAdd("POST", "/api/push/unsubscribe", (e) => {
   }
   return e.json(200, { ok: true });
 }, $apis.requireAuth("users"));
+
+routerAdd("POST", "/api/push/android", e => {
+  const { token, secret, remove } = e.requestInfo().body;
+  if (typeof secret !== "string" || !/^[a-f0-9]{64}$/.test(secret)) throw new BadRequestError();
+  const owner = e.auth.getString("principal");
+  if (!remove && !$http.send({ url: "http://127.0.0.1:8092/key", timeout: 3 }).json.android)
+    throw new BadRequestError("Android push is not configured.");
+  e.app.runInTransaction(tx => {
+    let device = tx.findRecordsByFilter("android_devices", "secret={:secret}", "", 1, 0, { secret })[0];
+    if (device && device.getString("owner") !== owner) throw new ForbiddenError();
+    if (remove) {
+      if (device) tx.delete(device);
+      return;
+    }
+    if (typeof token !== "string" || !/^[\w:-]{32,2048}$/.test(token)) throw new BadRequestError();
+    if (!device) device = new Record(tx.findCollectionByNameOrId("android_devices"));
+    device.set("owner", owner);
+    device.set("secret", secret);
+    device.set("token", token);
+    tx.save(device);
+  });
+  return e.json(200, { ok: true });
+}, $apis.requireAuth("users"));
+
+// A rotating FCM token can be replaced while the WebView is closed.
+routerAdd("POST", "/api/push/rotate", e => {
+  const { secret, token } = e.requestInfo().body;
+  if (typeof secret !== "string" || !/^[a-f0-9]{64}$/.test(secret) ||
+      typeof token !== "string" || !/^[\w:-]{32,2048}$/.test(token)) throw new BadRequestError();
+  e.app.runInTransaction(tx => {
+    const device = tx.findRecordsByFilter("android_devices", "secret={:secret}", "", 1, 0, { secret })[0];
+    if (device) {
+      device.set("token", token);
+      tx.save(device);
+    }
+  });
+  return e.json(200, { ok: true });
+});

@@ -2,3 +2,8 @@ build/
 .signing/
 *.apk
 *.idsig
+google-services.json
+.gradle/
+.kotlin/
+local.properties
+icons/

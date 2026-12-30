@@ -1,5 +1,17 @@
 import { pb, request } from './pocketbase.js';
 
+import { nativePush, pushCommand } from "../web/native.js";
+
+const command = action => pushCommand(action, pb.authStore.record?.id);
+async function registerAndroid(state) {
+  if (!state.allowed) throw Error("Allow notifications in Android settings.");
+  if (!state.token) throw Error("Unable to register with Firebase. Try again.");
+  if (registeredToken === state.token) return;
+  await pb.send("/api/push/android", { method: "POST", body: { token: state.token, secret: state.secret } });
+  registeredToken = state.token;
+}
+
+let registeredToken;
 let registrationPromise, keyPromise, deviceState, pendingCheck;
 export const cachedNotificationState = () => deviceState;
 
@@ -9,6 +21,11 @@ function pushKey() {
 }
 
 async function checkDevice() {
+  if (nativePush) {
+    const state = await command("state");
+    if (state.enabled && state.allowed && state.token) registerAndroid(state).catch(() => {});
+    return { supported: true, native: true, subscription: state.enabled, blocked: !state.allowed };
+  }
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return { supported: false };
   const registration = await (registrationPromise ??= navigator.serviceWorker.register('/sw.js')
     .catch(error => { registrationPromise = undefined; throw error; }));
@@ -28,6 +45,12 @@ export function notificationState() {
 }
 
 export async function enableNotifications(state) {
+  if (state.native) {
+    await registerAndroid(await command("enable"));
+    await command("confirm");
+    deviceState = { ...state, subscription: true, blocked: false };
+    return;
+  }
   const encoded = state.subscription ? undefined : await pushKey();
   const key = state.subscription ? undefined : Uint8Array.from(atob(encoded.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - encoded.length % 4) % 4)), c => c.charCodeAt(0));
   const subscription = state.subscription || await state.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
@@ -42,6 +65,13 @@ export async function enableNotifications(state) {
 }
 
 export async function disableNotifications() {
+  if (nativePush) {
+    const { secret } = await command("remove");
+    if (secret) await pb.send("/api/push/android", { method: "POST", body: { secret, remove: true } });
+    if (secret) await command("reset");
+    registeredToken = deviceState = pendingCheck = undefined;
+    return;
+  }
   const registration = await navigator.serviceWorker.getRegistration('/');
   const subscription = await registration?.pushManager.getSubscription();
   if (subscription) {

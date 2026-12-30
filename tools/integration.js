@@ -16,7 +16,7 @@ const push = createServer((req, res) => {
   req.on("end", () => {
     if (req.url === "/send") queuedPushes.push(JSON.parse(body));
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify(req.url === "/key" ? { publicKey: "test-key" } : { ok: true }));
+    res.end(JSON.stringify(req.url === "/key" ? { publicKey: "test-key", android: true } : { ok: true }));
   });
 });
 await new Promise((resolve, reject) => { push.once("error", reject); push.listen(8092, "127.0.0.1", resolve); });
@@ -163,9 +163,18 @@ try {
   assert.equal((await call(a, "topic", { topicId: topic.id })).topic.latestMessageAt, sent.created_at);
   const totalUnread = (await call(b, "topics")).reduce((total, item) => total + item.unreadCount, 0);
   assert.deepEqual(queuedPushes, [{ notifications: [{ subscription, payload: { topicId: topic.id, title: "Plans", body: "Alex", unreadCount: totalUnread } }] }]);
+  const device = { secret: "a".repeat(64), token: "x".repeat(100) };
+  const android = (client, body) => client.send("/api/push/android", { method: "POST", body });
+  await android(b, device);
+  await assert.rejects(android(a, device), { status: 403 });
+  device.token = "y".repeat(100);
+  await b.send("/api/push/rotate", { method: "POST", body: device });
   await call(a, "save-profile", { displayName: "Alex renamed" });
   await call(a, "send", { topicId: topic.id, body: "Third" });
+  assert.deepEqual(queuedPushes.at(-1).notifications[0].device, device);
+  await android(b, { secret: device.secret, remove: true });
   await call(a, "send", { topicId: topic.id, body: "Fourth" });
+  assert.equal(queuedPushes.at(-1).notifications.length, 1);
   await call(c, "send", { topicId: topic.id, body: "From Lee" });
   assert.equal(queuedPushes.at(-1).notifications[0].payload.body, "Alex, Lee");
   await call(b, "read", { topicId: topic.id, messageId: sent.id });

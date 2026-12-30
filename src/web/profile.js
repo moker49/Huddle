@@ -212,7 +212,10 @@ export function notifications({ menuButton, signal }) {
     if (!current.supported) {
       deviceSwitch.toggle.disabled = true;
       deviceSwitch.description.textContent = "Notifications are unavailable on this device.";
-    } else if (Notification.permission === "denied") {
+    } else if (current.native && current.blocked) {
+      deviceSwitch.toggle.disabled = false;
+      deviceSwitch.description.textContent = "Allow notifications when prompted or in Android settings.";
+    } else if (window.Notification?.permission === "denied") {
       deviceSwitch.toggle.disabled = !current.subscription;
       deviceSwitch.description.textContent = "Notifications are blocked. Change permission in your device settings.";
     } else {

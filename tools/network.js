@@ -30,6 +30,8 @@ const types = {
 function allowedApi(method, path) {
   if (/^\/api\/media\/[a-z0-9]+$/.test(path) || path === "/api/files/token") return method === "POST";
   if (/^\/api\/files\/media\/[a-z0-9]+\/[a-zA-Z0-9_.-]+$/.test(path)) return method === "GET";
+  if (path === "/api/push/key") return method === "GET";
+  if (/^\/api\/push\/(android|rotate|subscribe|unsubscribe)$/.test(path)) return method === "POST";
   if (path === "/api/register") return method === "POST";
   if (path === "/api/realtime") return method === "GET" || method === "POST";
   return (
