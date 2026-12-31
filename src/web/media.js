@@ -225,7 +225,7 @@ async function thumbnail(url, video, signal) {
 
 export function mediaChip(item, remove) {
   const chip = item.type === "file"
-    ? el("div", "row attachment-chip file-chip", huddleIcon("file-document-outline"), el("span", "", item.name))
+    ? el("div", "row attachment-chip file-chip", huddleIcon("file-document"), el("span", "", item.name))
     : el("div", "media-chip");
   if (item.type === "file") chip.title = item.name;
   else if (item.type === "video" && !item.thumbUrl) chip.append(icon("videocam"));

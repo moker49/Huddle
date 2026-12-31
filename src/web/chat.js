@@ -245,15 +245,20 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     return card;
   }
   function fileCard(file, pending) {
-    const card = button("", () => downloadFile(file), null, "item huddle-link");
+    const size = fileSizeLabel(file.size);
+    const card = button("", async () => {
+      if (await confirmDialog("Download file?", file.name + " (" + size + ")", "Download")) {
+        await downloadFile(file);
+      }
+    }, null, "item huddle-link");
     card.disabled = pending || file.expired;
     card.title = file.name;
     card.ariaLabel = file.expired ? file.name + " expired" : "Download " + file.name;
     card.append(
-      el("span", "badge", huddleIcon("file-document-outline")),
+      el("span", "badge", huddleIcon("file-document")),
       el("span", "grow huddle-info",
         el("strong", "huddle-title-line", file.name),
-        el("small", "", file.expired ? "File expired" : fileSizeLabel(file.size))),
+        el("small", "", file.expired ? "File expired" : size)),
       icon(file.expired ? "lock" : "download"),
     );
     return card;
@@ -964,7 +969,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   menu.id = "attachment-menu";
   menu.setAttribute("role", "group");
   menu.setAttribute("aria-label", "Attachments");
-  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "gif_box"], ["File", "file-document-outline"], ["Huddle", "link"]]) {
+  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "gif_box"], ["File", "file-document"], ["Huddle", "link"]]) {
     const option = el("button", "", label === "File" || label === "Huddle" ? huddleIcon(glyph) : icon(glyph), label);
     if (label === "Gallery" || label === "File") option.onclick = () => {
       setAttachments(false);

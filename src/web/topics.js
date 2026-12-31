@@ -345,8 +345,8 @@ export async function pickHuddle(currentId, connections, signal, select) {
   const list = el("div", "huddle-group");
   const lookup = createMemberLookup(connections);
   const dialog = el("dialog", "huddle-picker",
-    el("div", "", header("Attach huddle", () => dialog.close()), clearable(search), list));
-  dialog.setAttribute("aria-label", "Attach huddle");
+    el("div", "", header("Link huddle", () => dialog.close()), clearable(search), list));
+  dialog.setAttribute("aria-label", "Link huddle");
   function draw() {
     const query = search.value.trim().toLocaleLowerCase();
     list.replaceChildren();
