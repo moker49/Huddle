@@ -110,8 +110,11 @@ function previewCache(load = generate) {
     users.set(user,{minute, n:count?.minute === minute ? count.n+1 : 1});
     const task = load(url).catch(() => null).then(value => {
       pending.delete(key);
-      if (cache.size >= 128) cache.delete(cache.keys().next().value);
-      cache.set(key,{value, until:Date.now() + (value ? 86400000 : 60000)});
+      // Successful responses live in PocketBase's shared storage budget.
+      if (!value) {
+        if (cache.size >= 128) cache.delete(cache.keys().next().value);
+        cache.set(key,{value:null, until:Date.now()+60000});
+      }
       return value;
     });
     pending.set(key,task);

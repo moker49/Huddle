@@ -393,6 +393,7 @@ export function mapPocketBaseMessage(row) {
     body: row.body,
     linkPreview: row.linkPreview === true,
     attachments: row.attachments || [],
+    expiredAsset: row.expiredAsset,
     canvas: row.canvas,
     canvasPreview: row.canvasPreview,
     editing: row.editing,

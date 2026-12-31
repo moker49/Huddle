@@ -393,6 +393,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       id: row.id,
       huddle_id: topic,
       gallery_root: row.getString("galleryRoot") || null,
+      expiredAsset: row.getString("expiredAsset") || undefined,
       canvasPreview: remixPreview(row, media),
       canvas: JSON.parse(row.getString("canvasData") || "null"),
       editing: lease && lease.until > Date.now() ? { name:lease.name, until:lease.until } : null,
@@ -490,6 +491,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
         const original = message(source, files, new Map());
         result.reply_preview = original.deleted_at ? { isDeleted: true } : {
           authorName: original.author_name, body: original.body.slice(0, 256),
+          expiredAsset: original.expiredAsset,
           hasCanvas: !!original.canvas?.length,
           attachments: original.attachments.map(({ type, title, id, name }) => ({ type, title, id, name })),
         };
@@ -554,6 +556,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     if (giphyIds.length) {
       row.set("giphyIds", JSON.stringify(giphyIds));
       if (gifMedia.length) row.set("giphyMedia", JSON.stringify(gifMedia));
+      require(__hooks + "/mediaCleanup.js").setAsset(row);
       db.save(row);
     }
     if (uploads.length && !body && !reply && !targets.length && !uploads.some(file => file.getString("kind") === "file")) {
@@ -569,6 +572,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       file.set("message", row.id);
       db.save(file);
     }
+    if (giphyIds.length) require(__hooks + "/mediaCleanup.js").enforce(db,row.id);
     notify();
     for (const t of targets) {
       const destination = db.findRecordById("huddles", t.id);
@@ -614,9 +618,15 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     } else {
       for (const file of rows("media", "message={:id}", {id:"canvas:"+row.id})) db.delete(file);
       row.set("canvasData", "");
+      row.set("giphyIds","");
+      row.set("giphyMedia","");
+      require(__hooks + "/mediaCleanup.js").setAsset(row);
       row.set("canvasLease", "");
       for (const part of rows("messages", "topic={:topic} && galleryRoot={:root} && author={:me}", {topic, root:row.id, me})) {
         for (const file of rows("media", "message={:id}", {id:part.id})) db.delete(file);
+        part.set("giphyIds","");
+        part.set("giphyMedia","");
+        require(__hooks + "/mediaCleanup.js").setAsset(part);
         part.set("deleted", now());
         db.save(part);
       }

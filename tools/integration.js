@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -10,6 +12,7 @@ import { startBackend } from "./server.js";
 const dir = await mkdtemp(join(tmpdir(), "huddle-test-"));
 const server = await startBackend(18091, dir);
 const queuedPushes = [];
+let db;
 const push = createServer((req, res) => {
   let body = "";
   req.on("data", (chunk) => { body += chunk; });
@@ -39,6 +42,7 @@ try {
   ]);
   const admin = new PocketBase(url);
   await admin.collection("_superusers").authWithPassword(adminEmail, adminPassword);
+  const startedAt = Date.now();
   const setting = (await admin.collection("registration_settings").getFullList())[0];
   await admin
     .collection("registration_settings")
@@ -411,7 +415,7 @@ try {
   const layers = [added,{...stickerLayer,drawing:true,file:{id:canvasImage.id}}];
   await admin.collection("media").update(canvasImage.id, {bytes:250 * 1048576 + 1});
   await assert.rejects(sendCanvas(layers), error => error.status === 400 && error.response.message.includes("250 MB"));
-  await admin.collection("media").update(canvasImage.id, {bytes:photo.length});
+  await admin.collection("media").update(canvasImage.id, {bytes:photo.length + Buffer.byteLength(JSON.stringify(drawingData))});
   layers.push({...layers[1],id:"new-copy",opacity:40});
   const standalone = await sendCanvas(layers);
   assert.equal(standalone.body,"");
@@ -440,6 +444,77 @@ try {
   assert.equal(remixed.canvas.length,4);
   assert.equal(remixed.canvas[1].drawing,true);
   assert.notEqual(remixed.canvas[3].owner,standalone.author_id);
+  // Exercise the actual quota with small fixtures in the isolated test database.
+  db = new DatabaseSync(join(dir,"data.db"));
+  const pressure = await upload(a,photo,"pressure.png");
+  const usage = () => db.prepare(`SELECT
+    (SELECT coalesce(sum(bytes),0) FROM media) +
+    (SELECT coalesce(sum(assetBytes),0) FROM messages) +
+    (SELECT coalesce(sum(bytes),0) FROM link_preview_cache) AS total`).get().total;
+  const cap = 100_000_000_000;
+  const fill = () => {
+    const used = db.prepare("SELECT bytes FROM media WHERE id=?").get(pressure.id).bytes;
+    db.prepare("UPDATE media SET bytes=? WHERE id=?").run(cap-usage()+used,pressure.id);
+    assert.equal(usage(),cap);
+  };
+  const mediaId = db.prepare("SELECT id FROM _collections WHERE name='media'").get().id;
+  const pathOf = (id,name) => join(dir,"storage",mediaId,id,name);
+  const pngPath = pathOf(canvasImage.id,canvasImage.original);
+  const originalPath = pathOf(batch[0].id,batch[0].original);
+  const jsonPath = pathOf(canvasImage.id,drawingFile.strokes);
+  const thumbPath = pathOf(batch[0].id,batch[0].preview);
+  assert.ok([pngPath,jsonPath,thumbPath].every(existsSync));
+  assert.equal(db.prepare("SELECT assetBytes FROM messages WHERE id=?").get(remixed.id).assetBytes,
+    Buffer.byteLength(JSON.stringify(remixed.canvas)));
+  assert.ok(db.prepare("SELECT bytes FROM link_preview_cache").get().bytes > 0);
+  fill();
+  await a.send("/api/link-preview",{method:"POST",body:{url:"https://example.org/overflow"}});
+  assert.equal(usage(),cap);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM link_preview_cache").get().n,1);
+  await upload(a,photo,"incoming.png");
+  assert.ok(usage()<=cap);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM link_preview_cache").get().n,0);
+  assert.ok(existsSync(thumbPath));
+  // The active editing lease protects an otherwise oldest canvas.
+  db.prepare("UPDATE messages SET assetStamp='2000' WHERE id=?").run(remixed.id);
+  db.prepare("UPDATE media SET stamp='2001' WHERE id=?").run(batch[0].id);
+  const held = await call(a,"canvas-open",canvasTarget);
+  fill();
+  await upload(a,photo,"new.png");
+  assert.ok(usage()<=cap);
+  // PocketBase unlinks files asynchronously after committing the transaction.
+  async function assertRemoved(...paths) {
+    for (let i=0;i<100 && paths.some(existsSync);i++) await new Promise(resolve => setTimeout(resolve,20));
+    for (const path of paths) assert.equal(existsSync(path),false,path);
+  }
+  await assertRemoved(thumbPath,originalPath);
+  assert.ok(existsSync(pngPath));
+  await call(a,"canvas-release",{...canvasTarget,token:held.token});
+  fill();
+  await upload(a,photo,"newer.png");
+  assert.ok(usage()<=cap);
+  await assertRemoved(pngPath,jsonPath);
+  const expired = (await call(a,"messages",{topicId:another.id})).find(m=>m.id===standalone.id);
+  assert.equal(expired.expiredAsset,"Canvas");
+  assert.equal(expired.canvas,null);
+  assert.equal(expired.canvasPreview,null);
+  assert.equal(expired.reply_to_message_id,galleryReply.id);
+  assert.ok(!expired.deleted_at);
+  // A text caption survives eviction of a GIF, even when the upload spans several batches.
+  const captioned = await call(a,"send",{...gifInput,body:"Keep this text",clientRequestId:"quota-gif"});
+  db.prepare("UPDATE messages SET assetStamp='1999' WHERE id=?").run(captioned.id);
+  const insert = db.prepare("INSERT INTO link_preview_cache(key,stamp,bytes,payload) VALUES (?, ?, 2, '{}')");
+  const stamp = new Date(Date.now()-60000).toISOString();
+  for (let i=0;i<128;i++) insert.run("test-"+i,stamp);
+  fill();
+  await upload(a,photo,"large-preview.png",preview);
+  assert.ok(usage()<=cap);
+  const kept = db.prepare("SELECT body,expiredAsset,giphyMedia,giphyIds FROM messages WHERE id=?").get(captioned.id);
+  assert.equal(kept.body,"Keep this text");
+  assert.equal(kept.expiredAsset,"GIF");
+  assert.equal(kept.giphyMedia+kept.giphyIds,"");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM link_preview_cache").get().n,0);
+  db.prepare("UPDATE media SET bytes=? WHERE id=?").run(photo.length,pressure.id);
   await call(c,"delete-message",canvasTarget);
 
   const pushCount = queuedPushes.length;
@@ -478,6 +553,8 @@ try {
   assert.equal(profile.id, ghost.id);
   assert.equal((await call(b, "topics"))[0].id, topic.id);
   assert.ok((await call(b, "messages", { topicId: topic.id })).some((m) => m.body === "Hello"));
+  // Let the setup and upload requests leave PocketBase's 300 requests / 10s window.
+  await new Promise(resolve => setTimeout(resolve,Math.max(0,10100-(Date.now()-startedAt))));
   // Exercise more than one related-record batch and a page boundary.
   for (let i = 0; i < 65; i++) await call(a, "send", { topicId: topic.id, body: "Page " + i });
   const history = await call(b, "messages", { topicId: topic.id });
@@ -516,6 +593,7 @@ try {
   console.error(error.status, JSON.stringify(error.response) ?? error.message, error.stack);
   process.exitCode = 1;
 } finally {
+  db?.close();
   const done = once(server, "exit");
   server.kill();
   await done;

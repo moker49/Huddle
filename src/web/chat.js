@@ -385,6 +385,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
 
   function messageLabel(m) {
     if (isStandaloneCanvas(m)) return "Canvas";
+    if (m.expiredAsset && !m.body && !m.attachments?.length) return m.expiredAsset + " expired";
     if (!m.body && m.attachments?.length > 1 && m.attachments.every(t => t.type !== "huddle" && t.type !== "file"))
       return "Gallery (" + m.attachments.length + ")";
     return m.body || m.attachments?.map((t) => t.type === "video" ? "Video" : t.type === "photo" ? "Photo" : t.type === "giphy" ? "GIF" : t.type === "file" ? t.name : t.title || "Private huddle").join(", ") || "Huddle link";
@@ -893,6 +894,8 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
           bubble.append(text, " ", tag);
         } else if (urls.length) linkRenderer.render(bubble,m,urls);
         else bubble.append(m.isDeleted ? "Message deleted" : decorated ? "" : m.body);
+        if (m.expiredAsset && !m.isDeleted)
+          bubble.append(el("small","expired-media",m.expiredAsset + " expired"));
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
         entry.append(bubble);
         if (decorated) {
@@ -903,7 +906,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
           if (!mediaCards.has(key)) mediaCards.set(key,composition(m,signal,previews,key));
           entry.append(mediaCards.get(key));
         } else if (!m.isDeleted && m.attachments?.length) {
-          if (!m.body) {
+          if (!m.body && !m.expiredAsset) {
             bubble.classList.add("link-only");
             bubble.setAttribute("aria-label", "Message actions");
           }

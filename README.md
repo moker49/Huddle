@@ -47,6 +47,14 @@ Restart after frontend changes to refresh the network build. The local Vite addr
 - `backend/pb_data/` contains the local database and private application data. It is excluded from Git. Back it up before upgrades. Keep the executable and data directory outside the public web root.
 - The local [PocketBase dashboard](http://127.0.0.1:8090/_/) uses a separate superuser account. To administer the instance, use the first-run setup link printed in your terminal. Regular Huddle accounts require no admin privileges.
 
+### Shared storage
+
+All huddles share a [100 GB server budget](backend/pb_hooks/mediaCleanup.js) of 100,000,000,000 bytes. It covers pending uploads, attached files, media thumbnails, canvas layers, editable strokes, remix previews, stored GIF metadata and cached web previews. Text messages, captions, replies and reactions stay in history. Allow additional disk space for that history, database overhead, logs, backups and temporary uploads. SQLite can reuse freed pages without shrinking the database file.
+
+Uploads and canvas saves reclaim the oldest eligible content across huddles as needed. A canvas ages from its last save. Its layers and preview expire together, with shared images counted once. Active canvas edits protect the composition and original photo. Original photos become eligible for separate eviction once the canvas expires.
+
+The server can cache up to 128 successful web previews, including previews of unsent links, for 24 hours. Cache keys are URL hashes. A preview request skips caching if space is tight. A five-minute cleanup job also checks the quota and clears stale previews and abandoned uploads older than a day.
+
 ## Routine Windows deployment
 
 For an existing native HuddlePocketBase installation, run the following from the project root on the development machine.

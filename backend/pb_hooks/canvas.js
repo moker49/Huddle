@@ -160,6 +160,9 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
   }
   row.set("canvasData", pristine ? "" : JSON.stringify(result));
   row.set("canvasRevision", revision+1);
+  const storage = require(__hooks + "/mediaCleanup.js");
+  storage.setAsset(row);
   release();
+  storage.enforce(db,row.id);
   return message(row);
 };

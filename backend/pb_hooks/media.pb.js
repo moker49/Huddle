@@ -40,6 +40,7 @@ routerAdd("POST", "/api/media/{topic}", (e) => {
   }
   // Keep the editable source out of history responses and the thumbnail cache.
   const source = metadata.strokes?.[0];
+  let strokeBytes = 0;
   if (source) {
     if (ext !== "png" || source.length > 2 * 1048576) throw new BadRequestError("Invalid drawing size.");
     let data;
@@ -51,7 +52,9 @@ routerAdd("POST", "/api/media/{topic}", (e) => {
           s.points.length % 2 === 0 && s.points.every(n => Number.isFinite(n) && Math.abs(n) <= 10000))) {
       throw new BadRequestError("Invalid drawing.");
     }
-    record.set("strokes", $filesystem.fileFromBytes(source, "strokes.json"));
+    const strokes = $filesystem.fileFromBytes(source, "strokes.json");
+    record.set("strokes", strokes);
+    strokeBytes = strokes.size;
   }
   let preview;
   if (!document && e.request.multipartForm.file.preview) preview = e.findUploadedFiles("preview")[0];
@@ -68,9 +71,12 @@ routerAdd("POST", "/api/media/{topic}", (e) => {
   record.set("topic", topic);
   record.set("owner", owner);
   record.set("kind", document ? "file" : video ? "video" : "photo");
-  record.set("bytes", file.size + (preview ? preview.size : 0) + (source?.length || 0));
+  record.set("bytes", file.size + (preview ? preview.size : 0) + strokeBytes);
   record.set("stamp", new Date().toISOString());
-  e.app.save(record);
+  e.app.runInTransaction(tx => {
+    tx.save(record);
+    require(__hooks + "/mediaCleanup.js").enforce(tx,record.id);
+  });
   return e.json(200, {id: record.id, ...(document ? { name: record.getString("displayName") } : {}), type: record.getString("kind"), width: record.getInt("width"), height: record.getInt("height"), duration: record.getInt("duration"), original: record.getString("original"), preview: record.getString("preview")});
 }, $apis.requireAuth("users"), $apis.bodyLimit(252 * 1048576));
 
@@ -94,5 +100,9 @@ onFileDownloadRequest(e => {
 }, "media");
 
 cronAdd("media-cleanup", "*/5 * * * *", () => {
-  require(__hooks + "/mediaCleanup.js")($app, 50000000000);
+  const storage = require(__hooks + "/mediaCleanup.js");
+  $app.runInTransaction(tx => {
+    storage.prune(tx);
+    storage.enforce(tx);
+  });
 });
