@@ -411,6 +411,8 @@ export function progressivePreview(item,card,observer,onImage) {
   const key = thumbnailKey(item);
   const separate = item.detail && item.detail !== item.preview;
   const user = owner;
+  const stack = el("span","preview-stack");
+  card.prepend(stack);
   let rank = -1;
   function display(source,level) {
     if (!source || level <= rank || user !== owner) return;
@@ -418,10 +420,7 @@ export function progressivePreview(item,card,observer,onImage) {
     const image = source.cloneNode();
     image.alt = "";
     image.className = level ? "preview-tier" : "preview-tier instant";
-    const older = card.querySelectorAll(".preview-tier");
-    if (older.length) older[older.length-1].after(image);
-    else card.prepend(image);
-    revealMedia(item,image,older);
+    revealMedia(item,stack,image);
     if (onImage) {
       if (source.naturalWidth) onImage(source);
       else source.decode().then(() => { if (rank === level) onImage(source); }).catch(() => {});
@@ -709,9 +708,8 @@ function view(items, index, signal, cards) {
       }
       const img = original.img;
       if (!ratio) frame.style.setProperty("--ratio", img.naturalWidth / img.naturalHeight);
-      const previews = frame.querySelectorAll("img");
-      frame.append(img);
-      revealMedia(item,img,previews);
+      // Keep the reusable viewer image independent of this frame's animation.
+      revealMedia(item,frame,frame.firstElementChild ? img.cloneNode() : img);
     };
     if (original.ready) reveal();
     else original.loading.then(reveal);

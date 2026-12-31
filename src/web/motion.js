@@ -12,13 +12,34 @@ export function fadeIn(element, duration = "--fade-duration") {
   });
 }
 
-// Stacking two copies of translucent pixels increases their apparent opacity.
-// Only overlap frames for formats known to be opaque.
-export function revealMedia(item, image, previous) {
-  if (!previous.length) return;
+export function revealMedia(item, container, image) {
+  const outgoing = container.firstElementChild;
+  // Detail can arrive mid-fade. Upgrade the incoming warm image in place
+  // so both opacity curves keep their timing and no third layer is painted.
+  if (outgoing && outgoing !== container.lastElementChild) {
+    container.lastElementChild.src = image.src;
+    return;
+  }
+  container.append(image);
+  if (!outgoing) return;
   const opaque = item.type === "video" || (item.type === "photo" && /\.jpe?g$/i.test(item.original));
-  const removePrevious = () => previous.forEach(node => node.remove());
-  const fade = opaque && fadeIn(image);
-  if (fade) fade.onfinish = removePrevious;
-  else removePrevious();
+  if (!outgoing.naturalWidth || (!opaque && !globalThis.CSS?.supports("mix-blend-mode","plus-lighter"))) {
+    outgoing.remove();
+    return;
+  }
+  const fade = fadeIn(image);
+  if (!fade) {
+    outgoing.remove();
+    return;
+  }
+  if (!opaque) {
+    // Add complementary alpha weights inside an isolated, transparent stack.
+    image.style.mixBlendMode = "plus-lighter";
+    const {duration,easing} = fade.effect.getTiming();
+    outgoing.animate([{opacity:1},{opacity:0}], {duration,easing,fill:"both"});
+  }
+  fade.onfinish = fade.oncancel = () => {
+    outgoing.remove();
+    image.style.mixBlendMode = "";
+  };
 }
