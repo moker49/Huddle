@@ -154,7 +154,6 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       icon: h.getString("icon"),
       ownerId: h.getString("owner"),
       createdAt: h.getString("stamp"),
-      latestPoll: latestMessage?.getString("pollData") ? latestMessage.getString("body") : undefined,
       activePolls: active ? (polls ?? rows("messages","topic={:topic} && pollOpen=true",{topic},"-seq")).map(row => ({
         id:row.id, question:row.getString("body"), voted:!!JSON.parse(row.getString("pollData")).votes[me],
       })) : [],

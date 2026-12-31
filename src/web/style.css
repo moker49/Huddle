@@ -510,6 +510,8 @@ main:has(.chat) {
 .unread-divider::before, .unread-divider::after { content: ""; flex: 1; height: 1px; background: currentColor; }
 .chat-title { max-width: 100%; min-height: 48px; padding: 0; gap: 2px; font: inherit; outline-offset: -2px; }
 .chat-title span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Center on the cap height and keep accents and descenders inside the ellipsis clip. */
+:root:not([data-native]) .chat-title span:first-child { text-box: trim-both cap alphabetic; padding-block: .4em; }
 .chat-title .symbol { font-size: 18px; color: var(--muted-medium); }
 .chat > .app-bar > .tool[hidden] { display: none; }
 .pinned-messages h2 { margin: 16px 0 12px; }
@@ -521,7 +523,7 @@ main:has(.chat) {
 }
 .poll-shortcut { position: relative; }
 .poll-shortcut.unvoted::after {
-  content: ""; position: absolute; top: 7px; right: 7px; width: 8px; height: 8px;
+  content: ""; position: absolute; top: 10px; right: 10px; width: 8px; height: 8px;
   border-radius: 50%; background: var(--primary);
 }
 .poll-editor > .app-bar { position: relative; box-shadow: 0 4px 8px -4px #0007; }

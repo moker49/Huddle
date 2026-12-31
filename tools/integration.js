@@ -644,7 +644,7 @@ try {
   const multiPoll = await call(a,"send",{...pollInput,clientRequestId:crypto.randomUUID(),poll:{...pollInput.poll,multiple:true}});
   const pins = async () => (await call(b,"topic",{topicId:topic.id})).topic.activePolls;
   const listPolls = (await call(b,"topics")).find(t => t.id === topic.id);
-  assert.equal(listPolls.latestPoll,pollInput.body);
+  assert.ok(!("latestPoll" in listPolls));
   assert.deepEqual(listPolls.activePolls,await pins());
   assert.deepEqual((await pins()).map(p => [p.id,p.voted]),[[multiPoll.id,false],[single.id,true]]);
   assert.deepEqual((await vote([])).poll.votes,{});
