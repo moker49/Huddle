@@ -2,9 +2,10 @@ import { pb } from "../services/pocketbase.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
 import { app, el, huddleIcon, icon, tool, report, toast } from "./ui.js";
+import { encodePreviewTiers, previewName } from "./previewTiers.js";
 import { createThumbnailCache } from "./thumbnailCache.js";
 import { allowsPrefetch } from "./chatPrefetch.js";
-import { fadeIn } from "./motion.js";
+import { fadeIn, revealMedia } from "./motion.js";
 
 const formats = /\.(jpe?g|png|gif|webp|heic|heif|avif|mov|mp4|m4v|webm)$/i;
 // Keep multiple picker selections from preparing and sending large files in parallel.
@@ -84,12 +85,16 @@ export function addMedia(files, topic, selected, redraw, signal, asFile = false,
             URL.revokeObjectURL(item.url);
             item.url = URL.createObjectURL(original);
           }
-          const metadata = await thumbnail(item.url, video, controller.signal).catch(() => ({}));
+          const metadata = await thumbnail(item.url, video, controller.signal, file).catch(() => ({}));
           if (!active()) return;
           prepared = { original, ...metadata };
           if (metadata.thumb) item.thumbUrl = URL.createObjectURL(metadata.thumb);
         }
         Object.assign(item, await upload());
+        if (active() && item.instant) {
+          const photo = !video && prepared.original;
+          seedPreviews(item,prepared.thumb || photo,prepared.detail || photo).catch(() => {});
+        }
       } catch (error) {
         if (!active()) return;
         item.error = error.message;
@@ -112,7 +117,9 @@ export function addMedia(files, topic, selected, redraw, signal, asFile = false,
         }
         if (width && height) { form.append("width", width); form.append("height", height); }
         if (duration) form.append("duration", duration);
-        if (thumb) form.append("preview", thumb, "preview.jpg");
+        if (prepared.instant) form.append("instant",prepared.instant);
+        if (thumb) form.append("preview",thumb,previewName(thumb));
+        if (prepared.detail) form.append("detail",prepared.detail,previewName(prepared.detail));
         const request = xhr = new XMLHttpRequest();
         request.open("POST", pb.buildURL("/api/media/" + topic));
         request.setRequestHeader("Authorization", pb.authStore.token);
@@ -175,7 +182,7 @@ async function seekPreview(video, time, signal) {
   });
 }
 
-async function thumbnail(url, video, signal) {
+async function thumbnail(url, video, signal, file) {
   const source = document.createElement(video ? "video" : "img");
   try {
     await new Promise((resolve, reject) => {
@@ -195,7 +202,7 @@ async function thumbnail(url, video, signal) {
     });
     const width = source.videoWidth || source.naturalWidth;
     const height = source.videoHeight || source.naturalHeight;
-    const ratio = Math.min(1, 720 / Math.max(width, height));
+    const ratio = Math.min(1, 1080 / Math.max(width, height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * ratio));
     canvas.height = Math.max(1, Math.round(height * ratio));
@@ -215,8 +222,8 @@ async function thumbnail(url, video, signal) {
         context.drawImage(source, 0, 0, canvas.width, canvas.height);
       }
     }
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
-    return { width, height, duration: video ? source.duration : 0, thumb: blob?.size <= 524288 ? blob : null };
+    const tiers = await encodePreviewTiers(canvas, !video && ratio === 1 ? file : undefined);
+    return {width,height,duration:video ? source.duration : 0,...tiers};
   } finally {
     source.removeAttribute("src");
     if (video) source.load();
@@ -243,12 +250,18 @@ export function mediaChip(item, remove) {
 }
 
 let token, until, account;
-const thumbnails = createThumbnailCache();
+const thumbnails = createThumbnailCache({maxEntries:192,maxBytes:12*1024*1024});
+const details = createThumbnailCache({maxEntries:16,maxBytes:3*1024*1024});
+const instantImages = new Map();
 const recentOriginals = new Map();
 let owner = pb.authStore.record?.id;
 pb.authStore.onChange(() => {
   const next = pb.authStore.record?.id;
-  if (!next || owner !== next) thumbnails.clear();
+  if (!next || owner !== next) {
+    thumbnails.clear();
+    details.clear();
+    instantImages.clear();
+  }
   owner = next;
   recentOriginals.clear();
 });
@@ -272,7 +285,9 @@ export function observeMedia(thread) {
       if (!isIntersecting || !target.isConnected || !waiting.has(target)) continue;
       if (background && (!allowsPrefetch() ||
           (boundingClientRect.bottom > 0 && boundingClientRect.top < window.innerHeight))) continue;
-      unobserve(target);
+      // A warm fetch further ahead must not cancel the near-viewport upgrade.
+      if (background && target.progressive) ahead.unobserve(target);
+      else unobserve(target);
       target.loadPreview(background);
     }
   }
@@ -342,15 +357,15 @@ function thumbnailKey(item) {
 }
 
 export function cachedThumbnail(item) {
-  if (!item.expired) return thumbnails.get(thumbnailKey(item))?.image;
+  if (!item.expired) return details.get(thumbnailKey(item))?.image || thumbnails.get(thumbnailKey(item))?.image;
 }
 
-export function loadThumbnail(item, background, current = () => true) {
+export function loadThumbnail(item, background, current = () => true, high = false) {
   const key = thumbnailKey(item);
   const user = owner;
-  return thumbnails.load(key, async () => {
+  return (high ? details : thumbnails).load(key, async () => {
     if (!current() || user !== owner) return;
-    const url = item.type === "giphy" ? gifMediaUrl(item, "poster") : await fileUrl(item, item.preview);
+    const url = item.type === "giphy" ? gifMediaUrl(item, "poster") : await fileUrl(item, high ? item.detail : item.preview);
     if (!current() || user !== owner) return;
     const response = await fetch(url, {
       credentials: "omit", referrerPolicy: "no-referrer",
@@ -362,13 +377,80 @@ export function loadThumbnail(item, background, current = () => true) {
   });
 }
 
-export function replaceRemixPreview(previous, next, blob) {
-  if (previous) thumbnails.remove(thumbnailKey(previous));
-  if (next && blob) return thumbnails.load(thumbnailKey(next), () => blob);
+function seedPreviews(item,warm,high) {
+  const key = thumbnailKey(item);
+  return Promise.all([
+    thumbnails.load(key,() => warm),
+    high && item.detail !== item.preview && details.load(key,() => high),
+  ]);
+}
+
+export function replaceRemixPreview(previous, next, encoded) {
+  if (previous) {
+    thumbnails.remove(thumbnailKey(previous));
+    details.remove(thumbnailKey(previous));
+    instantImages.delete(previous.id);
+  }
+  if (next && encoded) return seedPreviews(next,encoded.warm || encoded.blob,encoded.blob);
+}
+
+// The tiny data URL came with the chat. Decode it without another request.
+export function prepareInstant(item) {
+  if (!item.instant || item.expired) return;
+  const saved = instantImages.get(item.id);
+  if (saved) return saved;
+  const image = new Image();
+  image.src = item.instant;
+  image.decode().catch(() => {});
+  if (instantImages.size >= 256) instantImages.delete(instantImages.keys().next().value);
+  instantImages.set(item.id,image);
+  return image;
+}
+
+export function progressivePreview(item,card,observer,onImage) {
+  const key = thumbnailKey(item);
+  const separate = item.detail && item.detail !== item.preview;
+  const user = owner;
+  let rank = -1;
+  function display(source,level) {
+    if (!source || level <= rank || user !== owner) return;
+    rank = level;
+    const image = source.cloneNode();
+    image.alt = "";
+    image.className = level ? "preview-tier" : "preview-tier instant";
+    const older = card.querySelectorAll(".preview-tier");
+    if (older.length) older[older.length-1].after(image);
+    else card.prepend(image);
+    revealMedia(item,image,older);
+    if (onImage) {
+      if (source.naturalWidth) onImage(source);
+      else source.decode().then(() => { if (rank === level) onImage(source); }).catch(() => {});
+    }
+  }
+  const best = details.get(key);
+  const cached = best || thumbnails.get(key);
+  if (cached) display(cached.image,best ? 2 : 1);
+  else display(prepareInstant(item),0);
+  if (rank === 2 || (rank === 1 && !separate)) return;
+  card.progressive = true;
+  card.loadPreview = background => {
+    const current = () => user === owner && card.isConnected;
+    async function load(high) {
+      try {
+        let entry = await loadThumbnail(item,background,current,high);
+        // The home screen may have cancelled a shared request before it started.
+        if (!entry && !background && current()) entry = await loadThumbnail(item,false,current,high);
+        if (entry && current()) display(entry.image,high ? 2 : 1);
+      } catch { /* Keep the best available tier on failure. */ }
+    }
+    if (rank < 1) load(false);
+    if (!background && separate) load(true);
+  };
+  observer.observe(card,rank < 1);
 }
 
 export async function prefetchThumbnail(item, current) {
-  if (item.expired || (item.type !== "giphy" && (!item.preview || item.preview === item.original))) return;
+  if (item.expired || (item.type !== "giphy" && (!item.preview || (!item.instant && item.preview === item.original)))) return;
   await loadThumbnail(item, true, current);
 }
 
@@ -392,14 +474,25 @@ export function mediaCard(item, observer) {
     } catch { /* Storage can be disabled. */ }
   }
 
+  if (item.instant) {
+    progressivePreview(item,card,observer,image => {
+      if (!knownSticker && isSticker(item,image)) styleSticker();
+    });
+    if (item.type === "video") card.append(icon("play_circle"));
+    revealDuration();
+    return card;
+  }
   const preview = previewFile(item, knownSticker);
   const key = item.id + "/" + preview;
   // A CSS animation would restart when the thread reattaches this card.
-  function reveal() {
+  function revealDuration() {
     if (item.type === "video" && item.duration) {
       const seconds = String(item.duration % 60).padStart(2, "0");
       card.append(el("span", "media-duration", Math.floor(item.duration / 60) + ":" + seconds));
     }
+  }
+  function reveal() {
+    revealDuration();
     if (!cached && card.querySelector("img")) {
       for (const child of card.children) fadeIn(child, "--media-fade-duration");
     }
@@ -552,7 +645,7 @@ function view(items, index, signal, cards) {
   dialog.ariaLabel = "Media viewer";
   let media;
   const gestures = viewerGestures(stage, delta => show(index + delta), close);
-  // Keep decoded originals only for the open photo and its two neighbors.
+  // Retain nearby originals only after the user has opened them.
   const photos = new Map();
   function loadPhoto(position) {
     if (photos.has(position)) return photos.get(position);
@@ -564,7 +657,9 @@ function view(items, index, signal, cards) {
     img.fetchPriority = position === index ? "high" : "low";
     const entry = { img, ready: false };
     photos.set(position, entry);
-    entry.loading = fileUrl(item, item.original).then(async url => {
+    const saved = item.instant && item.detail === item.original &&
+      (item.preview === item.original ? thumbnails : details).get(thumbnailKey(item));
+    entry.loading = (saved ? Promise.resolve(saved.url) : fileUrl(item, item.original)).then(async url => {
       if (photos.get(position) !== entry) return;
       img.src = url;
       await img.decode();
@@ -586,7 +681,7 @@ function view(items, index, signal, cards) {
     media = frame;
     const original = loadPhoto(index);
     original.img.fetchPriority = "high";
-    const thumb = cards[index].querySelector("img");
+    const thumb = cards[index].querySelector("img:last-of-type");
     const ratio = item.width && item.height ? item.width / item.height :
       item.ratio || thumb?.naturalWidth / thumb?.naturalHeight;
     if (ratio) frame.style.setProperty("--ratio", ratio);
@@ -614,14 +709,9 @@ function view(items, index, signal, cards) {
       }
       const img = original.img;
       if (!ratio) frame.style.setProperty("--ratio", img.naturalWidth / img.naturalHeight);
-      const preview = frame.querySelector("img");
+      const previews = frame.querySelectorAll("img");
       frame.append(img);
-      const fade = preview && fadeIn(img);
-      if (fade) fade.onfinish = () => preview.remove();
-      else preview?.remove();
-      for (const neighbor of [index - 1, index + 1]) {
-        if (["photo", "giphy"].includes(items[neighbor]?.type)) loadPhoto(neighbor);
-      }
+      revealMedia(item,img,previews);
     };
     if (original.ready) reveal();
     else original.loading.then(reveal);
@@ -669,7 +759,7 @@ function view(items, index, signal, cards) {
     node.controls = true;
     node.playsInline = true;
     node.preload = "metadata";
-    const poster = cards[index].querySelector("img")?.src;
+    const poster = cards[index].querySelector("img:last-of-type")?.src;
     if (poster && (!poster.startsWith("blob:") || cachedThumbnail(item)?.src === poster)) node.poster = poster;
     else if (item.preview) {
       fileUrl(item, item.preview).then(url => {

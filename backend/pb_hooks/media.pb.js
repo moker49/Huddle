@@ -58,7 +58,18 @@ routerAdd("POST", "/api/media/{topic}", (e) => {
   }
   let preview;
   if (!document && e.request.multipartForm.file.preview) preview = e.findUploadedFiles("preview")[0];
-  if (preview) {
+  const instant = !document && metadata.instant?.[0];
+  let previewBytes = 0;
+  if (instant) {
+    const detail = e.request.multipartForm.file.detail && e.findUploadedFiles("detail")[0];
+    const longest = Math.max(Number(metadata.width?.[0]),Number(metadata.height?.[0]));
+    const reusable = !video && ["jpg","png"].includes(ext) && longest <= 1080 && file.size <= 180*1024;
+    if (!Number.isFinite(longest) || longest <= 0 ||
+        (!preview && !(reusable && longest <= 360 && file.size <= 20*1024)) ||
+        (!detail && longest > 360 && !reusable)) throw new BadRequestError("Missing preview.");
+    previewBytes = require(__hooks + "/previewTiers.js").attach(record,instant,preview,detail);
+  } else if (preview) {
+    previewBytes = preview.size;
     preview.name = "preview_" + $security.randomString(12) + ".jpg";
     record.set("preview", preview);
   }
@@ -71,13 +82,13 @@ routerAdd("POST", "/api/media/{topic}", (e) => {
   record.set("topic", topic);
   record.set("owner", owner);
   record.set("kind", document ? "file" : video ? "video" : "photo");
-  record.set("bytes", file.size + (preview ? preview.size : 0) + strokeBytes);
+  record.set("bytes", file.size + previewBytes + strokeBytes);
   record.set("stamp", new Date().toISOString());
   e.app.runInTransaction(tx => {
     tx.save(record);
     require(__hooks + "/mediaCleanup.js").enforce(tx,record.id);
   });
-  return e.json(200, {id: record.id, ...(document ? { name: record.getString("displayName") } : {}), type: record.getString("kind"), width: record.getInt("width"), height: record.getInt("height"), duration: record.getInt("duration"), original: record.getString("original"), preview: record.getString("preview")});
+  return e.json(200, {id: record.id, ...(document ? { name: record.getString("displayName") } : {}), type: record.getString("kind"), width: record.getInt("width"), height: record.getInt("height"), duration: record.getInt("duration"), original: record.getString("original"), ...require(__hooks + "/previewTiers.js").fields(record)});
 }, $apis.requireAuth("users"), $apis.bodyLimit(252 * 1048576));
 
 // Arbitrary attachments must never render as active content on Huddle's origin.

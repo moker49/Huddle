@@ -31,6 +31,7 @@ export function watchVisibleChats(list, bar, signal, preloadChat, prefetchChat) 
 
   // Fill the available download slots in home-list order, even across galleries.
   function drainThumbnails(chat) {
+    if (loading || queue.length || !chat) return;
     const batch = queue;
     const current = () => queue === batch && enabled();
     while (active < 3 && thumbnails.length && current()) {
@@ -54,12 +55,17 @@ export function watchVisibleChats(list, bar, signal, preloadChat, prefetchChat) 
           await prefetchChat(id);
           chatModule.then(chat => {
             if (!chat || queue !== batch || !enabled()) return;
+            // Decode the inline tier immediately. Network thumbnails wait
+            // until every visible chat has had its first pass.
             thumbnails.push(...chat.chatThumbnails(id));
             drainThumbnails(chat);
           }).catch(() => {});
         } catch { /* A foreground read can retry without a background error banner. */ }
       }
-    } finally { loading = false; }
+    } finally {
+      loading = false;
+      if (thumbnails.length) chatModule?.then(drainThumbnails);
+    }
   }
 
   function start() {

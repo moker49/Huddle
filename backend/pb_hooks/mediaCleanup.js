@@ -93,7 +93,7 @@ function enforce(tx, keep = "-") {
         const message = file.getString("message");
         if (!message || message.includes(":")) tx.delete(file);
         else {
-          for (const field of ["original","preview","strokes"]) file.set(field,"");
+          for (const field of ["original","preview","detail","instant","strokes"]) file.set(field,"");
           file.set("bytes",0);
           tx.save(file);
           changed.add(file.getString("topic"));

@@ -144,17 +144,18 @@ module.exports = function canvas({db, row, action, input, thumbnail, me, name, c
   if (priorPreview) db.delete(priorPreview);
   if (!pristine && thumbnail) {
     const {width,height} = input.previewSize || {};
-    check([width,height].every(n => Number.isInteger(n) && n > 0 && n <= 720), "Invalid remix size.");
+    check([width,height].every(n => Number.isInteger(n) && n > 0 && n <= 1080), "Invalid remix size.");
     const header = new Uint8Array(12);
-    const reader = thumbnail.reader.open();
+    const reader = thumbnail.file.reader.open();
     try { reader.read(header); } finally { reader.close(); }
     const signature = String.fromCharCode(...header);
     const webp = signature.startsWith("RIFF") && signature.endsWith("WEBP");
     check(webp || signature.startsWith("\x89PNG\r\n\x1a\n"), "Invalid remix thumbnail.");
-    thumbnail.name = "remix_" + $security.randomString(12) + (webp ? ".webp" : ".png");
+    thumbnail.file.name = "remix_" + $security.randomString(12) + (webp ? ".webp" : ".png");
     const file = new Record(db.findCollectionByNameOrId("media"));
+    const extra = input.instant ? require(__hooks + "/previewTiers.js").attach(file,input.instant,thumbnail.warm) : 0;
     const fields = {topic:row.getString("topic"),owner:me,message:key,kind:"remix",width,height,
-      bytes:thumbnail.size,stamp:new Date().toISOString(),original:thumbnail};
+      bytes:thumbnail.file.size+extra,stamp:new Date().toISOString(),original:thumbnail.file};
     for (const field in fields) file.set(field,fields[field]);
     db.save(file);
   }

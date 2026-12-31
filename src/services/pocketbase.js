@@ -60,7 +60,7 @@ function invalidateMutation(action, body) {
   cache.invalidate(invalidatedByAction[action], ids, changesLinkedDetails.has(action));
 }
 
-export async function request(action, body = {}, { prefetch = false, fresh = false, thumbnail } = {}) {
+export async function request(action, body = {}, { prefetch = false, fresh = false, thumbnail, warm } = {}) {
   const token = pb.authStore.token;
   try {
     const fetcher = async () => {
@@ -68,6 +68,7 @@ export async function request(action, body = {}, { prefetch = false, fresh = fal
       if (thumbnail) {
         options.body = new FormData();
         options.body.append("payload", JSON.stringify(body));
+        if (warm) options.body.append("warm",warm,warm.type === "image/webp" ? "warm.webp" : "warm.png");
         options.body.append("thumbnail", thumbnail, "remix." + (thumbnail.type === "image/png" ? "png" : "webp"));
       }
       if (prefetch) options.fetch = (url, init) => fetch(url, { ...init, priority: "low" });

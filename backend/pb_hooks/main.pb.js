@@ -8,7 +8,7 @@ routerAdd(
     if ((action === "canvas-save" || action === "send") && e.request.multipartForm?.file?.thumbnail) {
       const files = e.findUploadedFiles("thumbnail");
       if (files.length !== 1 || files[0].size > 524288) throw new BadRequestError("Invalid remix thumbnail.");
-      thumbnail = files[0];
+      thumbnail = {file:files[0], warm:e.request.multipartForm.file.warm && e.findUploadedFiles("warm")[0]};
       try { input = JSON.parse(input.payload); }
       catch { throw new BadRequestError("Invalid remix data."); }
     }

@@ -1,4 +1,5 @@
-import { cachedThumbnail, loadThumbnail, fileUrl, isSticker, viewComposition } from "./media.js";
+import { encodePreviewTiers } from "./previewTiers.js";
+import { progressivePreview, cachedThumbnail, loadThumbnail, fileUrl, isSticker, viewComposition } from "./media.js";
 import { el, button } from "./ui.js";
 import { pb } from "../services/pocketbase.js";
 import { fadeIn } from "./motion.js";
@@ -199,19 +200,12 @@ export async function encodeRemixPreview(bounds) {
   if (!bounds.boxes.every(box => box.lines || box.img?.naturalWidth)) return;
   const canvas = document.createElement("canvas");
   const {width,height} = bounds;
-  for (const limit of [720, 480, 320]) {
-    const zoom = Math.min(2, limit / Math.max(width,height));
-    render(canvas, bounds, zoom);
-    // Browsers without a WebP encoder return a transparent PNG.
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.88));
-    if (blob && blob.size <= 524288) {
-      return {blob, size:{
-        width:Math.min(canvas.width, Math.ceil(width)),
-        height:Math.min(canvas.height, Math.ceil(height)),
-      }};
-    }
-  }
-  throw Error("Could not create the remix preview.");
+  render(canvas,bounds,Math.min(3,1080/Math.max(width,height)));
+  const {instant,thumb,detail} = await encodePreviewTiers(canvas);
+  return {blob:detail || thumb,warm:detail && thumb,instant,size:{
+    width:Math.min(canvas.width,Math.ceil(width)),
+    height:Math.min(canvas.height,Math.ceil(height)),
+  }};
 }
 
 export function composition(message, signal, previews, key = compositionKey(message)) {
@@ -221,7 +215,7 @@ export function composition(message, signal, previews, key = compositionKey(mess
   card.append(canvas);
   const preview = message.canvasPreview;
   const cached = recent.get(key);
-  let model, painted = false, showingPreview = false;
+  let model, currentPreview, painted = false, showingPreview = false;
   let full = canvas;
   function reserve({width,height}) {
     card.style.width = "min(100%, 390px, " + Math.ceil(width) + "px)";
@@ -229,7 +223,14 @@ export function composition(message, signal, previews, key = compositionKey(mess
   }
   function open() {
     if (!painted) {
-      if (showingPreview && full === canvas) {
+      if (preview?.instant && full === canvas) {
+        full = document.createElement("canvas");
+        if (currentPreview) {
+          full.width = currentPreview.naturalWidth;
+          full.height = currentPreview.naturalHeight;
+          full.getContext("2d").drawImage(currentPreview,0,0);
+        }
+      } else if (showingPreview && full === canvas) {
         // The viewer can refine its own copy without resizing the chat underneath.
         full = document.createElement("canvas");
         copyPixels(canvas, full);
@@ -278,6 +279,10 @@ export function composition(message, signal, previews, key = compositionKey(mess
     canvas.dataset.ready = "true";
   } else if (preview) {
     reserve(preview);
+    if (preview.instant) {
+      progressivePreview(preview,card,previews,image => { currentPreview = image; });
+      return card;
+    }
     const image = cachedThumbnail(preview);
     if (image) showPreview(image, false);
     else {

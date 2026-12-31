@@ -357,7 +357,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     return files.map((file) => ({
       ...(file.getString("kind") === "file" ? { name: file.getString("displayName"), size: file.getInt("bytes") } : {}),
       id: file.id, type: file.getString("kind"), width: file.getInt("width"), height: file.getInt("height"), duration: file.getInt("duration"), original: file.getString("original"),
-      preview: file.getString("preview"), expired: !file.getString("original"),
+      ...require(__hooks + "/previewTiers.js").fields(file), expired: !file.getString("original"),
     }));
   }
   function remixPreview(row, media) {
@@ -365,7 +365,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     const key = "remix:" + row.id;
     const file = media ? media.get(key)?.[0] : one("media", "message={:key}", {key});
     if (!file?.getString("original")) return null;
-    return {id:file.id, type:"remix", preview:file.getString("original"),
+    return {id:file.id, type:"remix", ...require(__hooks + "/previewTiers.js").fields(file),
       width:file.getInt("width"), height:file.getInt("height")};
   }
   function message(row, media, reactions) {
@@ -422,7 +422,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     if (uploads.reduce((sum, file) => sum + file.getInt("bytes"), 0) > maxBytes) {
       const storage = db.newFilesystem();
       try {
-        const total = uploads.reduce((sum, file) => sum + (file.getString("preview")
+        const total = uploads.reduce((sum, file) => sum + (file.getString("preview") || file.getString("instant")
           ? storage.attributes(file.baseFilesPath() + "/" + file.getString("original")).size
           : file.getInt("bytes")), 0);
         check(total <= maxBytes, "Attachments must total 250 MB or less per message.");

@@ -277,10 +277,16 @@ try {
   await assert.rejects(call(a, "send", {topicId:topic.id, clientRequestId:"bad-giphy", giphyIds:["../bad"]}), {status:400});
   assert.equal((await call(a, "messages", { topicId: linked.id })).filter((m) => m.kind === "user").length, 2);
   const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KjR6AAAAAElFTkSuQmCC","base64");
-  async function upload(client, data, name, preview, strokes) {
+  const webp = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA","base64");
+  const instant = "data:image/webp;base64,"+webp.toString("base64");
+  async function upload(client, data, name, preview, strokes, tiers = false) {
     const form = new FormData();
     form.append("original", new Blob([data]), name);
     if (strokes) form.append("strokes",JSON.stringify(strokes));
+    if (tiers) {
+      form.append("instant",instant);
+      for (const field of ["preview","detail"]) form.append(field,new Blob([webp],{type:"image/webp"}),field+".webp");
+    }
     if (preview) form.append("preview", new Blob([preview], {type:"image/jpeg"}), "preview.jpg");
     form.append("width","720");
     form.append("height","1280");
@@ -307,12 +313,21 @@ try {
   assert.match(downloaded.headers.get("content-disposition"),/^attachment;.*Project.*report\.html/);
   assert.equal(downloaded.headers.get("content-type"),"application/octet-stream");
   assert.equal(await downloaded.text(),content);
-  const image = await upload(a,photo,"photo.png");
+  const image = await upload(a,photo,"photo.png",null,null,true);
+  assert.equal(image.instant,instant);
+  assert.ok(image.preview.endsWith(".webp") && image.detail.endsWith(".webp"));
+  assert.notEqual(image.preview,image.detail);
+  assert.equal((await admin.collection("media").getOne(image.id)).bytes,photo.length+instant.length+2*webp.length);
   assert.equal(image.type,"photo");
   const mediaRequest = {topicId:another.id, mediaIds:[image.id],clientRequestId:"photo-only"};
   await assert.rejects(call(c,"send",mediaRequest), {status:400});
   const posted = await call(a,"send",mediaRequest);
   assert.equal(posted.gallery_root, null);
+  assert.equal(posted.attachments[0].instant,instant);
+  assert.equal(posted.attachments[0].detail,image.detail);
+  const detailUrl = async client => url+"/api/files/media/"+image.id+"/"+image.detail+"?token="+await client.files.getToken();
+  assert.ok((await fetch(await detailUrl(c))).ok);
+  assert.ok(!(await fetch(await detailUrl(b))).ok);
   await call(a,"delete-message",{topicId:another.id,messageId:docPost.id});
   assert.equal((await fetch(docLink + "&download=1")).ok,false);
   assert.equal(posted.attachments[0].original,image.original);
@@ -337,8 +352,8 @@ try {
   await call(a,"canvas-release",firstEdit);
   async function saveRemix(edit, layers, width = 1, action = "canvas-save") {
     const form = new FormData();
-    form.append("payload", JSON.stringify({...edit,layers,previewSize:{width,height:1}}));
-    const webp = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA","base64");
+    form.append("payload", JSON.stringify({...edit,layers,instant,previewSize:{width,height:1}}));
+    form.append("warm",new Blob([webp],{type:"image/webp"}),"warm.webp");
     form.append("thumbnail",new Blob([webp],{type:"image/webp"}),"remix.webp");
     return call(c,action,form);
   }
@@ -350,6 +365,9 @@ try {
   const previewUrl = async (client, file) => url + "/api/files/media/" + file.id + "/" + file.preview + "?token=" + await client.files.getToken();
   const firstPreview = composite.canvasPreview;
   assert.equal(firstPreview.type,"remix");
+  assert.equal(firstPreview.instant,instant);
+  assert.notEqual(firstPreview.preview,firstPreview.detail);
+  assert.equal((await admin.collection("media").getOne(firstPreview.id)).bytes,webp.length*2+instant.length);
   assert.ok(firstPreview.preview.endsWith(".webp"));
   const firstUrl = await previewUrl(a,firstPreview);
   assert.ok((await fetch(firstUrl)).ok);
@@ -358,10 +376,10 @@ try {
   assert.deepEqual(pageWithRemix.find(m => m.id === posted.id).canvasPreview,firstPreview);
   const nextEdit = await imageSession(c);
   const moved = [photoLayer,{...stickerLayer,x:10,flipX:false,flipY:true}];
-  await assert.rejects(saveRemix(nextEdit,moved,721),{status:400});
+  await assert.rejects(saveRemix(nextEdit,moved,1081),{status:400});
   assert.ok((await fetch(firstUrl)).ok);
   const copy = {...moved[1],id:"copy-image",x:26,opacity:0};
-  const revised = await saveRemix(nextEdit,[...moved,copy]);
+  const revised = await saveRemix(nextEdit,[...moved,copy],1080);
   assert.equal(revised.canvas[2].opacity,0);
   assert.equal(revised.canvas[2].file.id,sticker.id);
   assert.ok(!revised.canvas[1].flipX);
@@ -408,7 +426,12 @@ try {
   assert.ok(deleted.every(m => m.deleted_at && !m.attachments.length));
   assert.equal((await fetch(allowed)).ok,false);
   const preview = Buffer.from([255, 216, 255, 224, ...Array(1000).fill(0)]);
-  const batch = [await upload(a, photo, "previewed.png", preview)];
+  const video = Buffer.alloc(photo.length);
+  video.write("ftypisom",4);
+  const batch = [await upload(a,video,"poster.mp4",null,null,true)];
+  assert.equal(batch[0].type,"video");
+  assert.equal(batch[0].instant,instant);
+  assert.ok(batch[0].preview !== batch[0].detail && batch[0].detail !== batch[0].original);
   while (batch.length < 30) batch.push(await upload(a, photo, "small.png"));
   const batchRequest = {topicId:another.id, mediaIds:batch.map(file => file.id), clientRequestId:"limit-test"};
   await assert.rejects(call(a, "send", {...batchRequest, mediaIds:[...batchRequest.mediaIds, image.id]}),
@@ -481,7 +504,8 @@ try {
   const originalPath = pathOf(batch[0].id,batch[0].original);
   const jsonPath = pathOf(canvasImage.id,drawingFile.strokes);
   const thumbPath = pathOf(batch[0].id,batch[0].preview);
-  assert.ok([pngPath,jsonPath,thumbPath].every(existsSync));
+  const detailPath = pathOf(batch[0].id,batch[0].detail);
+  assert.ok([pngPath,jsonPath,thumbPath,detailPath].every(existsSync));
   assert.equal(db.prepare("SELECT assetBytes FROM messages WHERE id=?").get(remixed.id).assetBytes,
     Buffer.byteLength(JSON.stringify(remixed.canvas)));
   assert.ok(db.prepare("SELECT bytes FROM link_preview_cache").get().bytes > 0);
@@ -509,7 +533,8 @@ try {
     for (let i=0;i<100 && paths.some(existsSync);i++) await new Promise(resolve => setTimeout(resolve,20));
     for (const path of paths) assert.equal(existsSync(path),false,path);
   }
-  await assertRemoved(thumbPath,originalPath);
+  await assertRemoved(thumbPath,detailPath,originalPath);
+  assert.equal(db.prepare("SELECT instant FROM media WHERE id=?").get(batch[0].id).instant,"");
   assert.ok(existsSync(pngPath));
   await call(a,"canvas-release",{...canvasTarget,token:held.token});
   fill();

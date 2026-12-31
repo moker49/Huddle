@@ -1,4 +1,4 @@
-import { downloadFile, fileSizeLabel, addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, cachedThumbnail, prefetchThumbnail as prefetchMedia, rememberSticker } from "./media.js";
+import { downloadFile, fileSizeLabel, addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, cachedThumbnail, prepareInstant, prefetchThumbnail as prefetchMedia, rememberSticker } from "./media.js";
 import { composerPreview, messageLinks, prefetchLinkPreview } from "./linkPreview.js";
 import { webLinks } from "../features/messages/webLinks.js";
 import { createComposer, composerText } from "./composer.js";
@@ -39,7 +39,9 @@ export function prefetchThumbnail(item,current) {
 export function chatThumbnails(topicId) {
   const page = messages.cachedChatMessages(topicId);
   const viewport = window.visualViewport || { height: window.innerHeight, width: window.innerWidth };
-  return openingMedia(page, viewport.height, viewport.width);
+  const items = openingMedia(page, viewport.height, viewport.width);
+  for (const item of items) prepareInstant(item);
+  return items;
 }
 
 export async function chat({ user, go, signal, firstPage, contacts, openLinkedHuddle, back, setNavigationGuard }, topic) {
@@ -367,7 +369,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       if (!t.key) return t;
       t.dispose();
       if (t.type === "file") return { type: t.type, id: t.id, name: t.name, size: t.size, original: t.original };
-      return { type: t.type, id: t.id, original: t.original, preview: t.preview, width: t.width, height: t.height, duration: t.duration };
+      return { type: t.type, id: t.id, original: t.original, preview: t.preview, detail:t.detail, instant:t.instant, width: t.width, height: t.height, duration: t.duration };
     });
     outbox.enqueue(user.id, { topicId: id, attachments: ready, body: body.trim(), linkPreview, simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
     thread.scrollTop = thread.scrollHeight;

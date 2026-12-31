@@ -775,10 +775,10 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
       if (!renewed || signal.aborted) return;
       if (creating && !preview) throw Error("An image could not load. Remove it or add it again.");
       savedMessage = await request(creating ? "send" : "canvas-save", {
-        ...session, layers:resolved, previewSize:preview?.size,
-      }, {thumbnail:preview?.blob});
+        ...session, layers:resolved, previewSize:preview?.size, instant:preview?.instant,
+      }, {thumbnail:preview?.blob,warm:preview?.warm});
       if (!signal.aborted) {
-        try { await replaceRemixPreview(message.canvasPreview, savedMessage.canvasPreview, savedMessage.already_sent ? null : preview?.blob); }
+        try { await replaceRemixPreview(message.canvasPreview, savedMessage.canvasPreview, savedMessage.already_sent ? null : preview); }
         catch { /* The saved thumbnail can still be fetched on demand. */ }
       }
       dialog.close();
