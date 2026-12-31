@@ -198,6 +198,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     target.set("sequence", seq);
     return save("messages", null, {
       topic: target.id,
+      linkPreview: action === "send" && !!body && !activity && input.linkPreview === true,
       linkedTopics: links.length ? JSON.stringify(links) : "",
       seq,
       body,
@@ -396,6 +397,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       canvas: JSON.parse(row.getString("canvasData") || "null"),
       editing: lease && lease.until > Date.now() ? { name:lease.name, until:lease.until } : null,
       body: row.getString("body"),
+      linkPreview: row.getBool("linkPreview"),
       attachments: row.getString("deleted") ? [] : attachments.concat(mediaFor(row, media), JSON.parse(row.getString("giphyIds") || "[]").map((id, i) => ({ type: "giphy", id, ...(gifMedia[i] || {}) }))),
       kind: row.getString("activity") ? "system" : "user",
       activity_type: row.getString("activity") || null,

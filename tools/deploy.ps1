@@ -39,7 +39,7 @@ try {
             $source = Join-Path $projectRoot "backend\$folder"
             $target = Join-Path $stage $folder
             New-Item -ItemType Directory -Path $target -Force | Out-Null
-            $files = @(Get-ChildItem -LiteralPath $source -File -Filter $(if ($folder -eq 'push') { 'server.cjs' } else { '*.js' }))
+            $files = @(Get-ChildItem -LiteralPath $source -File -Filter $(if ($folder -eq 'push') { '*.cjs' } else { '*.js' }))
             if (!$files.Count) { throw "No files found in $source" }
             foreach ($file in $files) {
                 $hash = (Get-FileHash -LiteralPath $file.FullName).Hash

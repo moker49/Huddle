@@ -283,8 +283,8 @@ class PocketBaseMessageRepositoryClient {
   listMessageSegment(topicId, messageId, limit, relativeSegment) {
     return request("messages", { topicId, messageId, limit, relativeSegment });
   }
-  createMessage(topicId, body, replyToMessageId, clientRequestId, linkedTopics, mediaIds, gifs) {
-    return request("send", { topicId, body, replyToMessageId, clientRequestId, linkedTopics, mediaIds,
+  createMessage(topicId, body, replyToMessageId, clientRequestId, linkedTopics, mediaIds, gifs, linkPreview) {
+    return request("send", { topicId, body, replyToMessageId, clientRequestId, linkedTopics, mediaIds, linkPreview,
       giphyIds: gifs?.map(item => item.id),
       giphyMedia: gifs?.every(item => item.url && item.poster) ? gifs.map(({ url, originalUrl, poster, ratio }) => ({ url, originalUrl, poster, ratio })) : undefined });
   }
@@ -347,7 +347,7 @@ export class PocketBaseMessageService {
       await this.repository.createMessage(input.topicId, body, input.replyToMessageId, input.clientRequestId,
         input.attachments?.filter(item => item.type === "huddle").map(item => item.id),
         input.attachments?.filter(item => item.type === "photo" || item.type === "video" || item.type === "file").map(item => item.id),
-        input.attachments?.filter(item => item.type === "giphy")),
+        input.attachments?.filter(item => item.type === "giphy"), input.linkPreview),
     );
   }
   async updateMessage(messageId, body, topicId) {
@@ -391,6 +391,7 @@ export function mapPocketBaseMessage(row) {
     galleryRoot: row.gallery_root || undefined,
     clientRequestId: row.client_request_id ?? undefined,
     body: row.body,
+    linkPreview: row.linkPreview === true,
     attachments: row.attachments || [],
     canvas: row.canvas,
     canvasPreview: row.canvasPreview,

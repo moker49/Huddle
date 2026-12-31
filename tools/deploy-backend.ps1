@@ -32,7 +32,7 @@ if ($PSCmdlet.ShouldProcess($Destination, 'Update backend files and the server l
         if ($LASTEXITCODE -ge 8) { throw "Failed to copy $folder (robocopy exit code $LASTEXITCODE)." }
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $target 'push') | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root 'backend/push/package.json'), (Join-Path $root 'backend/push/package-lock.json'), (Join-Path $root 'backend/push/server.cjs') -Destination (Join-Path $target 'push') -Force
+    Copy-Item -LiteralPath (Join-Path $root 'backend/push/package.json'), (Join-Path $root 'backend/push/package-lock.json'), (Join-Path $root 'backend/push/server.cjs'), (Join-Path $root 'backend/push/linkPreview.cjs') -Destination (Join-Path $target 'push') -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-backend-container.ps1') -Destination $target -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run_container.bat') -Destination $Destination -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'diagnose-upload.bat'), (Join-Path $PSScriptRoot 'diagnose-upload.ps1') -Destination $Destination -Force

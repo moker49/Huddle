@@ -1,4 +1,6 @@
 import { downloadFile, fileSizeLabel, addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, cachedThumbnail, prefetchThumbnail, rememberSticker } from "./media.js";
+import { composerPreview, messageLinks } from "./linkPreview.js";
+import { webLinks } from "../features/messages/webLinks.js";
 import { createComposer, composerText } from "./composer.js";
 import { onKeyboardImage } from "./native.js";
 import { messageService as messages, chatPageSize } from "../services/messageService.js";
@@ -47,6 +49,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   clearNotification().catch(() => { });
   const thread = el("div", "thread");
   const previews = observeMedia(thread);
+  const linkRenderer = messageLinks(thread,signal);
   const mediaCards = new Map();
   const gifPreviews = new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
@@ -90,6 +93,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   if (signal.aborted) return;
   const attachFiles = files => addMedia(files, id, selected, drawTray, signal);
   const text = createComposer(draft, attachFiles, report);
+  const draftPreview = composerPreview(text,signal,user.id + ":" + id);
   const context = el("div", "row composer-reply");
   context.hidden = true;
   context.addEventListener("pointerdown", (event) => {
@@ -116,6 +120,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   const selected = new Map();
   let checking = false;
   function updateComposer(value = composerText(text)) {
+    draftPreview.sync(value);
     text.classList.toggle("empty", !value);
     const empty = !value && !selected.size;
     composerAction.classList.toggle("opens-canvas", empty);
@@ -344,15 +349,16 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     }
     report();
     const body = composerText(text);
+    const linkPreview = draftPreview.send();
     const replyToMessageId = reply;
     text.replaceChildren();
     messages.clearDraft(id).catch(report);
     clearReply();
     selected.clear();
     drawTray();
-    enqueue(body, attachments, replyToMessageId);
+    enqueue(body, attachments, replyToMessageId, linkPreview);
   };
-  function enqueue(body, attachments, replyToMessageId) {
+  function enqueue(body, attachments, replyToMessageId, linkPreview = false) {
     const ready = attachments.map(t => {
       if (t.type === "giphy") return t;
       if (!t.key) return t;
@@ -360,7 +366,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       if (t.type === "file") return { type: t.type, id: t.id, name: t.name, size: t.size, original: t.original };
       return { type: t.type, id: t.id, original: t.original, preview: t.preview, width: t.width, height: t.height, duration: t.duration };
     });
-    outbox.enqueue(user.id, { topicId: id, attachments: ready, body: body.trim(), simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
+    outbox.enqueue(user.id, { topicId: id, attachments: ready, body: body.trim(), linkPreview, simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
     thread.scrollTop = thread.scrollHeight;
   }
   // Keep the focused composer active during a touch or mouse press.
@@ -551,7 +557,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     });
     entry.addEventListener("click", (event) => {
       if (isControl(event)) return;
-      if (event.target.closest(".huddle-link, .media-card, .giphy-frame, .composition, .remix-tag")) {
+      if (event.target.closest("a, .huddle-link, .media-card, .giphy-frame, .composition, .remix-tag")) {
         if (opened) { event.preventDefault(); event.stopImmediatePropagation(); }
       } else if (event.detail === 0 && !opened) actions(message);
       opened = false;
@@ -771,6 +777,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     );
     const offset = anchor && anchor.getBoundingClientRect().top;
     contactUpdates.length = 0;
+    linkRenderer.reset();
     const contentNodes = document.createDocumentFragment();
     const currentMedia = new Set();
     if (page.hasOlderMessages)
@@ -841,7 +848,19 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
             tag.ariaLabel = "Remixed · View original";
           }
         }
-        const bubble = inlineEditor ? el("div", "bubble editing-line") : button("", () => { }, null, "bubble");
+        const urls = !inlineEditor && !m.isDeleted && !m.canvas ? [...webLinks(m.body)] : [];
+        const bubble = inlineEditor ? el("div", "bubble editing-line") :
+          urls.length ? el("div","bubble") : button("", () => { }, null, "bubble");
+        if (urls.length && !m.status) {
+          bubble.tabIndex = 0;
+          bubble.setAttribute("role","group");
+          bubble.onkeydown = event => {
+            if (event.target === bubble && (event.key === "Enter" || event.key === " ")) {
+              event.preventDefault();
+              actions(m);
+            }
+          };
+        }
         bubble.id = "msg-" + m.id;
         if (m.id === actionMessageId) bubble.classList.add("message-actions-open");
         bubble.disabled = m.isDeleted || m.status === "sending" || m.status === "failed";
@@ -872,7 +891,8 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
             }
           };
           bubble.append(text, " ", tag);
-        } else bubble.append(m.isDeleted ? "Message deleted" : decorated ? "" : m.body);
+        } else if (urls.length) linkRenderer.render(bubble,m,urls);
+        else bubble.append(m.isDeleted ? "Message deleted" : decorated ? "" : m.body);
         if (m.editedAt && !m.isDeleted) bubble.append(el("small", "", "Edited"));
         entry.append(bubble);
         if (decorated) {
@@ -1024,7 +1044,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       pin,
       el("div", "thread-container", thread, scrollBottom),
       tray,
-      el("div", "row composer", el("div", "composer-field", context, text, attach, menu), composerAction),
+      el("div", "row composer", el("div", "composer-field", context, text, attach, draftPreview.toggle, menu), composerAction),
     ),
   );
   const chatWindow = app.querySelector(".chat");

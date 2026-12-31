@@ -22,7 +22,7 @@ if ('pb_hooks\main.pb.js' -notin $manifest.Path -or 'pb_migrations\1797400000_hu
     throw 'Incomplete deployment manifest.'
 }
 $changes = @(foreach ($file in $manifest) {
-    if ($file.Path -notmatch '^((pb_hooks|pb_migrations)\\[\w.-]+\.js|push\\server\.cjs)$') { throw 'Invalid deployment path.' }
+    if ($file.Path -notmatch '^((pb_hooks|pb_migrations)\\[\w.-]+\.js|push\\(server|linkPreview)\.cjs)$') { throw 'Invalid deployment path.' }
     $source = Join-Path $PSScriptRoot $file.Path
     if ((Get-FileHash -LiteralPath $source).Hash -ne $file.Hash) { throw "Incomplete copy of $source" }
     $target = Join-Path $app $file.Path
@@ -42,7 +42,7 @@ foreach ($file in $changes) {
     }
 }
 Write-Host "Saved previous files in $backup"
-$pushChanged = 'push\server.cjs' -in $changes.Path
+$pushChanged = 'push\server.cjs' -in $changes.Path -or 'push\linkPreview.cjs' -in $changes.Path
 Stop-Service HuddlePocketBase
 try {
     if ($pushChanged) { Stop-Service HuddlePush }

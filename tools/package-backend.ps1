@@ -8,6 +8,8 @@ try {
     Copy-Item (Join-Path $root 'backend/Dockerfile') $stage
     Copy-Item (Join-Path $root 'backend/pb_hooks') $stage -Recurse
     Copy-Item (Join-Path $root 'backend/pb_migrations') $stage -Recurse
+    New-Item -ItemType Directory -Path (Join-Path $stage 'push') | Out-Null
+    Copy-Item "$root/backend/push/*.cjs","$root/backend/push/package*.json" (Join-Path $stage 'push')
     Copy-Item (Join-Path $PSScriptRoot 'run-backend-container.ps1') $stage
     $output = [IO.Path]::GetFullPath($OutputPath)
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null

@@ -87,7 +87,7 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 if (trusted(uri)) return false
-                if (request.isForMainFrame && request.hasGesture() && uri.scheme == "https") {
+                if (request.isForMainFrame && request.hasGesture() && (uri.scheme == "https" || uri.scheme == "http")) {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                 }
                 return true

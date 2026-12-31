@@ -44,7 +44,7 @@ try {
     foreach ($folder in 'pb_hooks','pb_migrations') {
         Copy-Item -LiteralPath (Join-Path $root "backend\$folder") -Destination $stage -Recurse
     }
-    foreach ($file in 'package.json','package-lock.json','server.cjs') {
+    foreach ($file in 'package.json','package-lock.json','server.cjs','linkPreview.cjs') {
         Copy-Item -LiteralPath (Join-Path $root "backend\push\$file") -Destination $push
     }
     & npm.cmd ci --prefix $push --omit=dev --ignore-scripts --no-audit --no-fund --prefer-offline

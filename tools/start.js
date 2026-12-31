@@ -1,4 +1,6 @@
 import { createServer } from "vite";
+import { createServer as httpServer } from "node:http";
+import { handlePreview } from "../backend/push/linkPreview.cjs";
 import { startBackend } from "./server.js";
 import { startNetwork } from "./network.js";
 
@@ -14,11 +16,21 @@ if (current) {
 }
 
 const backend = await startBackend(8090);
+// Production serves this endpoint alongside push delivery.
+const previews = httpServer((req,res) => {
+  if (req.method === "POST" && req.url === "/preview") return handlePreview(req,res);
+  res.writeHead(404).end();
+});
+previews.on("error", error => {
+  if (error.code !== "EADDRINUSE") console.warn("Local previews unavailable",error.message);
+});
+previews.listen(8092,"127.0.0.1");
 const vite = await createServer();
 await vite.listen();
 vite.printUrls();
 const closeNetwork = await startNetwork();
 backend.once("exit", () => {
+  previews.close();
   closeNetwork();
   vite.close();
 });

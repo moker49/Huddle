@@ -61,7 +61,9 @@ async function sendAndroid(device, payload) {
   if (!response.ok) console.error('Android push failed:', response.status);
 }
 
+const { handlePreview } = require('./linkPreview.cjs');
 const server = http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/preview') return handlePreview(req, res);
   if (req.method === 'GET' && req.url === '/key') {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ publicKey: keys.publicKey, android: !!account }));

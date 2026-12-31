@@ -8,7 +8,7 @@ COPY pb_hooks /app/pb_hooks
 COPY pb_migrations /app/pb_migrations
 COPY push/package*.json /app/push/
 RUN cd /app/push && npm ci --omit=dev
-COPY push/server.cjs /app/push/server.cjs
+COPY push/*.cjs /app/push/
 WORKDIR /app
 EXPOSE 8090
 ENTRYPOINT ["node", "/app/push/server.cjs"]

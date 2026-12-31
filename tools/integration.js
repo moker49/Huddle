@@ -14,6 +14,10 @@ const push = createServer((req, res) => {
   let body = "";
   req.on("data", (chunk) => { body += chunk; });
   req.on("end", () => {
+    if (req.url === "/preview") {
+      res.setHeader("Content-Type","application/json");
+      return res.end(JSON.stringify({ preview:{ title:JSON.parse(body).url } }));
+    }
     if (req.url === "/send") queuedPushes.push(JSON.parse(body));
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify(req.url === "/key" ? { publicKey: "test-key", android: true } : { ok: true }));
@@ -81,7 +85,10 @@ try {
   await b.send("/api/push/subscribe", { method: "POST", body: subscription });
   await assert.rejects(a.send("/api/push/subscribe", { method: "POST", body: subscription }), { status: 403 });
   assert.deepEqual(await call(b, "notification-preferences"), { active: true, archived: false });
-  const originalRequest = { topicId: topic.id, body: "Default active notifications", clientRequestId: "test-retry-identifier" };
+  const previewOptions = { method:"POST", body:{url:"https://example.org/page"} };
+  await assert.rejects(anon.send("/api/link-preview", previewOptions), { status:401 });
+  assert.equal((await a.send("/api/link-preview", previewOptions)).preview.title, previewOptions.body.url);
+  const originalRequest = { topicId: topic.id, body: "Default active notifications https://example.org/page", linkPreview:true, clientRequestId: "test-retry-identifier" };
   const original = await call(a, "send", originalRequest);
   const repeated = await call(a, "send", originalRequest);
   assert.equal(repeated.id, original.id);
@@ -89,9 +96,11 @@ try {
   assert.equal(queuedPushes.length, 1);
   assert.equal((await call(a, "messages", { topicId: topic.id })).filter((entry) => entry.client_request_id === originalRequest.clientRequestId).length, 1);
   assert.equal((await call(b, "messages", { topicId: topic.id })).find((entry) => entry.id === original.id).client_request_id, null);
+  assert.equal((await call(b, "messages", { topicId: topic.id })).find(entry => entry.id === original.id).linkPreview,true);
   const concurrentRequest = { topicId: topic.id, body: "Concurrent retry", clientRequestId: "concurrent-retry-identifier" };
   const [firstAttempt, secondAttempt] = await Promise.all([call(a, "send", concurrentRequest), call(a, "send", concurrentRequest)]);
   assert.equal(firstAttempt.id, secondAttempt.id);
+  assert.equal(firstAttempt.linkPreview,false);
   assert.equal(queuedPushes.length, 2);
   queuedPushes.length = 0;
   const sent = await call(a, "send", { topicId: topic.id, body: "Private text" });
