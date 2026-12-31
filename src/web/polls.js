@@ -1,11 +1,27 @@
-import { app, avatar, button, confirmDiscardChanges, dismissOnBackdrop, el, header, huddleIcon, input, labeledField, tool } from "./ui.js";
+import { app, button, confirmDiscardChanges, el, header, huddleIcon, input, labeledField, tool } from "./ui.js";
 import { openEmojiPicker } from "./emojiPicker.js";
-import { getConnectionDisplayName } from "../models/connectionDisplay.js";
+import { memberOverview } from "./memberOverview.js";
 
 export function createPoll(signal, send) {
   const dialog = el("dialog","poll-editor");
   dialog.ariaLabel = "Create poll";
-  const question = Object.assign(el("textarea",""),{placeholder:"Ask a question",maxLength:300,rows:2});
+  const question = Object.assign(el("textarea",""),{placeholder:"Ask a question",maxLength:300,rows:1});
+  if (!CSS.supports("field-sizing","content")) {
+    const resize = () => {
+      question.style.height = "auto";
+      question.style.height = question.scrollHeight + "px";
+    };
+    question.oninput = resize;
+    let width;
+    const observer = new ResizeObserver(entries => {
+      if (entries[0].contentRect.width !== width) {
+        width = entries[0].contentRect.width;
+        resize();
+      }
+    });
+    observer.observe(question);
+    dialog.addEventListener("close",() => observer.disconnect(),{once:true});
+  }
   const multiple = input("Allow multiple answers","","checkbox");
   const list = el("div","poll-inputs");
   const rows = [];
@@ -53,9 +69,8 @@ export function createPoll(signal, send) {
         await confirmDiscardChanges()) dialog.close();
   }
   dialog.append(header("Create poll",tool("Close","close",close),create),
-    el("div","poll-form stack",labeledField("Question",question),
-      labeledField("Answers",list,{group:true}),el("label","row",multiple,"Allow multiple answers"),
-      el("small","","Votes are public. You can end the poll, but you can’t edit it after posting.")));
+    el("div","poll-body",el("div","poll-form stack",labeledField("Question",question),
+      labeledField("Answers",list,{group:true}),el("label","row poll-multiple","Allow multiple answers",multiple))));
   dialog.oninput = sync;
   dialog.oncancel = event => { event.preventDefault(); close(); };
   const abort = () => dialog.close();
@@ -80,8 +95,8 @@ function answerLabel(answer) {
 
 export function pollCard(message,state,user,person,submit) {
   const {poll} = message;
-  if (poll.ended) state.draft = undefined;
   const mine = poll.votes[user.id]?.choices || [];
+  if (poll.ended || mine.length) state.draft = undefined;
   const voters = Object.entries(poll.votes);
   const groups = poll.answers.map((_,i) => voters.filter(([,vote]) => vote.choices.includes(i)));
   const card = el("section","poll-card");
@@ -93,7 +108,7 @@ export function pollCard(message,state,user,person,submit) {
     const count = el("span","poll-count");
     const mark = el("span","poll-mark");
     const option = el("button","poll-option",bar,el("span","grow",answerLabel(answer)),count,mark);
-    option.disabled = locked;
+    option.disabled = locked || !!mine.length;
     option.onclick = () => {
       const choices = state.draft ?? mine;
       state.draft = choices.includes(i) ? choices.filter(n => n !== i) :
@@ -105,31 +120,26 @@ export function pollCard(message,state,user,person,submit) {
   });
   const vote = el("button","primary","Vote");
   vote.onclick = () => {
-    const choices = state.draft;
+    const choices = mine.length ? [] : state.draft;
     state.draft = undefined;
     submit(choices);
   };
   function renderResults(sheet) {
-    sheet.replaceChildren(el("div","sheet-handle"),el("h2","",message.body));
-    poll.answers.forEach((answer,i) => {
-      sheet.append(el("strong","",answerLabel(answer)+" · "+groups[i].length));
-      for (const [id,voter] of groups[i]) {
-        const member = id === user.id ? user : person(id) || {id,displayName:voter.name};
-        sheet.append(el("div","row reaction-member",avatar(member),getConnectionDisplayName(member)));
-      }
-    });
+    sheet.updateGroups(poll.answers.map((answer,i) => ({
+      label:answerLabel(answer),
+      mine:mine.includes(i),
+      members:groups[i].map(([id,voter]) => id === user.id ? user : person(id) || {id,displayName:voter.name}),
+    })),voters.length);
   }
   if (state.sheet?.open) renderResults(state.sheet);
   const results = button("",() => {
     state.revealed = true;
     update();
-    const sheet = el("dialog","bottom-sheet poll-results");
+    const sheet = memberOverview("Poll results","No votes",message.body);
     state.sheet = sheet;
-    sheet.ariaLabel = "Poll results";
+    sheet.classList.add("poll-results");
     renderResults(sheet);
-    dismissOnBackdrop(sheet);
-    sheet.onclose = () => { state.sheet = undefined; sheet.remove(); };
-    app.append(sheet);
+    sheet.onclose = () => { state.sheet = undefined; };
     sheet.showModal();
   },null,"poll-results-button");
   const footer = el("div","row poll-footer",results);
@@ -151,8 +161,8 @@ export function pollCard(message,state,user,person,submit) {
         bar.animate([{transform:"scaleX("+prior+")"},{transform:bar.style.transform}],{duration:210,easing:"ease-out"});
       state.shares[i] = share;
     });
-    vote.disabled = locked || choices.join() === mine.join();
-    vote.textContent = mine.length ? choices.length ? "Update vote" : "Retract vote" : "Vote";
+    vote.disabled = locked || !choices.length;
+    vote.textContent = mine.length ? "Retract vote" : "Vote";
     results.textContent = visible ? voters.length + (voters.length === 1 ? " voter" : " voters") + " · Results" : "View results";
   }
   update();

@@ -453,6 +453,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       check(Array.isArray(choices) && choices.length <= (poll.multiple ? poll.answers.length : 1) &&
         new Set(choices).size === choices.length &&
         choices.every(i => Number.isInteger(i) && i >= 0 && i < poll.answers.length), "Invalid vote.");
+      check(!choices.length || !poll.votes[me], "Retract your vote before voting again.");
       if (choices.length) poll.votes[me] = {name,choices};
       else delete poll.votes[me];
     }

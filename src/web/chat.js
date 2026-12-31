@@ -20,6 +20,7 @@ import { pickHuddle } from "./topics.js";
 import { isTopicArchived, getNextTopicArchiveTime } from "../features/topics/topicArchive.js";
 import { onDataUpdate, request } from "../services/pocketbase.js";
 import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
+import { memberOverview } from "./memberOverview.js";
 import { createPoll, pollCard, withVote } from "./polls.js";
 import { openEmojiPicker } from "./emojiPicker.js";
 import { openGifPicker } from "./gifPicker.js";
@@ -639,43 +640,15 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   async function showReactionOverview(message) {
     const entries = await messages.reactionOverview(id, message.id);
     if (signal.aborted) return;
-    const sheet = el("dialog", "bottom-sheet reaction-overview");
-    sheet.setAttribute("aria-label", "Reaction overview");
+    const sheet = memberOverview("Reaction overview","No reactions");
     const summary = new Map();
-    for (const entry of entries) {
-      const item = summary.get(entry.emoji) || { count: 0, mine: false };
-      item.count++;
-      item.mine ||= entry.mine;
-      summary.set(entry.emoji, item);
+    for (const {emoji,member,mine} of entries) {
+      if (!summary.has(emoji)) summary.set(emoji,{label:emoji,members:[],mine:false});
+      const group = summary.get(emoji);
+      group.members.push(member);
+      group.mine ||= mine;
     }
-    const counts = el("div", "reaction-overview-summary");
-    const list = el("div", "reaction-overview-list");
-    let selectedEmoji = null;
-    function drawMembers() {
-      list.replaceChildren();
-      for (const entry of entries) {
-        if (selectedEmoji && entry.emoji !== selectedEmoji) continue;
-        list.append(el("div", "row reaction-member", avatar(entry.member), el("span", "grow", getConnectionDisplayName(entry.member)), el("span", "reaction-member-emoji", entry.emoji)));
-      }
-      if (!entries.length) list.append(el("p", "center", "No reactions"));
-    }
-    for (const [emoji, item] of summary) {
-      const card = button("", () => {
-        selectedEmoji = selectedEmoji === emoji ? null : emoji;
-        for (const child of counts.children) child.setAttribute("aria-pressed", String(child.dataset.emoji === selectedEmoji));
-        drawMembers();
-      }, null, "reaction-overview-total");
-      card.dataset.emoji = emoji;
-      card.setAttribute("aria-label", `${emoji}, ${item.count} reactions`);
-      card.setAttribute("aria-pressed", "false");
-      card.append(emoji, el("span", item.mine ? "reaction-count-mine" : "", String(item.count)));
-      counts.append(card);
-    }
-    drawMembers();
-    sheet.append(el("div", "sheet-handle"), counts, el("hr", "reaction-overview-divider"), list);
-    sheet.onclose = () => sheet.remove();
-    dismissOnBackdrop(sheet);
-    app.append(sheet);
+    sheet.updateGroups([...summary.values()]);
     sheet.showModal();
   }
 

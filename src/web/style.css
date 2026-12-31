@@ -515,18 +515,28 @@ main:has(.chat) {
 .poll-shortcuts { display: flex; max-width: 55%; overflow-x: auto; }
 .poll-shortcuts .tool { flex: none; color: var(--muted-medium); }
 .poll-shortcuts .unvoted { color: var(--on-accent); background: var(--accent); }
-.poll-form {
-  width: min(100%, 512px);
-  padding: 12px 16px 32px;
-  margin-inline: auto;
-  overflow-y: auto;
-  grid-template-columns: minmax(0, 1fr);
+.poll-editor > .app-bar { position: relative; box-shadow: 0 4px 8px -4px #0007; }
+.poll-body { flex: 1; overflow-y: auto; background: var(--surface); padding: 16px var(--page-inset) 24px; }
+.poll-form { max-width: 480px; margin-inline: auto; grid-template-columns: minmax(0, 1fr); }
+.poll-form textarea { field-sizing: content; border-radius: 12px; min-height: 48px; line-height: 24px; resize: none; overflow-y: auto; }
+.poll-multiple { min-height: 56px; justify-content: space-between; cursor: pointer; font-size: 1rem; font-weight: 400; }
+.poll-multiple input {
+  appearance: none; flex: none; position: relative; width: 18px; height: 18px;
+  margin: 0 13px; padding: 0; border-radius: 3px; border: 2px solid var(--muted-light);
+  background: transparent; cursor: pointer;
 }
-.poll-form textarea, .poll-input { background: var(--surface); border-radius: 16px; }
-.poll-form input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--primary); }
-.poll-form label.row { min-height: 44px; cursor: pointer; }
+.poll-multiple input:checked { background: var(--primary); border-color: var(--primary); }
+.poll-multiple input:checked::after {
+  content: ""; position: absolute; top: 0; left: 4px; width: 5px; height: 10px;
+  border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.poll-multiple input::before {
+  content: ""; position: absolute; inset: -13px; border-radius: 50%; background: var(--primary); opacity: 0;
+}
+.poll-multiple:is(:hover,:focus-within) input::before { opacity: .08; }
+.poll-multiple:active input::before { opacity: .16; }
 .poll-inputs { display: grid; gap: 8px; }
-.poll-input { gap: 0; }
+.poll-input { gap: 0; background: var(--panel); border-radius: 12px; }
 .poll-input input { padding-inline: 4px; background: transparent; }
 .poll-input button[hidden] { display: none; }
 .poll-card {
@@ -550,7 +560,7 @@ main:has(.chat) {
 .poll-footer { flex-wrap: wrap; justify-content: space-between; margin: 4px 0 -6px; }
 .poll-results-button { padding: 0; font-size: .8rem; }
 .poll-results { overflow-wrap: anywhere; }
-.poll-results > strong { display: block; margin: 16px 0 4px; }
+.poll-results h2 { margin: 16px 0 8px; }
 dialog.huddle-picker {
   width: 100%;
   max-width: none;
@@ -954,14 +964,15 @@ dialog:is(.canvas-editor, .poll-editor) {
 .reaction-chip { min-width: 44px; min-height: 32px; padding: 0 8px; gap: 2px; border: 2px solid transparent; border-radius: 12px; background: var(--panel); color: #d3d3d3; font-size: 0.9rem; }
 .reaction-chip[aria-pressed="true"] { border-color: var(--muted-dark); color: var(--primary); }
 .reaction-chip:hover { filter: brightness(1.1); }
-.reaction-overview-summary { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
-.reaction-overview-total { min-height: 48px; padding: 6px 14px; border-radius: 12px; background: var(--sheet-card); color: #d3d3d3; font-size: 1.1rem; white-space: nowrap; }
+.reaction-overview .sheet-handle:focus { outline: none; }
+.reaction-overview-summary { display: flex; overflow-x: auto; overscroll-behavior-x: contain; gap: 8px; padding: 8px 0; }
+.reaction-overview-total { flex: none; min-height: 48px; padding: 6px 14px; border-radius: 12px; background: var(--sheet-card); color: #d3d3d3; font-size: 1.1rem; white-space: nowrap; }
 .reaction-overview-total[aria-pressed="true"] { background: var(--accent); }
 .reaction-count-mine { color: var(--primary); }
 .reaction-overview-divider { border: 0; border-top: 1px solid var(--panel); margin: 8px 0; }
 .reaction-member { min-height: 48px; padding: 4px 8px; }
 .reaction-member .avatar { width: 32px; height: 32px; }
-.reaction-member-emoji { margin-left: auto; font-size: 1.1rem; }
+.reaction-member-label { margin-left: auto; max-width: 55%; overflow-wrap: anywhere; text-align: right; font-size: 1.1rem; }
 .reply-preview { display: flex; align-items: center; gap: 4px; max-width: 85%; min-width: 0; min-height: 28px; padding: 0 8px; color: var(--muted-light); font-size: 0.8rem; font-weight: 400; text-align: left;}
 .message-entry .reply-preview { max-width: 100%; padding-inline: 0; }
 .reply-preview strong { flex: none; color: var(--ink); }
@@ -1300,6 +1311,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 #error { bottom: calc(16px + var(--safe-bottom)); }
 [data-native] .viewer-controls { padding: calc(8px + var(--safe-top)) max(12px, var(--safe-side)) 12px; }
 [data-native] .media-stage video { max-height: calc(100dvh - 2 * var(--safe-bottom)); }
-[data-native] dialog:is(.canvas-editor, .poll-editor) { padding: var(--safe-top) var(--safe-side) var(--safe-bottom); }
+[data-native] dialog.canvas-editor { padding: var(--safe-top) var(--safe-side) var(--safe-bottom); }
+[data-native] dialog.poll-editor { padding-block: var(--safe-top) var(--safe-bottom); }
 [data-native] .canvas-writing { padding: var(--safe-top) var(--safe-side) 0; }
 [data-native] .canvas-writing .canvas-color-tools { padding-bottom: calc(8px + var(--safe-bottom)); }
