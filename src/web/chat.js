@@ -10,6 +10,7 @@ import {
   formatMessageTimestamp,
   getMessageDayKey,
 } from "../features/messages/messageDates.js";
+import { pollShortcutTarget } from "../features/messages/pollShortcut.js";
 import { openingMedia } from "../features/messages/openingMedia.js";
 import { groupMessages, groupGalleries } from "../features/messages/messageGrouping.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
@@ -108,7 +109,21 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   context.addEventListener("pointerdown", (event) => {
     if (document.activeElement === text) event.preventDefault();
   });
-  const pin = el("div", "pin");
+  const titleText = el("span","");
+  const settings = button(titleText,() => go("/topics/" + id + "/settings"),null,"chat-title");
+  settings.append(icon("chevron_right"));
+  settings.title = "Huddle settings";
+  function updateTitle(title) {
+    titleText.textContent = title;
+    settings.ariaLabel = title + " · Huddle settings";
+  }
+  updateTitle(topic.title);
+  const pin = tool("Pinned message","push_pin",() => jump(pinned));
+  pin.hidden = true;
+  let pollTarget;
+  const pollShortcut = tool("Poll",huddleIcon("vote"),() => jump(pollTarget.id));
+  pollShortcut.classList.add("poll-shortcut");
+  pollShortcut.hidden = true;
   let reply,
     highlightedMessageId,
     actionMessageId,
@@ -759,29 +774,16 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }
 
   function renderPins(byId) {
-    const active = new Map(topic.activePolls?.map(p => [p.id,p]));
-    for (const m of byId.values()) {
-      if (m.isDeleted || m.poll?.ended) active.delete(m.id);
-      else if (m.poll && !m.status) active.set(m.id,{id:m.id,question:m.body,voted:!!m.poll.votes[user.id]});
-    }
-    pin.replaceChildren();
+    pin.hidden = !pinned;
     if (pinned) {
-      const label = byId.has(pinned) ? messageLabel(byId.get(pinned)) : "Pinned message";
-      pin.append(button(el("span","",label),() => jump(pinned),"push_pin","pin-label"));
+      const label = byId.has(pinned) ? "Pinned message · " + messageLabel(byId.get(pinned)) : "Pinned message";
+      pin.title = pin.ariaLabel = label;
     }
-    if (active.size) {
-      const shortcuts = el("div","poll-shortcuts");
-      for (const poll of active.values()) {
-        const title = poll.question + (poll.voted ? " · Voted" : " · Not voted");
-        const shortcut = tool(title,huddleIcon("vote"),() => jump(poll.id));
-        if (!poll.voted) {
-          const badge = el("span","count","1");
-          badge.ariaHidden = "true";
-          shortcut.append(badge);
-        }
-        shortcuts.append(shortcut);
-      }
-      pin.append(shortcuts);
+    pollTarget = pollShortcutTarget(topic.activePolls,byId,user.id);
+    pollShortcut.hidden = !pollTarget;
+    if (pollTarget) {
+      pollShortcut.title = pollShortcut.ariaLabel = pollTarget.question + (pollTarget.voted ? " · Voted" : " · Not voted");
+      pollShortcut.classList.toggle("unvoted",!pollTarget.voted);
     }
   }
   function renderPage(sourcePage, older = false) {
@@ -1099,12 +1101,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     el(
       "section",
       "chat",
-      header(
-        topic.title,
-        back,
-        tool("Settings", "settings", () => go("/topics/" + id + "/settings")),
-      ),
-      pin,
+      header(settings,back,pin,pollShortcut),
       el("div", "thread-container", thread, scrollBottom),
       tray,
       el("div", "row composer", el("div", "composer-field", context, text, attach, draftPreview.toggle, menu), composerAction),
@@ -1169,8 +1166,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       if (!pendingPin) pinned = current.pinnedMessageId;
       Object.assign(topic, current);
       if (pinsChanged) renderPage(lastPage);
-      const heading = app.querySelector("h1");
-      if (heading) heading.textContent = current.title;
+      updateTitle(current.title);
     }
     const stopCache = onDataUpdate((action, body) => {
       if (action === "topic" && body.topicId === id) {
