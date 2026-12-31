@@ -98,7 +98,8 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   const pendingEdits = new Map();
   const pollStates = new Map();
   const pendingPolls = new Map();
-  let pendingPin = false;
+  const pendingPins = new Map();
+  let pins = [], pinSheet;
   const draft = await messages.getDraft(id);
   if (signal.aborted) return;
   const attachFiles = files => addMedia(files, id, selected, drawTray, signal);
@@ -118,7 +119,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     settings.ariaLabel = title + " · Huddle settings";
   }
   updateTitle(topic.title);
-  const pin = tool("Pinned message","push_pin",() => jump(pinned));
+  const pin = tool("Pinned message","push_pin",openPins);
   pin.hidden = true;
   let pollTarget;
   const pollShortcut = tool("Poll",huddleIcon("vote"),() => jump(pollTarget.id));
@@ -127,7 +128,6 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   let reply,
     highlightedMessageId,
     actionMessageId,
-    pinned = topic.pinnedMessageId,
     initialUnreadId,
     version = 0,
     limit = chatPageSize,
@@ -519,16 +519,25 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       field.focus();
       field.select();
     });
-    if (!m.poll) action(pinned === m.id ? "Unpin" : "Pin", "push_pin", async () => {
-      const next = pinned === m.id ? undefined : m.id;
-      const previous = pinned;
-      pinned = next;
-      pendingPin = true;
-      renderPage(lastPage);
-      try { await topics.setPinnedMessage(id, next); }
-      catch (error) { pinned = previous; report(error); }
-      finally { pendingPin = false; if (!signal.aborted) load().catch(report); }
-    });
+    if (!m.poll) {
+      const isPinned = pins.some(item => item.id === m.id);
+      action(isPinned ? "Unpin" : "Pin","push_pin",async () => {
+        if (pendingPins.has(m.id)) return;
+        pendingPins.set(m.id,!isPinned);
+        renderPage(lastPage);
+        try {
+          const result = await topics.setPinnedMessage(id,m.id,!isPinned);
+          topic.pinnedMessages = result.pinnedMessages;
+        } catch (error) { report(error); }
+        finally {
+          pendingPins.delete(m.id);
+          if (!signal.aborted) {
+            renderPage(lastPage);
+            load().catch(report);
+          }
+        }
+      });
+    }
     if (m.authorId === user.id) {
       if (m.poll && !m.poll.ended) action("End poll",huddleIcon("vote"),async () => {
         if (await confirmDialog("End poll?","Everyone will see the final results. Voting cannot be reopened.","End poll"))
@@ -582,7 +591,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     entry.addEventListener("contextmenu", (event) => {
       if (isControl(event)) return;
       event.preventDefault(); cancel();
-      if (!opened) { opened = true; actions(message); }
+      if (!opened || actionMessageId !== message.id) { opened = true; actions(message); }
     });
     entry.addEventListener("click", (event) => {
       if (isControl(event)) return;
@@ -773,12 +782,52 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     }
   }
 
+  function openPins() {
+    if (pins.length === 1) return jump(pins[0].id);
+    if (!pins.length) return;
+    const sheet = el("dialog","bottom-sheet pinned-messages");
+    pinSheet = sheet;
+    sheet.ariaLabel = "Pinned messages";
+    sheet.append(el("div","sheet-handle"),el("h2","","Pinned messages"),el("div","huddle-group"));
+    drawPinList();
+    dismissOnBackdrop(sheet);
+    sheet.onclose = () => { if (pinSheet === sheet) pinSheet = undefined; sheet.remove(); };
+    app.append(sheet);
+    sheet.showModal();
+  }
+
+  function drawPinList() {
+    if (!pins.length) return pinSheet.close();
+    const sheet = pinSheet;
+    const cards = pins.map(message => {
+      const author = message.authorId === user.id ? user : people.get(message.authorId) ||
+        {id:message.authorId,displayName:message.authorName};
+      const excerpt = message.attachment && !message.body && !message.hasCanvas && !message.expiredAsset
+        ? message.attachment : messageLabel(message);
+      const info = el("span","grow",el("span","row",
+        el("strong","grow",getConnectionDisplayName(author)),
+        el("small","",formatMessageDay(message.createdAt))),el("span","pin-excerpt",excerpt));
+      const card = button("",() => {
+        sheet.close();
+        return jump(message.id);
+      },null,"item sheet-action");
+      card.append(avatar(author),info,icon("chevron_right"));
+      return card;
+    });
+    sheet.querySelector(".huddle-group").replaceChildren(...cards);
+  }
+
   function renderPins(byId) {
-    pin.hidden = !pinned;
-    if (pinned) {
-      const label = byId.has(pinned) ? "Pinned message · " + messageLabel(byId.get(pinned)) : "Pinned message";
-      pin.title = pin.ariaLabel = label;
+    const saved = topic.pinnedMessages ?? (topic.pinnedMessageId ? [{id:topic.pinnedMessageId}] : []);
+    pins = saved.filter(item => pendingPins.get(item.id) !== false && !byId.get(item.id)?.isDeleted)
+      .map(item => byId.get(item.id) ?? item);
+    for (const [key,adding] of pendingPins) {
+      const message = byId.get(key);
+      if (adding && message && !message.isDeleted && !pins.some(item => item.id === key)) pins.unshift(message);
     }
+    pin.hidden = !pins.length;
+    pin.title = pin.ariaLabel = pins.length > 1 ? "Pinned messages · " + pins.length : "Pinned message";
+    if (pinSheet?.open) drawPinList();
     pollTarget = pollShortcutTarget(topic.activePolls,byId,user.id);
     pollShortcut.hidden = !pollTarget;
     if (pollTarget) {
@@ -1161,9 +1210,9 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     function applyTopicUpdate(current) {
       if (signal.aborted) return;
       if (!current) return go("/", true);
-      const pinsChanged = (!pendingPin && pinned !== current.pinnedMessageId) ||
+      const pinsChanged = topic.pinnedMessageId !== current.pinnedMessageId ||
+        JSON.stringify(topic.pinnedMessages) !== JSON.stringify(current.pinnedMessages) ||
         JSON.stringify(topic.activePolls) !== JSON.stringify(current.activePolls);
-      if (!pendingPin) pinned = current.pinnedMessageId;
       Object.assign(topic, current);
       if (pinsChanged) renderPage(lastPage);
       updateTitle(current.title);

@@ -125,7 +125,15 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     const prior = membership(topic, person);
     save("memberships", prior, { topic, person, status, pinned: false });
   }
-  function describe(h, m, polls) {
+  function pinnedMessages(topic, pins) {
+    return (pins ?? rows("messages","topic={:topic} && pinSequence>0",{topic},"-pinSequence")).map(row => ({
+      id:row.id, authorId:row.getString("author"), authorName:row.getString("authorName"),
+      createdAt:row.getString("stamp"), body:row.getString("body").slice(0,256),
+      hasCanvas:!!row.getString("canvasData"), expiredAsset:row.getString("expiredAsset"),
+      attachment:row.getString("giphyIds") ? "GIF" : row.getString("linkedTopics") ? "Huddle link" : "Attachment",
+    }));
+  }
+  function describe(h, m, polls, pins) {
     const active = m.getString("status") === "active";
     const topic = h.id;
     const latestMessage = active ? rows("messages", "topic={:topic} && activity='' && deleted=''", { topic }, "-seq", 1)[0] : null;
@@ -156,6 +164,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       isPinned: m.getBool("pinned"),
       notificationOverride: m.getString("notificationOverride") || null,
       pinnedMessageId: active ? h.getString("pinnedMessage") : "",
+      pinnedMessages: active && h.getString("pinnedMessage") ? pinnedMessages(topic,pins) : [],
       unreadCount,
     };
   }
@@ -170,7 +179,10 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     const memberships = rows("memberships", "person={:me} && status={:status}", { me, status });
     const ids = memberships.map(m => m.getString("topic"));
     const polls = status === "active" ? groupRelated("messages","topic",ids,"-seq","pollOpen=true") : new Map();
-    return memberships.map((m,i) => describe(db.findRecordById("huddles",ids[i]),m,polls.get(ids[i]) || []));
+    const huddles = ids.map(id => db.findRecordById("huddles",id));
+    const pinnedTopics = status === "active" ? huddles.filter(h => h.getString("pinnedMessage")).map(h => h.id) : [];
+    const pins = groupRelated("messages","topic",pinnedTopics,"-pinSequence","pinSequence>0");
+    return memberships.map((m,i) => describe(huddles[i],m,polls.get(ids[i]) || [],pins.get(ids[i]) || []));
   }
 
   const creating = action === "create-topic";
@@ -642,22 +654,20 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     return message(row);
   }
   if (action === "pin-message") {
-    let id = text(input.messageId);
-    if (id) {
-      const target = interactionTarget(id);
-      id = target.id;
-      check(
-        !target.getString("deleted") && !target.getString("activity") && !target.getString("pollData"),
-        "Cannot pin this message.",
-      );
-    }
-    h.set("pinnedMessage", id);
-    activity(
-      id ? "message_pinned" : "message_unpinned",
-      id ? "pinned a message" : "unpinned a message",
-    );
+    // Older clients omit the ID to unpin the most recent message.
+    const id = text(input.messageId);
+    const pin = !!id && input.pinned !== false;
+    const target = interactionTarget(id || h.getString("pinnedMessage"));
+    check(!target.getString("deleted") && !target.getString("activity") && !target.getString("pollData"),
+      "Cannot pin this message.");
+    if (pin === !!target.getInt("pinSequence")) return {pinnedMessages:pinnedMessages(topic)};
+    target.set("pinSequence",pin ? h.getInt("sequence")+1 : 0);
+    db.save(target);
+    const pins = pinnedMessages(topic);
+    h.set("pinnedMessage",pins[0]?.id || "");
+    activity(pin ? "message_pinned" : "message_unpinned",pin ? "pinned a message" : "unpinned a message");
     notify();
-    return;
+    return {pinnedMessages:pins};
   }
   if (action === "edit" || action === "delete-message") {
     const row = interactionTarget(text(input.messageId));
@@ -700,9 +710,11 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       row.set("deleted", now());
       for (const file of rows("media", "message={:id}", {id:row.id})) db.delete(file);
       for (const reaction of rows("message_reactions", "message={:id}", { id: row.id })) db.delete(reaction);
-      if (h.getString("pinnedMessage") === row.id) h.set("pinnedMessage", "");
+      row.set("pinSequence",0);
     }
     db.save(row);
+    if (action === "delete-message" && h.getString("pinnedMessage") === row.id)
+      h.set("pinnedMessage",pinnedMessages(topic)[0]?.id || "");
     notify();
     return message(row);
   }
