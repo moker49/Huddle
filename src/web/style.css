@@ -512,9 +512,10 @@ main:has(.chat) {
 .pin button { color: var(--muted-light); }
 .pin-label { min-width: 0; flex: 1; justify-content: flex-start; padding: 0 8px; }
 .pin-label span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.poll-shortcuts { display: flex; max-width: 55%; overflow-x: auto; }
-.poll-shortcuts .tool { flex: none; color: var(--muted-medium); }
-.poll-shortcuts .unvoted { color: var(--on-accent); background: var(--accent); }
+.poll-shortcuts { display: flex; margin-inline-start: auto; overflow-x: auto; }
+.pin-label + .poll-shortcuts { max-width: 55%; }
+.poll-shortcuts .tool { position: relative; flex: none; color: var(--muted-medium); }
+.poll-shortcuts .count { position: absolute; top: 2px; right: 2px; }
 .poll-editor > .app-bar { position: relative; box-shadow: 0 4px 8px -4px #0007; }
 .poll-body { flex: 1; overflow-y: auto; background: var(--surface); padding: 16px var(--page-inset) 24px; }
 .poll-form { max-width: 480px; margin-inline: auto; grid-template-columns: minmax(0, 1fr); }
@@ -553,8 +554,13 @@ main:has(.chat) {
 }
 .poll-option:disabled { opacity: 1; }
 .poll-fill { position: absolute; inset: 0; z-index: -1; transform-origin: left; background: var(--muted-dark); }
-.poll-option[aria-pressed="true"] { color: var(--on-accent); box-shadow: inset 0 0 0 2px var(--primary); }
-.poll-option[aria-pressed="true"] .poll-fill { background: var(--accent); inset: 2px; border-radius: 10px; }
+.poll-option[aria-pressed="true"] { color: var(--on-accent); }
+.poll-option[aria-pressed="true"] .poll-fill { background: var(--accent); }
+/* Keep the selection outline above the bar, independent of its animated width. */
+.poll-option[aria-pressed="true"]::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  border: 1.5px solid var(--primary); border-radius: inherit; opacity: .5;
+}
 .poll-mark { display: flex; }
 .poll-count { font-variant-numeric: tabular-nums; }
 .poll-footer { flex-wrap: wrap; justify-content: space-between; margin: 4px 0 -6px; }

@@ -764,19 +764,21 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       if (m.isDeleted || m.poll?.ended) active.delete(m.id);
       else if (m.poll && !m.status) active.set(m.id,{id:m.id,question:m.body,voted:!!m.poll.votes[user.id]});
     }
-    const polls = [...active.values()];
     pin.replaceChildren();
-    if (!pinned && !polls.length) return;
-    const first = polls[0];
-    const label = pinned ? byId.has(pinned) ? messageLabel(byId.get(pinned)) : "Pinned message" : first.question;
-    const target = pinned || first.id;
-    pin.append(button(el("span","",label),() => jump(target),"push_pin","pin-label"));
-    if (polls.length) {
+    if (pinned) {
+      const label = byId.has(pinned) ? messageLabel(byId.get(pinned)) : "Pinned message";
+      pin.append(button(el("span","",label),() => jump(pinned),"push_pin","pin-label"));
+    }
+    if (active.size) {
       const shortcuts = el("div","poll-shortcuts");
-      for (const poll of polls) {
+      for (const poll of active.values()) {
         const title = poll.question + (poll.voted ? " · Voted" : " · Not voted");
         const shortcut = tool(title,huddleIcon("vote"),() => jump(poll.id));
-        shortcut.classList.toggle("unvoted",!poll.voted);
+        if (!poll.voted) {
+          const badge = el("span","count","1");
+          badge.ariaHidden = "true";
+          shortcut.append(badge);
+        }
         shortcuts.append(shortcut);
       }
       pin.append(shortcuts);
