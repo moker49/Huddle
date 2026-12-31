@@ -257,7 +257,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   function fileCard(file, pending) {
     const size = fileSizeLabel(file.size);
     const card = button("", async () => {
-      if (await confirmDialog("Download file?", file.name + " (" + size + ")", "Download")) {
+      if (await confirmDialog("Download file?", file.name + "\n" + size, "Download")) {
         await downloadFile(file);
       }
     }, null, "item huddle-link");
