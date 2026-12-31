@@ -7,6 +7,12 @@ function media(id, props = {}) {
 }
 const candidates = messages => openingMedia(messages, 800, 400).map(item => item.id);
 
+test("warm saved web snapshots with visible media, excluding pending and deleted cards", () => {
+  const card = {id:"message",topicId:"topic",linkPreview:"snapshot"};
+  assert.deepEqual(openingMedia([card,{...card,previewPending:true},{...card,isDeleted:true}],800,400),
+    [{type:"web-preview",...card}]);
+});
+
 test("caught-up chats prioritize the newest visible media", () => {
   assert.deepEqual(candidates([media("old"), media("middle"), media("new")]), ["new", "middle"]);
 });

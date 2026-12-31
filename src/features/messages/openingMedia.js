@@ -16,6 +16,8 @@ export function openingMedia(messages, height, width) {
         if (row.canvas) {
           if (row.canvasPreview) items.push(row.canvasPreview);
         } else {
+          if (row.linkPreview && !row.previewPending)
+            items.push({type:"web-preview",id:row.id,topicId:row.topicId,linkPreview:row.linkPreview});
           // A large gallery can span many screens. Include a spare row for layout differences.
           const limit = 3 * (Math.ceil(remaining / (galleryWidth / 3)) + 1);
           items.push(...(step < 0 ? media.reverse() : media).slice(0, limit));
@@ -25,6 +27,7 @@ export function openingMedia(messages, height, width) {
       remaining -= 42;
       if (!row.canvas) remaining -= Math.floor((row.body?.length || 0) / 40) * 22;
       if (row.isDeleted) continue;
+      if (!row.canvas && row.linkPreview) remaining -= 80;
       if (row.canvas) {
         const preview = row.canvasPreview;
         remaining -= preview ? Math.min(height * 0.55, Math.min(galleryWidth, preview.width) * preview.height / preview.width)

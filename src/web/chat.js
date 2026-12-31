@@ -1,5 +1,5 @@
-import { downloadFile, fileSizeLabel, addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, cachedThumbnail, prefetchThumbnail, rememberSticker } from "./media.js";
-import { composerPreview, messageLinks } from "./linkPreview.js";
+import { downloadFile, fileSizeLabel, addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, cachedThumbnail, prefetchThumbnail as prefetchMedia, rememberSticker } from "./media.js";
+import { composerPreview, messageLinks, prefetchLinkPreview } from "./linkPreview.js";
 import { webLinks } from "../features/messages/webLinks.js";
 import { createComposer, composerText } from "./composer.js";
 import { onKeyboardImage } from "./native.js";
@@ -31,7 +31,10 @@ import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, 
 
 const outbox = createOptimisticOutbox((input) => messages.createMessage(input));
 
-export { prefetchThumbnail };
+export function prefetchThumbnail(item,current) {
+  if (item.type === "web-preview") return prefetchLinkPreview(item);
+  return prefetchMedia(item,current);
+}
 
 export function chatThumbnails(topicId) {
   const page = messages.cachedChatMessages(topicId);
@@ -93,7 +96,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   if (signal.aborted) return;
   const attachFiles = files => addMedia(files, id, selected, drawTray, signal);
   const text = createComposer(draft, attachFiles, report);
-  const draftPreview = composerPreview(text,signal,user.id + ":" + id);
+  const draftPreview = composerPreview(text,signal,user.id,id);
   const context = el("div", "row composer-reply");
   context.hidden = true;
   context.addEventListener("pointerdown", (event) => {

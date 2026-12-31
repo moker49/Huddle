@@ -1,6 +1,47 @@
 // Loaded by the loopback Node service, outside PocketBase's transaction and JS runtime.
 const dns = require("node:dns").promises;
 const net = require("node:net");
+const sharp = require("sharp");
+const maxSourceBytes = 16 * 1024 * 1024;
+const maxThumbnailBytes = 30 * 1024;
+const imageTypes = ["image/jpeg","image/png","image/webp","image/gif"];
+
+// These are untrusted remote files. Only enable raster decoders for supported buffers.
+sharp.block({operation:["VipsForeignLoad"]});
+sharp.unblock({operation:["VipsForeignLoadJpegBuffer","VipsForeignLoadPngBuffer",
+  "VipsForeignLoadWebpBuffer","VipsForeignLoadNsgifBuffer"]});
+
+async function thumbnail(source) {
+  if (source.length > maxSourceBytes) throw Error("Source image too large");
+  const {data,info} = await sharp(source,{limitInputPixels:48_000_000,pages:1})
+    .autoOrient().resize(320,320,{fit:"inside",withoutEnlargement:true})
+    .timeout({seconds:2}).raw().toBuffer({resolveWithObject:true});
+  // Decode once. Only high-detail images need another encoding pass.
+  for (const [size,quality] of [[320,78],[320,58],[240,55],[176,45],[128,42]]) {
+    const result = await sharp(data,{raw:{width:info.width,height:info.height,channels:info.channels}})
+      .resize(size,size,{fit:"inside",withoutEnlargement:true})
+      .webp({quality,alphaQuality:75,effort:3}).toBuffer();
+    if (result.length <= maxThumbnailBytes) return "data:image/webp;base64," + result.toString("base64");
+  }
+  throw Error("Thumbnail too large");
+}
+
+// Bound simultaneous source downloads and decodes independently of HTML requests.
+const slots = [Promise.resolve(),Promise.resolve()];
+let nextSlot = 0;
+function fetchThumbnail(url) {
+  const signal = AbortSignal.timeout(5500);
+  const slot = nextSlot;
+  nextSlot = (nextSlot+1) % slots.length;
+  const job = slots[slot].then(async () => {
+    signal.throwIfAborted();
+    const source = await read(url,signal,true);
+    signal.throwIfAborted();
+    return thumbnail(source);
+  });
+  slots[slot] = job.catch(() => {});
+  return job;
+}
 
 function publicAddress(address) {
   if (!net.isIPv4(address)) return false;
@@ -32,28 +73,30 @@ async function read(url, signal, image = false, redirects = 3) {
     transport.get(url, {
       signal, agent: false, family: 4, autoSelectFamily: false,
       lookup: (_, options, cb) => cb(null, address, 4),
-      headers: { "User-Agent":"HuddleLinkPreview/1.0", Accept: image ? "image/jpeg,image/png,image/webp" : "text/html" },
+      headers: { "User-Agent":"HuddleLinkPreview/1.0", Accept: image ? imageTypes.join(",") : "text/html" },
     }, resolve).on("error", reject);
   });
   try {
     if (redirects && [301,302,303,307,308].includes(res.statusCode) && res.headers.location)
       return read(pageUrl(res.headers.location, url), signal, image, redirects-1);
     const type = res.headers["content-type"]?.split(";")[0].trim().toLowerCase();
-    if (res.statusCode !== 200 || (image ? !["image/jpeg","image/png","image/webp"].includes(type) : type !== "text/html"))
+    if (res.statusCode !== 200 || (image ? !imageTypes.includes(type) : type !== "text/html"))
       throw Error("Unsupported response");
+    const limit = image ? maxSourceBytes : 384 * 1024;
+    if (image && Number(res.headers["content-length"]) > limit) throw Error("Source image too large");
     const chunks = [];
     let size = 0;
     for await (const chunk of res) {
       size += chunk.length;
-      if (size > 384 * 1024) {
-        if (image) throw Error("Large thumbnail");
+      if (size > limit) {
+        if (image) throw Error("Source image too large");
         break;
       }
       chunks.push(chunk);
       if (!image && /<\/head>/i.test(chunk.toString())) break;
     }
     const data = Buffer.concat(chunks);
-    return image ? "data:" + type + ";base64," + data.toString("base64") : { html: data.toString(), url };
+    return image ? data : { html: data.toString(), url };
   } finally { res.destroy(); }
 }
 
@@ -89,39 +132,29 @@ async function generate(url) {
   const page = await read(url, AbortSignal.timeout(4000));
   const data = metadata(page.html);
   if (data?.image) {
-    try { data.image = await read(pageUrl(data.image,page.url), AbortSignal.timeout(2200), true); }
+    try { data.image = await fetchThumbnail(pageUrl(data.image,page.url)); }
     catch { delete data.image; }
   }
   return data;
 }
 
-function previewCache(load = generate) {
-  const cache = new Map(), pending = new Map(), users = new Map();
+function previewGenerator(load = generate) {
+  const users = new Map();
+  let active = 0;
   return async (input, user) => {
     const url = pageUrl(input);
-    const key = url.href;
-    const hit = cache.get(key);
-    if (hit?.until > Date.now()) return hit.value;
-    if (pending.has(key)) return pending.get(key);
     const minute = Math.floor(Date.now() / 60000);
     const count = users.get(user);
-    if (pending.size >= 12 || (count?.minute === minute && count.n >= 30)) return null;
+    if (active >= 12 || (count?.minute === minute && count.n >= 30)) return null;
     if (users.size >= 2048) users.delete(users.keys().next().value);
     users.set(user,{minute, n:count?.minute === minute ? count.n+1 : 1});
-    const task = load(url).catch(() => null).then(value => {
-      pending.delete(key);
-      // Successful responses live in PocketBase's shared storage budget.
-      if (!value) {
-        if (cache.size >= 128) cache.delete(cache.keys().next().value);
-        cache.set(key,{value:null, until:Date.now()+60000});
-      }
-      return value;
-    });
-    pending.set(key,task);
-    return task;
+    active++;
+    try { return await load(url); }
+    catch { return null; }
+    finally { active--; }
   };
 }
-const preview = previewCache();
+const preview = previewGenerator();
 function handlePreview(req, res) {
   let body = '';
   req.setEncoding('utf8');
@@ -136,4 +169,4 @@ function handlePreview(req, res) {
     res.end(JSON.stringify({ preview:result }));
   });
 }
-module.exports = { handlePreview, previewCache, metadata, publicAddress, pageUrl };
+module.exports = { thumbnail, handlePreview, previewGenerator, metadata, publicAddress, pageUrl };

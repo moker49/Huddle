@@ -23,7 +23,7 @@ export function previewStore(load) {
     if (item?.expires > Date.now()) return item;
     entries.delete(key);
   }
-  function get(key, draft = false) {
+  function get(key, draft = false, input) {
     const prior = peek(key);
     if (prior) {
       if (!draft) prior.draft = false;
@@ -32,7 +32,11 @@ export function previewStore(load) {
     const controller = new AbortController();
     const item = { draft, controller, expires:Infinity };
     entries.set(key,item);
-    item.ready = load(key,controller.signal).catch(() => null).then(value => {
+    item.ready = load(key,controller.signal,input).catch(() => {
+      // A failed warmup must not mask a successful foreground read.
+      if (entries.get(key) === item) entries.delete(key);
+      return null;
+    }).then(value => {
       item.value = value || null;
       item.expires = Date.now() + (value ? 86400000 : 60000);
       if (entries.size > 64) {
@@ -49,5 +53,9 @@ export function previewStore(load) {
       item.controller.abort();
     }
   }
-  return { get, cancel, peek };
+  function clear() {
+    for (const item of entries.values()) item.controller.abort();
+    entries.clear();
+  }
+  return { get, cancel, peek, clear };
 }

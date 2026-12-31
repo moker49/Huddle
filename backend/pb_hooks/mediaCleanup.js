@@ -18,7 +18,7 @@ function setAsset(row) {
 
 function prune(tx) {
   const cutoff = new Date(Date.now()-86400000).toISOString();
-  tx.db().newQuery("DELETE FROM link_preview_cache WHERE stamp < {:cutoff}").bind({cutoff}).execute();
+  tx.db().newQuery("DELETE FROM link_preview_cache WHERE draft=1 AND stamp < {:cutoff}").bind({cutoff}).execute();
   for (const row of tx.findRecordsByFilter("media","message='' && stamp < {:cutoff}","stamp",500,0,{cutoff}))
     tx.delete(row);
 }
@@ -28,7 +28,7 @@ function prune(tx) {
 function oldest(tx, keep) {
   const rows = arrayOf(new DynamicModel({kind:"",id:"",stamp:"",bytes:0}));
   tx.db().newQuery(`
-    SELECT 'preview' AS kind, key AS id, stamp, bytes FROM link_preview_cache
+    SELECT 'preview' AS kind, key AS id, stamp, bytes FROM link_preview_cache WHERE bytes>0 AND key!={:keep}
     UNION ALL
     SELECT 'asset',id,assetStamp,assetBytes FROM messages
       WHERE assetBytes>0 AND id!={:keep} AND COALESCE(json_extract(NULLIF(canvasLease,''),'$.until'),0)<={:now}
@@ -58,6 +58,12 @@ function enforce(tx, keep = "-") {
       if (excess <= 0) break;
       excess -= item.bytes;
       if (item.kind === "preview") {
+        for (const row of tx.findRecordsByFilter("messages","previewId={:key}","",0,0,{key:item.id})) {
+          changed.add(row.getString("topic"));
+          row.set("previewId","");
+          row.set("linkPreview",false);
+          tx.save(row);
+        }
         tx.db().newQuery("DELETE FROM link_preview_cache WHERE key={:key}").bind({key:item.id}).execute();
         continue;
       }

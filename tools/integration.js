@@ -12,14 +12,14 @@ import { startBackend } from "./server.js";
 const dir = await mkdtemp(join(tmpdir(), "huddle-test-"));
 const server = await startBackend(18091, dir);
 const queuedPushes = [];
-let db;
+let db, previewFetches = 0;
 const push = createServer((req, res) => {
   let body = "";
   req.on("data", (chunk) => { body += chunk; });
   req.on("end", () => {
     if (req.url === "/preview") {
       res.setHeader("Content-Type","application/json");
-      return res.end(JSON.stringify({ preview:{ title:JSON.parse(body).url } }));
+      return res.end(JSON.stringify({ preview:{ title:JSON.parse(body).url,description:"version "+ ++previewFetches } }));
     }
     if (req.url === "/send") queuedPushes.push(JSON.parse(body));
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -89,10 +89,12 @@ try {
   await b.send("/api/push/subscribe", { method: "POST", body: subscription });
   await assert.rejects(a.send("/api/push/subscribe", { method: "POST", body: subscription }), { status: 403 });
   assert.deepEqual(await call(b, "notification-preferences"), { active: true, archived: false });
-  const previewOptions = { method:"POST", body:{url:"https://example.org/page"} };
+  const sender = (await call(a,"profile")).id;
+  const nextPreview = () => sender + ":" + crypto.randomUUID();
+  const previewOptions = { method:"POST", body:{url:"https://example.org/page",key:nextPreview()} };
   await assert.rejects(anon.send("/api/link-preview", previewOptions), { status:401 });
   assert.equal((await a.send("/api/link-preview", previewOptions)).preview.title, previewOptions.body.url);
-  const originalRequest = { topicId: topic.id, body: "Default active notifications https://example.org/page", linkPreview:true, clientRequestId: "test-retry-identifier" };
+  const originalRequest = { topicId: topic.id, body: "Default active notifications https://example.org/page", linkPreview:previewOptions.body.key, clientRequestId: "test-retry-identifier" };
   const original = await call(a, "send", originalRequest);
   const repeated = await call(a, "send", originalRequest);
   assert.equal(repeated.id, original.id);
@@ -100,12 +102,28 @@ try {
   assert.equal(queuedPushes.length, 1);
   assert.equal((await call(a, "messages", { topicId: topic.id })).filter((entry) => entry.client_request_id === originalRequest.clientRequestId).length, 1);
   assert.equal((await call(b, "messages", { topicId: topic.id })).find((entry) => entry.id === original.id).client_request_id, null);
-  assert.equal((await call(b, "messages", { topicId: topic.id })).find(entry => entry.id === original.id).linkPreview,true);
+  assert.equal((await call(b, "messages", { topicId: topic.id })).find(entry => entry.id === original.id).linkPreview,previewOptions.body.key);
+  const snapshot = (client,message) => call(client,"link-snapshot",{topicId:topic.id,messageId:message.id,key:message.linkPreview});
+  assert.equal((await snapshot(b,original)).preview.description,"version 1");
+  const secondKey = nextPreview();
+  const pending = await call(a,"send",{...originalRequest,clientRequestId:"early-send",linkPreview:secondKey});
+  assert.equal(pending.previewPending,true);
+  assert.deepEqual(await snapshot(b,pending),{});
+  await a.send("/api/link-preview",{method:"POST",body:{...previewOptions.body,key:secondKey}});
+  assert.equal((await snapshot(b,pending)).preview.description,"version 2");
+  assert.equal((await snapshot(b,original)).preview.description,"version 1");
+  assert.equal(previewFetches,2);
+  await assert.rejects(b.send("/api/link-preview",previewOptions),{status:400});
+  assert.deepEqual(await snapshot(b,{...original,linkPreview:secondKey}),{});
+  const caption = await call(a,"edit",{topicId:topic.id,messageId:pending.id,body:"Updated caption https://example.org/page"});
+  assert.equal((await snapshot(b,caption)).preview.description,"version 2");
+  await call(a,"delete-message",{topicId:topic.id,messageId:pending.id});
+  assert.deepEqual(await snapshot(b,pending),{});
   const concurrentRequest = { topicId: topic.id, body: "Concurrent retry", clientRequestId: "concurrent-retry-identifier" };
   const [firstAttempt, secondAttempt] = await Promise.all([call(a, "send", concurrentRequest), call(a, "send", concurrentRequest)]);
   assert.equal(firstAttempt.id, secondAttempt.id);
   assert.equal(firstAttempt.linkPreview,false);
-  assert.equal(queuedPushes.length, 2);
+  assert.equal(queuedPushes.length, 3);
   queuedPushes.length = 0;
   const sent = await call(a, "send", { topicId: topic.id, body: "Private text" });
   const unreadBeforeReactions = (await call(b, "topic", { topicId: topic.id })).topic.unreadCount;
@@ -467,14 +485,18 @@ try {
   assert.equal(db.prepare("SELECT assetBytes FROM messages WHERE id=?").get(remixed.id).assetBytes,
     Buffer.byteLength(JSON.stringify(remixed.canvas)));
   assert.ok(db.prepare("SELECT bytes FROM link_preview_cache").get().bytes > 0);
+  db.prepare("UPDATE link_preview_cache SET stamp='2000'").run();
+  assert.equal((await snapshot(b,original)).preview.description,"version 1");
   fill();
-  await a.send("/api/link-preview",{method:"POST",body:{url:"https://example.org/overflow"}});
+  await a.send("/api/link-preview",{method:"POST",body:{url:"https://example.org/overflow",key:nextPreview()}});
   assert.equal(usage(),cap);
   assert.equal(db.prepare("SELECT count(*) AS n FROM link_preview_cache").get().n,1);
   await upload(a,photo,"incoming.png");
   assert.ok(usage()<=cap);
   assert.equal(db.prepare("SELECT count(*) AS n FROM link_preview_cache").get().n,0);
   assert.ok(existsSync(thumbPath));
+  assert.deepEqual(await snapshot(b,original),{});
+  assert.equal(db.prepare("SELECT previewId FROM messages WHERE id=?").get(original.id).previewId,"");
   // The active editing lease protects an otherwise oldest canvas.
   db.prepare("UPDATE messages SET assetStamp='2000' WHERE id=?").run(remixed.id);
   db.prepare("UPDATE media SET stamp='2001' WHERE id=?").run(batch[0].id);

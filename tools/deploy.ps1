@@ -39,14 +39,38 @@ try {
             $source = Join-Path $projectRoot "backend\$folder"
             $target = Join-Path $stage $folder
             New-Item -ItemType Directory -Path $target -Force | Out-Null
-            $files = @(Get-ChildItem -LiteralPath $source -File -Filter $(if ($folder -eq 'push') { '*.cjs' } else { '*.js' }))
+            $files = @(Get-ChildItem -LiteralPath $source -File -Filter '*.js')
+            if ($folder -eq 'push') {
+                $files = Get-ChildItem -LiteralPath $source -File | Where-Object { $_.Name -match '(\.cjs$|^package(-lock)?\.json$)' }
+                # Build the Windows dependencies once per lockfile, without requiring npm on the server.
+                $lock = (Get-FileHash -LiteralPath "$source\package-lock.json").Hash
+                $build = Join-Path $projectRoot "output\native\push-$lock"
+                $archive = "$build.zip"
+                if (!(Test-Path -LiteralPath $archive)) {
+                    New-Item -ItemType Directory -Path $build -Force | Out-Null
+                    Copy-Item -LiteralPath "$source\package.json","$source\package-lock.json" -Destination $build -Force
+                    & npm.cmd ci --prefix $build --omit=dev --ignore-scripts --no-audit --no-fund --prefer-offline | Out-Host
+                    if ($LASTEXITCODE) { throw 'Could not package preview dependencies.' }
+                    & node.exe -e "if(process.arch!=='x64'||process.platform!=='win32')process.exit(1); require(process.argv[1])" "$build\node_modules\sharp"
+                    if ($LASTEXITCODE) { throw 'The preview service needs Windows x64 image processing binaries.' }
+                    Add-Type -AssemblyName System.IO.Compression.FileSystem
+                    [IO.Compression.ZipFile]::CreateFromDirectory("$build\node_modules",$archive,[IO.Compression.CompressionLevel]::Fastest,$false)
+                }
+                $runtimeHash = (Get-FileHash -LiteralPath $archive).Hash
+                $runtime = "$target\node_modules.zip"
+                if (!(Test-Path -LiteralPath $runtime) -or (Get-FileHash -LiteralPath $runtime).Hash -ne $runtimeHash) {
+                    Copy-Item -LiteralPath $archive -Destination $runtime -Force
+                }
+            }
             if (!$files.Count) { throw "No files found in $source" }
             foreach ($file in $files) {
                 $hash = (Get-FileHash -LiteralPath $file.FullName).Hash
                 $copy = Join-Path $target $file.Name
                 Copy-Item -LiteralPath $file.FullName -Destination $copy -Force
                 if ((Get-FileHash -LiteralPath $copy).Hash -ne $hash) { throw "Copy failed for $copy" }
-                [pscustomobject]@{ Path = "$folder\$($file.Name)"; Hash = $hash }
+                $entry = [pscustomobject]@{ Path = "$folder\$($file.Name)"; Hash = $hash }
+                if ($file.Name -eq 'package-lock.json') { $entry | Add-Member -NotePropertyName RuntimeHash -NotePropertyValue $runtimeHash }
+                $entry
             }
         }
         Copy-Item -LiteralPath "$PSScriptRoot\native\update-huddle.ps1" -Destination $stage -Force

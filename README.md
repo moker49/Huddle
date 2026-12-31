@@ -8,6 +8,7 @@ Install Node 22.13 or a newer supported 22.x release, then run these commands fr
 
 ```powershell
 npm ci
+npm ci --prefix backend/push
 .\backend\install.ps1
 npm start
 ```
@@ -53,7 +54,9 @@ All huddles share a [100 GB server budget](backend/pb_hooks/mediaCleanup.js) of 
 
 Uploads and canvas saves reclaim the oldest eligible content across huddles as needed. A canvas ages from its last save. Its layers and preview expire together, with shared images counted once. Active canvas edits protect the composition and original photo. Original photos become eligible for separate eviction once the canvas expires.
 
-The server can cache up to 128 successful web previews, including previews of unsent links, for 24 hours. Cache keys are URL hashes. A preview request skips caching if space is tight. A five-minute cleanup job also checks the quota and clears stale previews and abandoned uploads older than a day.
+Each paste generates a fresh web preview. The Node service accepts JPEG, PNG, WebP and GIF sources up to 16 MiB and 48 megapixels. It keeps one frame, scales the longest side to at most 320 pixels and encodes WebP up to 30 KiB. Images that fail these checks are omitted. Sending binds its title, description and image to that message. Chat warmup reads saved snapshots for the opening viewport without contacting external sites. Sent previews have no time limit. Deleting a message, changing its URL or evicting its snapshot releases the preview. A missing preview leaves a clickable URL. For older messages, migration retains matching cards still in the previous URL cache.
+
+The server holds up to 128 unbound previews for up to 24 hours and skips saving speculative previews when space is tight. A five-minute cleanup job checks the quota and clears stale drafts and abandoned uploads older than a day.
 
 ## Routine Windows deployment
 

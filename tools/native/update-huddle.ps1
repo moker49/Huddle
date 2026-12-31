@@ -22,7 +22,7 @@ if ('pb_hooks\main.pb.js' -notin $manifest.Path -or 'pb_migrations\1797400000_hu
     throw 'Incomplete deployment manifest.'
 }
 $changes = @(foreach ($file in $manifest) {
-    if ($file.Path -notmatch '^((pb_hooks|pb_migrations)\\[\w.-]+\.js|push\\(server|linkPreview)\.cjs)$') { throw 'Invalid deployment path.' }
+    if ($file.Path -notmatch '^((pb_hooks|pb_migrations)\\[\w.-]+\.js|push\\((server|linkPreview)\.cjs|package(-lock)?\.json))$') { throw 'Invalid deployment path.' }
     $source = Join-Path $PSScriptRoot $file.Path
     if ((Get-FileHash -LiteralPath $source).Hash -ne $file.Hash) { throw "Incomplete copy of $source" }
     $target = Join-Path $app $file.Path
@@ -42,10 +42,24 @@ foreach ($file in $changes) {
     }
 }
 Write-Host "Saved previous files in $backup"
-$pushChanged = 'push\server.cjs' -in $changes.Path -or 'push\linkPreview.cjs' -in $changes.Path
+$pushChanged = @($changes | Where-Object { $_.Path.StartsWith('push\') }).Count -gt 0
+$dependencies = $changes | Where-Object { $_.Path -eq 'push\package-lock.json' }
+if ($dependencies) {
+    $archive = "$PSScriptRoot\push\node_modules.zip"
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne $dependencies.RuntimeHash) { throw 'Incomplete push dependencies.' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $staged = "$backup\push\staged\node_modules"
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive,$staged)
+    & "$app\node.exe" -e "require(process.argv[1])" "$staged\sharp"
+    if ($LASTEXITCODE) { throw 'Unable to load the preview image processor.' }
+}
 Stop-Service HuddlePocketBase
 try {
     if ($pushChanged) { Stop-Service HuddlePush }
+    if ($dependencies) {
+        Move-Item -LiteralPath "$app\push\node_modules" -Destination "$backup\push\node_modules"
+        Move-Item -LiteralPath $staged -Destination "$app\push\node_modules"
+    }
     foreach ($file in $changes) {
         $target = Join-Path $app $file.Path
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file.Path) -Destination $target -Force
@@ -64,6 +78,12 @@ try {
     Write-Warning 'Restoring previous files. Database migrations cannot be automatically reversed.'
     Stop-Service HuddlePocketBase
     if ($pushChanged) { Stop-Service HuddlePush }
+    if ($dependencies -and (Test-Path -LiteralPath "$backup\push\node_modules")) {
+        if (Test-Path -LiteralPath "$app\push\node_modules") {
+            Move-Item -LiteralPath "$app\push\node_modules" -Destination "$backup\push\failed-dependencies"
+        }
+        Move-Item -LiteralPath "$backup\push\node_modules" -Destination "$app\push\node_modules"
+    }
     foreach ($file in $changes) {
         $previous = Join-Path $backup $file.Path
         $target = Join-Path $app $file.Path

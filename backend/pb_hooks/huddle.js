@@ -198,7 +198,6 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     target.set("sequence", seq);
     return save("messages", null, {
       topic: target.id,
-      linkPreview: action === "send" && !!body && !activity && input.linkPreview === true,
       linkedTopics: links.length ? JSON.stringify(links) : "",
       seq,
       body,
@@ -372,6 +371,9 @@ module.exports = function handle(db, me, action, input, thumbnail) {
   function message(row, media, reactions) {
     const lease = JSON.parse(row.getString("canvasLease") || "null");
     const gifMedia = JSON.parse(row.getString("giphyMedia") || "[]");
+    const previewId = row.getString("previewId");
+    const previewPending = !!previewId && !row.getBool("linkPreview") &&
+      Date.parse(row.getString("stamp")) + 15000 > Date.now();
     // User-sent links always have a request ID. Only the generated return
     // links omit it. Determine direction before redacting other users' IDs.
     const links = row.getString("deleted") ? [] : JSON.parse(row.getString("linkedTopics") || "[]");
@@ -398,7 +400,8 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       canvas: JSON.parse(row.getString("canvasData") || "null"),
       editing: lease && lease.until > Date.now() ? { name:lease.name, until:lease.until } : null,
       body: row.getString("body"),
-      linkPreview: row.getBool("linkPreview"),
+      linkPreview: previewPending || row.getBool("linkPreview") ? previewId || false : false,
+      previewPending,
       attachments: row.getString("deleted") ? [] : attachments.concat(mediaFor(row, media), JSON.parse(row.getString("giphyIds") || "[]").map((id, i) => ({ type: "giphy", id, ...(gifMedia[i] || {}) }))),
       kind: row.getString("activity") ? "system" : "user",
       activity_type: row.getString("activity") || null,
@@ -457,6 +460,12 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     }
     notify();
     return message(target);
+  }
+  if (action === "link-snapshot") {
+    const row = getMessage(text(input.messageId));
+    const key = row.getString("previewId");
+    if (!key || key !== input.key || !row.getBool("linkPreview") || row.getString("deleted")) return {};
+    return require(__hooks + "/linkSnapshots.js").read(db,key) || {};
   }
   if (action === "messages") {
     const limit = Number.isInteger(input.limit) && input.limit > 0 ? input.limit : 0;
@@ -553,6 +562,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     check((body || targets.length || uploads.length || giphyIds.length) && body.length <= 12000, "Enter a message up to 12000 characters.");
     check((!targets.length && !uploads.length && !giphyIds.length) || clientRequestId, "Missing message request identifier.");
     const row = append(body, "", reply, clientRequestId, targets.map((t) => t.id));
+    if (body && input.linkPreview) require(__hooks + "/linkSnapshots.js").bind(db,row,input.linkPreview,me);
     if (giphyIds.length) {
       row.set("giphyIds", JSON.stringify(giphyIds));
       if (gifMedia.length) row.set("giphyMedia", JSON.stringify(gifMedia));
@@ -611,12 +621,15 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       check(row.getString("body"), "Cannot edit a media-only message.");
       const body = text(input.body);
       check(body && body.length <= 12000, "Enter a message up to 12000 characters.");
+      const firstUrl = value => value.match(/\b(?:https?:\/\/|www\.)[^\s<>"]+/i)?.[0]?.replace(/[.,!?;:'”’…]+$/,"");
+      if (firstUrl(row.getString("body")) !== firstUrl(body)) require(__hooks + "/linkSnapshots.js").detach(db,row);
       row.set("body", body);
       row.set("edited", now());
       row.set("canvasRevision", row.getInt("canvasRevision")+1);
       row.set("canvasLease", "");
     } else {
       for (const file of rows("media", "message={:id}", {id:"canvas:"+row.id})) db.delete(file);
+      require(__hooks + "/linkSnapshots.js").detach(db,row);
       row.set("canvasData", "");
       row.set("giphyIds","");
       row.set("giphyMedia","");
