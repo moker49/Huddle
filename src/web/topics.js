@@ -71,7 +71,7 @@ function topicRow(topic, open, members, archived = false, preferences = null, ol
   const row = button("", open, null, "item");
   row.append(
     huddleBadge(topic, archived),
-    el("span", "grow huddle-info", el("span", "huddle-title-line", el("strong", "", topic.title), oldTitle && el("span", "huddle-old-title", " (" + oldTitle + ")")), el("small", "", names.join(", "))),
+    el("span", "grow huddle-info", el("span", "huddle-title-line", el("strong", "", topic.title), oldTitle && el("span", "huddle-old-title", " (" + oldTitle + ")")), el("small", "", topic.latestPoll ? "📊 " + topic.latestPoll : names.join(", "))),
   );
   const trailing = el("span", "huddle-trailing");
   const indicators = el("span", "huddle-indicators");

@@ -24,6 +24,8 @@ const invalidatedByAction = {
   "set-notification-preferences": ["notification-preferences"],
   "set-notification-override": ["topics", "topic"],
   "pin-topic": ["topics", "topic"],
+  "vote": ["topics", "topic", "messages"],
+  "end-poll": ["topics", "topic", "messages"],
   "pin-message": ["topics", "topic", "messages"],
   "read": ["topics", "topic", "messages"],
   "link-check": [],

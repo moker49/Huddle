@@ -609,6 +609,42 @@ try {
   assert.deepEqual(history.find(m => m.id === sent.id).reactions, reacted.reactions);
   const previous = await call(b, "messages", { topicId: topic.id, beforeId: history.at(-1).id, limit: 64 });
   assert.deepEqual(previous, history.slice(-65, -1));
+  const pollInput = {topicId:topic.id,body:"Dinner?",clientRequestId:crypto.randomUUID(),
+    poll:{multiple:false, answers:[{text:"Pizza",emoji:"🍕"},{text:"Tacos"}],votes:{fake:[0]},ended:true}};
+  for (const answers of [[{text:"Only"}],[{text:"A"},{text:"  "}],[{text:"A"},{text:"B",emoji:"invalid"}]]) {
+    await assert.rejects(call(a,"send",{...pollInput,poll:{multiple:true,answers}}),{status:400});
+  }
+  const single = await call(a,"send",pollInput);
+  assert.deepEqual(single.poll.votes,{});
+  assert.equal(single.poll.ended,false);
+  assert.equal((await call(a,"send",pollInput)).id,single.id);
+  const targetPoll = {topicId:topic.id,messageId:single.id};
+  for (const action of ["edit","pin-message","canvas-open"])
+    await assert.rejects(call(a,action,{...targetPoll,body:"Changed"}), {status:400});
+  await assert.rejects(call(b,"end-poll",targetPoll),{status:403});
+  await assert.rejects(call(c,"vote",{...targetPoll,choices:[0]}),{status:403});
+  for (const choices of [[0,1],[1,1],[2],[-1],["0"]])
+    await assert.rejects(call(b,"vote",{...targetPoll,choices}),{status:400});
+  const vote = choices => call(b,"vote",{...targetPoll,choices});
+  assert.deepEqual((await vote([1])).poll.votes[ghost.id].choices,[1]);
+  const multiPoll = await call(a,"send",{...pollInput,clientRequestId:crypto.randomUUID(),poll:{...pollInput.poll,multiple:true}});
+  const pins = async () => (await call(b,"topic",{topicId:topic.id})).topic.activePolls;
+  const listPolls = (await call(b,"topics")).find(t => t.id === topic.id);
+  assert.equal(listPolls.latestPoll,pollInput.body);
+  assert.deepEqual(listPolls.activePolls,await pins());
+  assert.deepEqual((await pins()).map(p => [p.id,p.voted]),[[multiPoll.id,false],[single.id,true]]);
+  assert.deepEqual((await vote([])).poll.votes,{});
+  await call(a,"end-poll",targetPoll);
+  await assert.rejects(vote([0]),{status:400});
+  assert.equal((await pins()).length,1);
+  const multiTarget = {...targetPoll,messageId:multiPoll.id};
+  await Promise.all([call(a,"vote",{...multiTarget,choices:[1]}),call(b,"vote",{...multiTarget,choices:[0,1]})]);
+  const polls = (await call(a,"messages",{topicId:topic.id,limit:2})).map(m=>m.poll);
+  assert.equal(polls[0].ended,true);
+  assert.deepEqual(polls[1].votes[ghost.id].choices,[0,1]);
+  assert.deepEqual(polls[1].votes[sender].choices,[1]);
+  await call(a,"delete-message",multiTarget);
+  assert.deepEqual(await pins(),[]);
   const memberships = await b.collection("memberships").getFullList();
   assert.equal(memberships[0].person, ghost.id);
   let duplicateError;

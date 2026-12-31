@@ -10,7 +10,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     return db.findRecordsByFilter(table, filter, sort, limit, offset, params);
   }
   // IDs come from authorized rows. Bound the filter size even for full history reads.
-  function groupRelated(table, field, ids, sort = "") {
+  function groupRelated(table, field, ids, sort = "", condition = "") {
     const grouped = new Map();
     for (let start = 0; start < ids.length; start += 64) {
       const params = {};
@@ -18,7 +18,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
         params["id" + index] = id;
         return field + "={:id" + index + "}";
       }).join(" || ");
-      for (const record of rows(table, filter, params, sort)) {
+      for (const record of rows(table, condition ? "(" + filter + ") && " + condition : filter, params, sort)) {
         const id = record.getString(field);
         if (!grouped.has(id)) grouped.set(id, []);
         grouped.get(id).push(record);
@@ -125,7 +125,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     const prior = membership(topic, person);
     save("memberships", prior, { topic, person, status, pinned: false });
   }
-  function describe(h, m) {
+  function describe(h, m, polls) {
     const active = m.getString("status") === "active";
     const topic = h.id;
     const latestMessage = active ? rows("messages", "topic={:topic} && activity='' && deleted=''", { topic }, "-seq", 1)[0] : null;
@@ -146,6 +146,10 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       icon: h.getString("icon"),
       ownerId: h.getString("owner"),
       createdAt: h.getString("stamp"),
+      latestPoll: latestMessage?.getString("pollData") ? latestMessage.getString("body") : undefined,
+      activePolls: active ? (polls ?? rows("messages","topic={:topic} && pollOpen=true",{topic},"-seq")).map(row => ({
+        id:row.id, question:row.getString("body"), voted:!!JSON.parse(row.getString("pollData")).votes[me],
+      })) : [],
       latestMessageAt: latestMessage ? latestMessage.getString("stamp") : null,
       autoArchiveAt: h.getString("archive") || null,
       memberIds: active ? members(topic).map((row) => row.getString("person")) : [],
@@ -163,9 +167,10 @@ module.exports = function handle(db, me, action, input, thumbnail) {
   }
   if (action === "topics" || action === "abandoned") {
     const status = action === "topics" ? "active" : "left";
-    return rows("memberships", "person={:me} && status={:status}", { me, status }).map((m) =>
-      describe(db.findRecordById("huddles", m.getString("topic")), m),
-    );
+    const memberships = rows("memberships", "person={:me} && status={:status}", { me, status });
+    const ids = memberships.map(m => m.getString("topic"));
+    const polls = status === "active" ? groupRelated("messages","topic",ids,"-seq","pollOpen=true") : new Map();
+    return memberships.map((m,i) => describe(db.findRecordById("huddles",ids[i]),m,polls.get(ids[i]) || []));
   }
 
   const creating = action === "create-topic";
@@ -396,6 +401,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       huddle_id: topic,
       gallery_root: row.getString("galleryRoot") || null,
       expiredAsset: row.getString("expiredAsset") || undefined,
+      poll: row.getString("pollData") ? JSON.parse(row.getString("pollData")) : undefined,
       canvasPreview: remixPreview(row, media),
       canvas: JSON.parse(row.getString("canvasData") || "null"),
       editing: lease && lease.until > Date.now() ? { name:lease.name, until:lease.until } : null,
@@ -430,9 +436,32 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     }
   }
   function canvas(row) {
+    check(!row.getString("pollData"), "Polls cannot be remixed.");
     return require(__hooks + "/canvas.js")({db, row, action, input, thumbnail, me, name, check, checkUploadSize, one, notify, message});
   }
   if (action.startsWith("canvas-")) return canvas(getMessage(text(input.messageId)));
+  if (action === "vote" || action === "end-poll") {
+    const row = getMessage(text(input.messageId));
+    check(row.getBool("pollOpen") && !row.getString("deleted"), "This poll is closed.");
+    const poll = JSON.parse(row.getString("pollData"));
+    if (action === "end-poll") {
+      if (row.getString("author") !== me) throw new ForbiddenError("Only the creator can end this poll.");
+      row.set("pollOpen",false);
+      poll.ended = true;
+    } else {
+      const choices = input.choices;
+      check(Array.isArray(choices) && choices.length <= (poll.multiple ? poll.answers.length : 1) &&
+        new Set(choices).size === choices.length &&
+        choices.every(i => Number.isInteger(i) && i >= 0 && i < poll.answers.length), "Invalid vote.");
+      if (choices.length) poll.votes[me] = {name,choices};
+      else delete poll.votes[me];
+    }
+    poll.revision++;
+    row.set("pollData",JSON.stringify(poll));
+    db.save(row);
+    notify();
+    return {poll};
+  }
   if (action === "reaction-overview") {
     const target = interactionTarget(text(input.messageId));
     check(!target.getString("deleted") && !target.getString("activity"), "Reactions unavailable.");
@@ -525,6 +554,26 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       check(!target.getString("deleted"), "Cannot reply to a deleted message.");
       reply = target.id;
     }
+    if (input.poll !== undefined) {
+      check(body && body.length <= 300 && !thumbnail && input.layers === undefined && !input.linkPreview &&
+        !input.mediaIds?.length && !input.giphyIds?.length && !input.linkedTopics?.length,
+        "Send a poll separately with a question up to 300 characters.");
+      const {answers,multiple} = input.poll || {};
+      check(typeof multiple === "boolean" && Array.isArray(answers) && answers.length >= 2 && answers.length <= 10,
+        "Add 2 to 10 answers.");
+      const options = answers.map(answer => {
+        const label = text(answer?.text), emoji = text(answer?.emoji);
+        check(label && label.length <= 100 && (!emoji || require(__hooks + "/emoji-catalog.js").includes(emoji)),
+          "Invalid poll answer.");
+        return {text:label,emoji};
+      });
+      const row = append(body,"",reply,clientRequestId);
+      row.set("pollOpen",true);
+      row.set("pollData",JSON.stringify({answers:options,multiple,votes:{},ended:false,revision:0}));
+      db.save(row);
+      notify();
+      return message(row);
+    }
     if (thumbnail || input.layers !== undefined) {
       check(thumbnail && clientRequestId && !body && !input.mediaIds?.length && !input.giphyIds?.length &&
         !input.linkedTopics?.length, "Send a canvas as a separate message with a preview.");
@@ -597,7 +646,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       const target = interactionTarget(id);
       id = target.id;
       check(
-        !target.getString("deleted") && !target.getString("activity"),
+        !target.getString("deleted") && !target.getString("activity") && !target.getString("pollData"),
         "Cannot pin this message.",
       );
     }
@@ -617,6 +666,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     const preview = one("media", "message={:key}", {key:"remix:"+row.id});
     if (preview) db.delete(preview);
     if (action === "edit") {
+      check(!row.getString("pollData"),"Polls cannot be edited.");
       check(!(JSON.parse(row.getString("canvasLease") || "null")?.until > Date.now()), "Canvas editing is in progress.");
       check(row.getString("body"), "Cannot edit a media-only message.");
       const body = text(input.body);
@@ -643,6 +693,8 @@ module.exports = function handle(db, me, action, input, thumbnail) {
         part.set("deleted", now());
         db.save(part);
       }
+      row.set("pollOpen",false);
+      row.set("pollData","");
       row.set("body", "");
       row.set("deleted", now());
       for (const file of rows("media", "message={:id}", {id:row.id})) db.delete(file);

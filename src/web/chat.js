@@ -20,6 +20,7 @@ import { pickHuddle } from "./topics.js";
 import { isTopicArchived, getNextTopicArchiveTime } from "../features/topics/topicArchive.js";
 import { onDataUpdate, request } from "../services/pocketbase.js";
 import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
+import { createPoll, pollCard, withVote } from "./polls.js";
 import { openEmojiPicker } from "./emojiPicker.js";
 import { openGifPicker } from "./gifPicker.js";
 import { editCanvas, supportsCanvas } from "./canvasEditor.js";
@@ -93,6 +94,8 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }, { passive: true });
   const pendingReactions = new Map();
   const pendingEdits = new Map();
+  const pollStates = new Map();
+  const pendingPolls = new Map();
   let pendingPin = false;
   const draft = await messages.getDraft(id);
   if (signal.aborted) return;
@@ -363,7 +366,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     drawTray();
     enqueue(body, attachments, replyToMessageId, linkPreview);
   };
-  function enqueue(body, attachments, replyToMessageId, linkPreview = false) {
+  function enqueue(body, attachments, replyToMessageId, linkPreview = false, poll) {
     const ready = attachments.map(t => {
       if (t.type === "giphy") return t;
       if (!t.key) return t;
@@ -371,7 +374,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       if (t.type === "file") return { type: t.type, id: t.id, name: t.name, size: t.size, original: t.original };
       return { type: t.type, id: t.id, original: t.original, preview: t.preview, detail:t.detail, instant:t.instant, width: t.width, height: t.height, duration: t.duration };
     });
-    outbox.enqueue(user.id, { topicId: id, attachments: ready, body: body.trim(), linkPreview, simulateFailure: body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
+    outbox.enqueue(user.id, { topicId: id, attachments: ready, body: body.trim(), linkPreview, poll, simulateFailure: !poll && body === "$#@", authorId: user.id, authorName: user.displayName, authorAvatarUrl: user.avatarUrl, replyToMessageId });
     thread.scrollTop = thread.scrollHeight;
   }
   // Keep the focused composer active during a touch or mouse press.
@@ -481,7 +484,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       context.hidden = false;
       text.focus();
     });
-    if (supportsCanvas(m)) {
+    if (!m.poll && supportsCanvas(m)) {
       if (m.editing?.until > Date.now()) {
         const locked = button(m.editing.name + " is editing…", () => {}, "draw","item sheet-action");
         locked.disabled = true;
@@ -500,7 +503,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       field.focus();
       field.select();
     });
-    action(pinned === m.id ? "Unpin" : "Pin", "push_pin", async () => {
+    if (!m.poll) action(pinned === m.id ? "Unpin" : "Pin", "push_pin", async () => {
       const next = pinned === m.id ? undefined : m.id;
       const previous = pinned;
       pinned = next;
@@ -511,7 +514,11 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       finally { pendingPin = false; if (!signal.aborted) load().catch(report); }
     });
     if (m.authorId === user.id) {
-      if (m.body) action("Edit", "edit", async () => {
+      if (m.poll && !m.poll.ended) action("End poll",huddleIcon("vote"),async () => {
+        if (await confirmDialog("End poll?","Everyone will see the final results. Voting cannot be reopened.","End poll"))
+          await changePoll(m);
+      });
+      if (m.body && !m.poll) action("Edit", "edit", async () => {
         const body = await editTextDialog("Edit message", m.body);
         if (body == null || body === m.body) return;
         pendingEdits.set(m.id, { body: body.trim(), editedAt: new Date().toISOString() });
@@ -738,6 +745,14 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     }
     // Keep the expanded window if the first row was part of a gallery.
     limit = Math.max(limit, page.messages.length);
+    // A history read started before a vote may finish after its acknowledgement.
+    if (pollStates.size) {
+      const prior = new Map(lastPage.messages.filter(m => m.poll).map(m => [m.id,m.poll]));
+      for (const m of page.messages) {
+        const known = prior.get(m.id);
+        if (m.poll && known?.revision > m.poll.revision) m.poll = known;
+      }
+    }
     lastPage = page;
     renderPage(page, older);
     if (!initial && thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
@@ -749,15 +764,69 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   let archiveTimer, leaseTimer;
   signal.addEventListener("abort", () => clearTimeout(leaseTimer));
   signal.addEventListener("abort", () => clearTimeout(archiveTimer));
+  async function changePoll(message,choices) {
+    const key = message.id;
+    if (pendingPolls.has(key) || signal.aborted) return;
+    pendingPolls.set(key,choices);
+    renderPage(lastPage);
+    try {
+      const {poll} = await request(choices ? "vote" : "end-poll",{topicId:id,messageId:key,choices});
+      const current = lastPage.messages.find(m => m.id === key);
+      if (current?.poll && !current.isDeleted && current.poll.revision <= poll.revision) current.poll = poll;
+    } catch (error) {
+      if (choices && pollStates.has(key)) pollStates.get(key).draft = choices;
+      if (!signal.aborted) {
+        report(error);
+        load().catch(report);
+      }
+    } finally {
+      pendingPolls.delete(key);
+      if (!signal.aborted) renderPage(lastPage);
+    }
+  }
+
+  function renderPins(byId) {
+    const active = new Map(topic.activePolls?.map(p => [p.id,p]));
+    for (const m of byId.values()) {
+      if (m.isDeleted || m.poll?.ended) active.delete(m.id);
+      else if (m.poll && !m.status) active.set(m.id,{id:m.id,question:m.body,voted:!!m.poll.votes[user.id]});
+    }
+    const polls = [...active.values()];
+    pin.replaceChildren();
+    if (!pinned && !polls.length) return;
+    const first = polls[0];
+    const label = pinned ? byId.has(pinned) ? messageLabel(byId.get(pinned)) : "Pinned message" : first.question;
+    const target = pinned || first.id;
+    pin.append(button(el("span","",label),() => jump(target),"push_pin","pin-label"));
+    if (polls.length) {
+      const shortcuts = el("div","poll-shortcuts");
+      for (const poll of polls) {
+        const title = poll.question + (poll.voted ? " · Voted" : " · Not voted");
+        const shortcut = tool(title,huddleIcon("vote"),() => jump(poll.id));
+        shortcut.classList.toggle("unvoted",!poll.voted);
+        shortcuts.append(shortcut);
+      }
+      pin.append(shortcuts);
+    }
+  }
   function renderPage(sourcePage, older = false) {
     const page = { ...sourcePage, messages: outbox.merge(user.id, id, sourcePage.messages).map((message) => ({ ...message, ...pendingEdits.get(message.id) })) };
+    for (const m of page.messages) {
+      if (!m.poll || m.poll.ended || !pendingPolls.has(m.id)) continue;
+      const choices = pendingPolls.get(m.id);
+      m.pollBusy = true;
+      m.poll = choices ? withVote(m.poll,user,choices) : {...m.poll,ended:true};
+    }
     page.messages.push(...uploadingStickers.values());
     const unreadRoot = page.messages.find(m => m.id === initialUnreadId)?.galleryRoot || initialUnreadId;
     page.messages = groupGalleries(page.messages);
     const byId = new Map(page.messages.map((m) => [m.id, m]));
-    pin.replaceChildren();
-    if (pinned)
-      pin.append(button(byId.has(pinned) ? messageLabel(byId.get(pinned)) : "Pinned message", () => jump(pinned), "push_pin"));
+    for (const [key,state] of pollStates) {
+      if (byId.get(key)?.poll && !byId.get(key).isDeleted) continue;
+      state.sheet?.close();
+      pollStates.delete(key);
+    }
+    renderPins(byId);
     // Read receipts and subscription startup often return the same visible messages.
     const unreadIndex = unreadRoot ? page.messages.findIndex((message) => message.id === unreadRoot) : -1;
     const displayMessages = page.messages.map((message, index) => ({
@@ -854,10 +923,10 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
             tag.ariaLabel = "Remixed · View original";
           }
         }
-        const urls = !inlineEditor && !m.isDeleted && !m.canvas ? [...webLinks(m.body)] : [];
+        const urls = !inlineEditor && !m.isDeleted && !m.canvas && !m.poll ? [...webLinks(m.body)] : [];
         const bubble = inlineEditor ? el("div", "bubble editing-line") :
-          urls.length ? el("div","bubble") : button("", () => { }, null, "bubble");
-        if (urls.length && !m.status) {
+          urls.length || m.poll ? el("div","bubble") : button("", () => { }, null, "bubble");
+        if ((urls.length || m.poll) && !m.status) {
           bubble.tabIndex = 0;
           bubble.setAttribute("role","group");
           bubble.onkeydown = event => {
@@ -897,6 +966,9 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
             }
           };
           bubble.append(text, " ", tag);
+        } else if (m.poll && !m.isDeleted) {
+          if (!pollStates.has(m.id)) pollStates.set(m.id,{shares:[]});
+          bubble.append(pollCard(m,pollStates.get(m.id),user,key => people.get(key),choices => changePoll(m,choices)));
         } else if (urls.length) linkRenderer.render(bubble,m,urls);
         else bubble.append(m.isDeleted ? "Message deleted" : decorated ? "" : m.body);
         if (m.expiredAsset && !m.isDeleted)
@@ -997,11 +1069,19 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   menu.id = "attachment-menu";
   menu.setAttribute("role", "group");
   menu.setAttribute("aria-label", "Attachments");
-  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "gif_box"], ["File", "file-document"], ["Huddle", "link"]]) {
-    const option = el("button", "", label === "File" || label === "Huddle" ? huddleIcon(glyph) : icon(glyph), label);
+  for (const [label, glyph] of [["Gallery", "image"], ["GIF", "gif_box"], ["File", "file-document"], ["Huddle", "link"], ["Poll", "poll"]]) {
+    const option = el("button", "", label === "File" || label === "Huddle" || label === "Poll" ? huddleIcon(glyph) : icon(glyph), label);
     if (label === "Gallery" || label === "File") option.onclick = () => {
       setAttachments(false);
       chooseMedia(id, selected, drawTray, signal, label === "File");
+    };
+    if (label === "Poll") option.onclick = () => {
+      setAttachments(false);
+      createPoll(signal,(question,poll) => {
+        const target = reply;
+        clearReply();
+        enqueue(question,[],target,false,poll);
+      });
     };
     if (label === "GIF") option.onclick = () => {
       setAttachments(false);
@@ -1109,11 +1189,11 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     function applyTopicUpdate(current) {
       if (signal.aborted) return;
       if (!current) return go("/", true);
-      if (!pendingPin && pinned !== current.pinnedMessageId) {
-        pinned = current.pinnedMessageId;
-        renderPage(lastPage);
-      }
+      const pinsChanged = (!pendingPin && pinned !== current.pinnedMessageId) ||
+        JSON.stringify(topic.activePolls) !== JSON.stringify(current.activePolls);
+      if (!pendingPin) pinned = current.pinnedMessageId;
       Object.assign(topic, current);
+      if (pinsChanged) renderPage(lastPage);
       const heading = app.querySelector("h1");
       if (heading) heading.textContent = current.title;
     }

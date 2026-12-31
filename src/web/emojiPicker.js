@@ -1,9 +1,9 @@
 import { app, button, clearable, dismissOnBackdrop, el, input } from './ui.js';
 
-export async function openEmojiPicker(onSelect, signal) {
+export async function openEmojiPicker(onSelect, signal, label = 'Choose a reaction') {
   if (signal.aborted) return;
   const dialog = el('dialog', 'bottom-sheet emoji-picker');
-  dialog.setAttribute('aria-label', 'Choose a reaction');
+  dialog.setAttribute('aria-label', label);
   const search = input('Search emoji', '', 'search');
   const scroll = el('div', 'emoji-scroll');
   const canvas = el('div', 'emoji-canvas');

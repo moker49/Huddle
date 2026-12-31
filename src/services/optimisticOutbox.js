@@ -43,8 +43,8 @@ export function createOptimisticOutbox(send) {
     if (!item || item.status !== "failed" || !item.clientRequestId) return;
     item.status = "sending";
     emit();
-    const { topicId, body, authorId, authorName, authorAvatarUrl, attachments, replyToMessageId, clientRequestId, linkPreview } = item;
-    sendItem(item, { topicId, body, authorId, authorName, authorAvatarUrl, attachments, replyToMessageId, clientRequestId, linkPreview });
+    const { topicId, body, authorId, authorName, authorAvatarUrl, attachments, replyToMessageId, clientRequestId, linkPreview, poll } = item;
+    sendItem(item, { topicId, body, authorId, authorName, authorAvatarUrl, attachments, replyToMessageId, clientRequestId, linkPreview, poll });
   }
   function merge(account, topicId, messages) {
     if (!items.size) return messages;
