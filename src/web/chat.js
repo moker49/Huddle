@@ -1152,7 +1152,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     el(
       "section",
       "chat",
-      header(settings,back,participation.shortcut,pin,pollShortcut),
+      header(settings,back,pin,pollShortcut,participation.shortcut),
       el("div", "thread-container", thread, scrollBottom),
       participation.prompt,
       tray,

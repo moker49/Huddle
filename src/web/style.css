@@ -176,6 +176,7 @@ button:disabled {
 input:focus-visible, textarea:focus-visible, select:focus-visible, .composer-input:focus-visible { outline: 0; }
 input,
 .composer-input,
+.participation-note,
 textarea {
   -webkit-user-select: text;
   user-select: text;
@@ -187,7 +188,7 @@ textarea {
   background: var(--panel);
   color: var(--ink);
 }
-input::placeholder, textarea::placeholder { color: var(--muted-medium); opacity: 1; }
+input::placeholder, textarea::placeholder, .participation-note.placeholder { color: var(--muted-medium); opacity: 1; }
 input[type="search"],
 textarea {
   border-radius: 28px;
@@ -521,25 +522,28 @@ main:has(.chat) {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   overflow-wrap: anywhere; color: var(--muted-light); font-weight: 400; font-size: .9rem;
 }
-.chat > .app-bar > .participation-shortcut { width: auto; min-width: 48px; padding-inline: 8px; position: relative; gap: 6px; }
+.participation-shortcut { position: relative; }
 .participation-shortcut .mdi-clock-outline {
-  position: absolute; top: 24px; left: 21px; font-size: 14px;
+  position: absolute; top: 24px; left: 25px; font-size: 14px;
   background: var(--surface); border-radius: 50%; box-shadow: 0 0 0 1px var(--surface);
 }
-.participation-shortcut .mdi[hidden], .participation-note[hidden] { display: none; }
+.participation-shortcut .mdi[hidden], .participation .field[hidden] { display: none; }
 .participation-prompt:not([hidden]) {
   display: flex; align-items: center; flex: none; gap: 4px; margin-block: 6px;
   background: var(--panel); border-radius: 18px; padding: 6px 6px 6px 16px; font-size: .94rem;
 }
 .participation-prompt button { min-width: 56px; padding-inline: 12px; }
 .participation { max-width: 520px; margin-inline: auto; }
-.participation h2 { margin-top: 12px; overflow-wrap: anywhere; }
-.participation h3 { margin: 24px 0 8px; font-size: .9rem; }
+.participation .field { margin-top: 20px; }
 .participation-choices button { flex: 1; }
-.participation-note { max-width: 100%; padding-inline: 8px; text-align: left; overflow-wrap: anywhere; }
-.participation-note .symbol { font-size: 18px; }
-.participation-filters { overflow-x: auto; overscroll-behavior-x: contain; padding-block: 4px; margin-top: 20px; }
-.participation-filters button { white-space: nowrap; flex: none; outline-offset: -2px; }
+.participation-note {
+  justify-content: flex-start; text-align: left; font: inherit; min-height: 48px;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: none;
+}
+.participation-filters { overflow-x: auto; overscroll-behavior-x: contain; }
+.participation .participation-filters button {
+  flex: 1 0 auto; padding-inline: 4px; white-space: nowrap; outline-offset: -2px;
+}
 .participation-members { grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere; }
 .participation-members small { font-weight: 400; white-space: pre-wrap; }
 .participation-state { display: flex; color: var(--muted-medium); }
@@ -553,7 +557,7 @@ main:has(.chat) {
 .poll-editor > .app-bar { position: relative; box-shadow: 0 4px 8px -4px #0007; }
 .poll-body { flex: 1; overflow-y: auto; background: var(--surface); padding: 16px var(--page-inset) 24px; }
 .poll-form { max-width: 480px; margin-inline: auto; grid-template-columns: minmax(0, 1fr); }
-.poll-form textarea { field-sizing: content; border-radius: 12px; min-height: 48px; line-height: 24px; resize: none; overflow-y: auto; }
+textarea.auto-grow { field-sizing: content; border-radius: 12px; min-height: 48px; line-height: 24px; resize: none; overflow-y: auto; }
 .checkbox-row { min-height: 56px; justify-content: space-between; cursor: pointer; font-size: 1rem; font-weight: 400; }
 .checkbox-row input {
   appearance: none; flex: none; position: relative; width: 18px; height: 18px;
@@ -1300,14 +1304,14 @@ main:has(> .editor)::after {
 @media (prefers-reduced-motion: reduce) { .scroll-bottom-fab { transition: none; } }
 
 .clearable-field { position: relative; min-width: 0; width: 100%; }
-.clearable-field > input, .clearable-field > textarea { padding-right: var(--field-leading-width); }
+.clearable-field > :is(input, textarea, .participation-note) { padding-right: var(--field-leading-width); }
 input[type="search"] { -webkit-appearance: none; appearance: none; }
 input[type="search"]::-webkit-search-decoration,
 input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .field-clear { top: 50%; transform: translateY(-50%); }
 .clearable-field:has(> input[type="search"]) > .field-clear { right: var(--search-clear-inset); }
 .clearable-field > input[type="search"] { padding-right: calc(var(--field-leading-width) + var(--search-clear-inset) + 4px); }
-.clearable-field:has(> :placeholder-shown) > .field-clear { display: none; }
+.clearable-field:has(> :placeholder-shown, > .participation-note.placeholder) > .field-clear { display: none; }
 .home-search > .clearable-field { flex: 1; }
 .home-search input[type="search"]:placeholder-shown { padding-right: 12px; text-overflow: ellipsis; }
 .profile-button .avatar { width: 32px; height: 32px; font-size: 1rem; }

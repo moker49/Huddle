@@ -1,27 +1,12 @@
-import { app, button, confirmDiscardChanges, el, header, huddleIcon, input, labeledField, tool } from "./ui.js";
+import { app, autoGrowTextarea, button, confirmDiscardChanges, el, header, huddleIcon, input, labeledField, tool } from "./ui.js";
 import { openEmojiPicker } from "./emojiPicker.js";
 import { memberOverview } from "./memberOverview.js";
 
 export function createPoll(signal, send) {
   const dialog = el("dialog","poll-editor");
   dialog.ariaLabel = "Create poll";
-  const question = Object.assign(el("textarea",""),{placeholder:"Ask a question",maxLength:300,rows:1});
-  if (!CSS.supports("field-sizing","content")) {
-    const resize = () => {
-      question.style.height = "auto";
-      question.style.height = question.scrollHeight + "px";
-    };
-    question.oninput = resize;
-    let width;
-    const observer = new ResizeObserver(entries => {
-      if (entries[0].contentRect.width !== width) {
-        width = entries[0].contentRect.width;
-        resize();
-      }
-    });
-    observer.observe(question);
-    dialog.addEventListener("close",() => observer.disconnect(),{once:true});
-  }
+  const question = Object.assign(el("textarea",""),{placeholder:"Ask a question",maxLength:300});
+  autoGrowTextarea(question,dialog);
   const multiple = input("Allow multiple answers","","checkbox");
   const list = el("div","poll-inputs");
   const rows = [];

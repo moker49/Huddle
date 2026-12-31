@@ -1,10 +1,10 @@
-import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, huddleIcon, personCard, report, tool } from "./ui.js";
+import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, huddleIcon, labeledField, personCard, report, tool } from "./ui.js";
 import { onDataUpdate, request, subscribe } from "../services/pocketbase.js";
 import { topicService } from "../services/topicService.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { compareParticipation, participationCounts } from "../features/topics/participation.js";
 
-const labels = {members:"Members",going:"Going",pending:"Pending",declined:"Declined"};
+const labels = {members:"All",going:"Going",pending:"Pending",declined:"Declined"};
 const glyphs = {going:"check-circle",pending:"clock-outline",declined:"minus-circle-outline"};
 
 // Keep live updates from other members while a local answer is in flight.
@@ -56,9 +56,8 @@ export function participationPrompt(topic,ctx,thread) {
   const shortcut = tool("Participation",huddleIcon("account-multiple"),
     () => ctx.go("/topics/"+topic.id+"/participation"));
   shortcut.classList.add("participation-shortcut");
-  const count = el("span","");
   const clock = huddleIcon("clock-outline");
-  shortcut.append(clock,count);
+  shortcut.append(clock);
   const prompt = el("div","participation-prompt",el("span","grow","Are you participating?"),
     button("No",() => control.respond("declined")),button("Yes",() => control.respond("going"),null,"primary"));
   const control = responses(topic,ctx,answers => {
@@ -71,7 +70,6 @@ export function participationPrompt(topic,ctx,thread) {
     }
     if (!answers) return;
     const totals = participationCounts(topic.memberIds,answers);
-    count.textContent = totals.going;
     clock.hidden = !totals.pending;
     shortcut.title = shortcut.ariaLabel = "Participation · "+totals.going+" going · "+
       (totals.pending ? totals.pending+" pending" : "Everyone has responded");
@@ -87,9 +85,11 @@ export async function participation(ctx,topic) {
   const choices = el("div","connected-buttons participation-choices");
   const filters = el("div","connected-buttons participation-filters");
   const list = el("div","huddle-group participation-members");
-  const title = el("h2","",topic.title);
-  const status = el("small","participation-status");
-  const note = button("Add a note",editNote,"edit","participation-note");
+  const note = button("",editNote,null,"participation-note");
+  note.setAttribute("aria-haspopup","dialog");
+  const clearNote = tool("Clear note","close_small",() => control.save("going",""));
+  clearNote.classList.add("field-clear");
+  const noteField = labeledField("Your note",el("div","clearable-field",note,clearNote),{target:note});
   const more = tool("Participation options",huddleIcon("dots-vertical"),() => {
     const menu = el("dialog","bottom-sheet");
     menu.ariaLabel = "Participation options";
@@ -110,7 +110,7 @@ export async function participation(ctx,topic) {
     const round = topic.participation;
     const mine = round.answers[user.id];
     if (mine?.status !== "going") return;
-    const value = await editTextDialog("Participation note",mine.note,100);
+    const value = await editTextDialog("Participation note",mine.note,{maxLength:100,autoGrow:true});
     if (value != null && value.trim() !== mine.note && topic.participation?.id === round.id &&
         topic.participation.answers[user.id]?.status === "going") await control.save("going",value.trim());
   }
@@ -132,7 +132,6 @@ export async function participation(ctx,topic) {
   }
   function draw(answers,busy) {
     if (!answers) return go("/topics/"+topic.id,true);
-    title.textContent = topic.title;
     const mine = answers[user.id];
     const counts = participationCounts(topic.memberIds,answers);
     for (const option of choices.children) {
@@ -140,10 +139,11 @@ export async function participation(ctx,topic) {
       option.disabled = busy;
     }
     more.disabled = busy;
-    note.hidden = mine?.status !== "going";
+    noteField.hidden = mine?.status !== "going";
     note.disabled = busy;
-    note.lastChild.textContent = mine?.note || "Add a note";
-    status.textContent = counts.pending ? counts.pending+" pending" : "Everyone has responded";
+    clearNote.disabled = busy;
+    note.textContent = mine?.note || "Optional";
+    note.classList.toggle("placeholder",!mine?.note);
     for (const option of filters.children) {
       const key = option.dataset.filter;
       option.textContent = labels[key]+" "+counts[key];
@@ -169,8 +169,9 @@ export async function participation(ctx,topic) {
     if (!members.length) list.append(el("p","center","No members in this group"));
   }
   app.replaceChildren(header("Participation",closeEditor,more),
-    el("section","participation",title,status,
-      el("h3","","Your response"),choices,note,filters,list));
+    el("section","participation",
+      labeledField("Your response",choices,{group:true}),noteField,
+      labeledField("Members",filters,{group:true}),list));
   control.render();
   contacts.showWith(entries => {
     if (entries) people = new Map(entries.map(p => [p.id,p]));

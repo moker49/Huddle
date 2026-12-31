@@ -191,12 +191,33 @@ export function confirmDialog(title, message, confirmLabel = "Continue", cancelL
   });
 }
 
-export function editTextDialog(title, value, maxLength) {
+export function autoGrowTextarea(field,dialog) {
+  field.classList.add("auto-grow");
+  field.rows = 1;
+  if (!CSS.supports("field-sizing","content")) {
+    const resize = () => {
+      field.style.height = "auto";
+      field.style.height = field.scrollHeight + "px";
+    };
+    field.oninput = resize;
+    let width;
+    const observer = new ResizeObserver(entries => {
+      if (entries[0].contentRect.width !== width) {
+        width = entries[0].contentRect.width;
+        resize();
+      }
+    });
+    observer.observe(field);
+    dialog.addEventListener("close",() => observer.disconnect(),{once:true});
+  }
+}
+
+export function editTextDialog(title, value, {maxLength,autoGrow} = {}) {
   return new Promise((resolve) => {
     let result = null;
     const field = el("textarea", "");
     field.value = value;
-    field.rows = 4;
+    if (!autoGrow) field.rows = 4;
     if (maxLength) field.maxLength = maxLength;
     field.setAttribute("aria-label", title);
     let dialog;
@@ -204,6 +225,7 @@ export function editTextDialog(title, value, maxLength) {
       button("Cancel", () => dialog.close()),
       button("Save", () => { result = field.value; dialog.close(); }),
     ));
+    if (autoGrow) autoGrowTextarea(field,dialog);
     dialog.addEventListener("close", () => resolve(result), { once: true });
     field.focus();
   });
