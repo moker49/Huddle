@@ -10,6 +10,7 @@ import {
   formatMessageTimestamp,
   getMessageDayKey,
 } from "../features/messages/messageDates.js";
+import { participationPrompt } from "./participation.js";
 import { pollShortcutTarget } from "../features/messages/pollShortcut.js";
 import { openingMedia } from "../features/messages/openingMedia.js";
 import { groupMessages, groupGalleries } from "../features/messages/messageGrouping.js";
@@ -56,6 +57,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }
   clearNotification().catch(() => { });
   const thread = el("div", "thread");
+  const participation = participationPrompt(topic,{user,signal,go},thread);
   const previews = observeMedia(thread);
   const linkRenderer = messageLinks(thread,signal);
   const mediaCards = new Map();
@@ -1150,8 +1152,9 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     el(
       "section",
       "chat",
-      header(settings,back,pin,pollShortcut),
+      header(settings,back,participation.shortcut,pin,pollShortcut),
       el("div", "thread-container", thread, scrollBottom),
+      participation.prompt,
       tray,
       el("div", "row composer", el("div", "composer-field", context, text, attach, draftPreview.toggle, menu), composerAction),
     ),
@@ -1216,6 +1219,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       Object.assign(topic, current);
       if (pinsChanged) renderPage(lastPage);
       updateTitle(current.title);
+      participation.refresh();
     }
     const stopCache = onDataUpdate((action, body) => {
       if (action === "topic" && body.topicId === id) {

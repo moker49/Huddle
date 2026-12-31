@@ -470,18 +470,22 @@ export function topicForm({ go, connections, filters, signal, closeEditor, setNa
   const selected = [...(topic ? original : filters.selected)];
   const initialSelected = new Set(topic ? selected : []);
   const fixed = topic ? getTopicMemberIdsWithoutConnections(topic.memberIds, connections) : [];
+  const tracking = input("Track participation","","checkbox");
+  const initialTracking = !!topic?.participation;
+  tracking.checked = initialTracking;
+  tracking.onchange = updateActions;
   const initialTitle = topic ? title.value : "";
   const initialDate = date.value;
   const initialIcon = topic?.icon || "";
   let glyph = initialIcon;
   let saved = false;
-  const changed = () => !saved && (title.value !== initialTitle || date.value !== initialDate || glyph !== initialIcon ||
+  const changed = () => !saved && (tracking.checked !== initialTracking || title.value !== initialTitle || date.value !== initialDate || glyph !== initialIcon ||
     selected.length !== initialSelected.size || selected.some((id) => !initialSelected.has(id)));
   const guard = () => changed() ? confirmDiscardChanges() : Promise.resolve(true);
   guard.hasChanges = changed;
   setNavigationGuard(guard);
 
-  const members = memberPicker(connections, { selected, updateActions, signal });
+  const members = memberPicker(connections, { selected, updateActions, signal, answers:topic?.participation?.answers });
   const membersField = labeledField("Members", members, { group: true, labelId: "members-label", className: "huddle-field member-section" });
   if (!connections.length) membersField.append(button("Add network members", () => go("/network")));
   const picker = button("", () => pickIcon((name) => {
@@ -505,7 +509,10 @@ export function topicForm({ go, connections, filters, signal, closeEditor, setNa
     }
     if (topic && selected.some((id) => !initialSelected.has(id)) &&
         !(await confirmDialog("Add members?", "New members can read the message history. Continue?"))) return;
+    if (initialTracking && !tracking.checked &&
+        !(await confirmDialog("Stop tracking participation?","Everyone’s responses and notes will be cleared.","Stop tracking"))) return;
     const data = {
+      ...(tracking.checked !== initialTracking ? {trackParticipation:tracking.checked,roundId:topic?.participation?.id} : {}),
       title: check.trimmedTitle,
       icon: glyph,
       autoArchiveAt: check.parsedAutoArchiveAt,
@@ -540,6 +547,7 @@ export function topicForm({ go, connections, filters, signal, closeEditor, setNa
         labeledField("Icon and title", el("div", "huddle-title-control", picker, title), { target: title, className: "huddle-field" }),
         labeledField("Archive date", dateControl, { target: date, className: "huddle-field" }),
       ),
+      el("label","row checkbox-row","Track participation",tracking),
       membersField,
     ),
   );

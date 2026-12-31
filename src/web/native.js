@@ -22,7 +22,7 @@ export function pushCommand(action, account) {
 
 export function syncVisibleTopic() {
   if (!nativePush || !channel) return;
-  const topic = document.hidden ? "" : location.pathname.match(/^\/topics\/([a-z0-9]+)$/)?.[1] || "";
+  const topic = document.hidden ? "" : location.pathname.match(/^\/topics\/([a-z0-9]+(?:\/participation)?)$/)?.[1] || "";
   channel.postMessage(JSON.stringify({ action: "visible", topic }));
 }
 
@@ -83,7 +83,7 @@ export function initNative(goHome, openTopic) {
       const message = JSON.parse(event.data);
       if (message.type === "push") return requests.get(message.id)?.(message);
       if (message.type === "resume") return syncVisibleTopic();
-      if (message.type === "openTopic" && /^[a-z0-9]+$/.test(message.id)) return openTopic(message.id);
+      if (message.type === "openTopic" && /^[a-z0-9]+(?:\/participation)?$/.test(message.id)) return openTopic(message.id);
       receive(message);
     };
     connect();

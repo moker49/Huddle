@@ -191,12 +191,13 @@ export function confirmDialog(title, message, confirmLabel = "Continue", cancelL
   });
 }
 
-export function editTextDialog(title, value) {
+export function editTextDialog(title, value, maxLength) {
   return new Promise((resolve) => {
     let result = null;
     const field = el("textarea", "");
     field.value = value;
     field.rows = 4;
+    if (maxLength) field.maxLength = maxLength;
     field.setAttribute("aria-label", title);
     let dialog;
     dialog = showDialog(title, field, el("div", "dialog-actions",

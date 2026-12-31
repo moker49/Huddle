@@ -51,16 +51,17 @@ class HuddleMessaging : FirebaseMessagingService() {
         }.getOrNull() ?: return
         val id = preview.optString("topicId")
         if (!id.matches(Regex("[a-z0-9]+"))) return
+        val target = if (preview.optBoolean("participation")) "$id/participation" else id
         mainExecutor.execute {
-            if (!alerts.areNotificationsEnabled() || visibleTopic == id ||
+            if (!alerts.areNotificationsEnabled() || visibleTopic == target ||
                 !pushPrefs.getBoolean("enabled", false) || secret != pushPrefs.getString("secret", null)) return@execute
-            val intent = Intent(this, MainActivity::class.java).setAction(id).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val intent = Intent(this, MainActivity::class.java).setAction(target).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val tap = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             fun builder() = Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification).setGroup("huddles")
                 .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
                 .setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true)
-            alerts.notify(id, 1, builder().setContentTitle(preview.optString("title"))
+            alerts.notify(target, 1, builder().setContentTitle(preview.optString("title"))
                 .setContentText(preview.optString("body")).setContentIntent(tap).build())
             alerts.notify(2, builder().setGroupSummary(true).setContentTitle("Huddle")
                 .setNumber(preview.optInt("unreadCount")).build())

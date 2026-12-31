@@ -17,8 +17,11 @@ routerAdd(
     e.app.runInTransaction((tx) => {
       result = handle(tx, e.auth.getString("principal"), action, input, thumbnail);
     });
-    if (action === "send" && result && result.huddle_id && !result.already_sent) {
-      for (const topicId of [result.huddle_id, ...result.attachments.filter((item) => item.type === "huddle").map((link) => link.id)]) {
+    const completion = action === "respond" && result.completion;
+    if (completion || (action === "send" && result && result.huddle_id && !result.already_sent)) {
+      const destinations = completion ? [input.topicId] :
+        [result.huddle_id, ...result.attachments.filter(item => item.type === "huddle").map(link => link.id)];
+      for (const topicId of destinations) {
         try {
           const members = e.app.findRecordsByFilter("memberships", "topic={:topic} && status='active' && person!={:sender}", "", 0, 0, { topic: topicId, sender: e.auth.getString("principal") });
           const notifications = [];
@@ -34,7 +37,7 @@ routerAdd(
             const authors = [];
             const seen = new Set();
             let after = member.getInt("readThrough");
-            while (authors.length < 4) {
+            while (!completion && authors.length < 4) {
               const unread = e.app.findRecordsByFilter("messages", "topic={:topic} && seq>{:after} && author!={:owner} && activity='' && deleted=''", "seq", 100, 0, { topic: topicId, after, owner: member.getString("person") });
               for (const message of unread) {
                 const author = message.getString("author");
@@ -47,14 +50,18 @@ routerAdd(
               if (unread.length < 100) break;
               after = unread[unread.length - 1].getInt("seq");
             }
-            if (!authors.length) continue;
+            if (!completion && !authors.length) continue;
             const owner = member.getString("person");
             const active = e.app.findRecordsByFilter("memberships", "person={:owner} && status='active'", "", 0, 0, { owner });
             let unreadCount = 0;
             for (const membership of active) {
               unreadCount += e.app.countRecords("messages", $dbx.exp("topic = {:topic} AND seq > {:read} AND author != {:owner} AND activity = ''", { topic: membership.getString("topic"), read: membership.getInt("readThrough"), owner }));
             }
-            const payload = { topicId: topicId, title: huddle.getString("title"), body: result.poll ? "📊 " + result.body : authors.join(", "), unreadCount };
+            const payload = { topicId, title:huddle.getString("title"), unreadCount };
+            if (completion) {
+              payload.participation = true;
+              payload.body = "Everyone has responded. " + completion.going + " of " + completion.total + " are going.";
+            } else payload.body = result.poll ? "📊 " + result.body : authors.join(", ");
             for (const device of e.app.findRecordsByFilter("android_devices", "owner={:owner}", "", 0, 0, { owner })) {
               notifications.push({ device: { token: device.getString("token"), secret: device.getString("secret") }, payload });
             }

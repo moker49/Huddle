@@ -182,7 +182,7 @@ class MainActivity : Activity() {
     private var pendingTopic: String? = null
 
     private fun openNotification(intent: Intent) {
-        val id = intent.action?.takeIf { it.matches(Regex("[a-z0-9]+")) } ?: return
+        val id = intent.action?.takeIf { it.matches(Regex("[a-z0-9]+(/participation)?")) } ?: return
         if (port == null) pendingTopic = id
         else send(JSONObject().put("type", "openTopic").put("id", id).toString())
     }

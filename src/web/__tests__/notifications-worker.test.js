@@ -47,3 +47,16 @@ test("notification click opens the huddle and does not navigate to an external p
   await fire(w.handlers.notificationclick, { notification: { close() {}, data: { path: "//evil.example" } } });
   assert.equal(w.clients.opened, "/");
 });
+
+test("completion alerts open participation separately from unread messages", async () => {
+  const w = worker();
+  const data = {json:() => ({topicId:"abc123",participation:true})};
+  await fire(w.handlers.push,{data});
+  const notification = w.displayed[0].options;
+  assert.equal(notification.tag,"huddle-abc123/participation");
+  await fire(w.handlers.notificationclick,{notification:{close() {},data:notification.data}});
+  assert.equal(w.clients.opened,"/topics/abc123/participation");
+  const visible = worker([{visibilityState:"visible",url:"https://chat.example"+w.clients.opened}]);
+  await fire(visible.handlers.push,{data});
+  assert.equal(visible.displayed.length,0);
+});

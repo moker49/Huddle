@@ -70,7 +70,7 @@ export function createPoll(signal, send) {
   }
   dialog.append(header("Create poll",tool("Close","close",close),create),
     el("div","poll-body",el("div","poll-form stack",labeledField("Question",question),
-      labeledField("Answers",list,{group:true}),el("label","row poll-multiple","Allow multiple answers",multiple))));
+      labeledField("Answers",list,{group:true}),el("label","row checkbox-row","Allow multiple answers",multiple))));
   dialog.oninput = sync;
   dialog.oncancel = event => { event.preventDefault(); close(); };
   const abort = () => dialog.close();

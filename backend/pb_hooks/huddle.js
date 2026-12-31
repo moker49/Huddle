@@ -123,6 +123,12 @@ module.exports = function handle(db, me, action, input, thumbnail) {
   }
   function setStatus(topic, person, status) {
     const prior = membership(topic, person);
+    if (prior && h.getString("participation")) {
+      const round = JSON.parse(h.getString("participation"));
+      delete round.answers[person];
+      round.revision++;
+      h.set("participation",JSON.stringify(round));
+    }
     save("memberships", prior, { topic, person, status, pinned: false });
   }
   function pinnedMessages(topic, pins) {
@@ -159,6 +165,7 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       })) : [],
       latestMessageAt: latestMessage ? latestMessage.getString("stamp") : null,
       autoArchiveAt: h.getString("archive") || null,
+      participation: active && h.getString("participation") ? JSON.parse(h.getString("participation")) : null,
       memberIds: active ? members(topic).map((row) => row.getString("person")) : [],
       isPinned: m.getBool("pinned"),
       notificationOverride: m.getString("notificationOverride") || null,
@@ -242,6 +249,37 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       record.set("titleHistory", JSON.stringify(history));
     }
   }
+  function newRound() {
+    return {id:$security.randomString(20),revision:0,answers:{}};
+  }
+  if (action === "respond" || action === "reset-participation") {
+    let round = JSON.parse(h.getString("participation") || "null");
+    check(round && input.roundId === round.id, "Participation has changed. Please try again.");
+    let completion;
+    if (action === "reset-participation") {
+      round = newRound();
+    } else {
+      const previous = round.answers[me];
+      const status = input.status;
+      check(status === "going" || status === "declined", "Choose a response.");
+      const note = text(input.note);
+      check(!note || (status === "going" && note.length <= 100), "Enter a note up to 100 characters.");
+      if (!previous || previous.status !== status || previous.note !== note) {
+        round.answers[me] = {status,note};
+        round.revision++;
+        // Only a pending member can complete a round, including after a new member joins.
+        if (!previous) {
+          const active = members(topic);
+          const answers = active.map(m => round.answers[m.getString("person")]);
+          if (answers.every(Boolean))
+            completion = {going:answers.filter(a => a.status === "going").length,total:active.length};
+        }
+      } else return {participation:round};
+    }
+    h.set("participation",JSON.stringify(round));
+    notify();
+    return {participation:round,completion};
+  }
   if (action === "update-details") {
     const title = text(input.title);
     const icon = text(input.icon);
@@ -287,6 +325,15 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       h.set("title", title);
       h.set("icon", icon);
       h.set("archive", archive);
+    }
+    if (action !== "update-members" && input.trackParticipation !== undefined) {
+      check(typeof input.trackParticipation === "boolean","Invalid participation setting.");
+      if (input.trackParticipation && !h.getString("participation"))
+        h.set("participation",JSON.stringify(newRound()));
+      if (!input.trackParticipation && h.getString("participation")) {
+        check(input.roundId === JSON.parse(h.getString("participation")).id, "Participation has changed. Reopen settings.");
+        h.set("participation","");
+      }
     }
     for (const id of previous) {
       if (!ids.includes(id)) {

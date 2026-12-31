@@ -1,7 +1,8 @@
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
+import { compareParticipation } from "../features/topics/participation.js";
 import { avatar, button, el, tool } from "./ui.js";
 
-export function memberPicker(connections, { selected = [], updateActions, signal, onOpen }) {
+export function memberPicker(connections, { selected = [], updateActions, signal, onOpen, answers }) {
   const people = [...connections];
   const samples = new Set();
   if (!onOpen && new URLSearchParams(location.search).get("debug") === "true") {
@@ -63,7 +64,12 @@ export function memberPicker(connections, { selected = [], updateActions, signal
     grid.append(chip);
   }
   function renderMembers() {
+    if (answers && filter === "Selected") {
+      const sorted = [...chosen].sort((a,b) => compareParticipation(answers,a,b));
+      sorted.forEach((person,i) => { originals.get(person).style.order = i; });
+    }
     for (const [person, chip] of originals) {
+      if (answers && filter !== "Selected") chip.style.order = "";
       if (index.hidden) chip.hidden = false;
       else if (filter === "Selected") chip.hidden = !chosen.has(person);
       else if (filter === "All") chip.hidden = false;

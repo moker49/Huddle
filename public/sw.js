@@ -8,19 +8,20 @@ self.addEventListener('push', event => {
       try { await self.navigator.setAppBadge(payload.unreadCount); } catch { /* Badging is optional. */ }
     }
     const id = typeof payload?.topicId === 'string' && /^[a-z0-9]+$/.test(payload.topicId) ? payload.topicId : '';
-    const path = id ? `/topics/${id}` : '/';
+    const target = payload?.participation === true ? id + '/participation' : id;
+    const path = id ? `/topics/${target}` : '/';
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (id && windows.some(client => client.visibilityState === 'visible' && new URL(client.url).pathname === path)) return;
     await self.registration.showNotification(typeof payload?.title === 'string' ? payload.title : 'Huddle', {
       body: typeof payload?.body === 'string' ? payload.body : 'New messages.',
-      icon: '/notification-transparent.png', tag: id ? `huddle-${id}` : 'huddle-messages', data: { path },
+      icon: '/notification-transparent.png', tag: id ? `huddle-${target}` : 'huddle-messages', data: { path },
     });
   })());
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
-    const path = /^\/topics\/[a-z0-9]+$/.test(event.notification.data?.path || '') ? event.notification.data.path : '/';
+    const path = /^\/topics\/[a-z0-9]+(?:\/participation)?$/.test(event.notification.data?.path || '') ? event.notification.data.path : '/';
     const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     const existing = windows.find(client => new URL(client.url).origin === self.location.origin);
     if (existing) {

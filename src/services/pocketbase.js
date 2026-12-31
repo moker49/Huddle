@@ -20,6 +20,8 @@ const invalidatedByAction = {
   "create-topic": ["contacts", "topics", "abandoned"],
   "update-topic": ["contacts", "topics", "abandoned", "topic", "messages"],
   "update-details": ["topics", "abandoned", "topic", "messages"],
+  "respond": ["topic","topics"],
+  "reset-participation": ["topic","topics"],
   "update-members": ["contacts", "topics", "abandoned", "topic", "messages"],
   "set-notification-preferences": ["notification-preferences"],
   "set-notification-override": ["topics", "topic"],
