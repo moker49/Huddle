@@ -1,3 +1,4 @@
+import { nativeDownloads, downloadCanvas, downloadUrl } from "./native.js";
 import { pb } from "../services/pocketbase.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaLimitError } from "../features/messages/mediaLimits.js";
@@ -586,9 +587,19 @@ export function fileSizeLabel(bytes) {
 }
 
 export async function downloadFile(item) {
-  const link = el("a", "");
-  link.href = await fileUrl(item, item.original, true);
-  link.download = item.name || item.original;
+  const url = await fileUrl(item, item.original, true);
+  return saveUrl(url,item.name || item.original);
+}
+
+async function saveUrl(url,name) {
+  if (nativeDownloads) {
+    await downloadUrl(url,name);
+    toast("Download started");
+    return;
+  }
+  const link = el("a","");
+  link.href = url;
+  link.download = name;
   link.click();
 }
 
@@ -624,7 +635,13 @@ export async function downloadAsset(item,signal) {
   const link = el("a", "");
   if (item.type === "canvas") {
     const blob = await new Promise(resolve => item.canvas.toBlob(resolve));
-    if (!blob || signal.aborted) return;
+    if (signal.aborted) return;
+    if (!blob) throw Error("Couldn’t export the canvas.");
+    if (nativeDownloads) {
+      await downloadCanvas(blob);
+      toast("Canvas saved to Downloads");
+      return;
+    }
     link.href = URL.createObjectURL(blob);
     link.download = "canvas.png";
     link.click();
@@ -633,6 +650,7 @@ export async function downloadAsset(item,signal) {
   }
   if (item.type === "giphy") {
     const url = gifMediaUrl(item, "original");
+    if (nativeDownloads) return saveUrl(url,item.id + ".gif");
     try {
       const response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer" });
       if (!response.ok) throw Error("GIF download failed.");

@@ -2,7 +2,6 @@ package org.efren.huddle
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.DownloadManager
 import android.content.Intent
 import android.net.Uri
 import android.os.*
@@ -19,7 +18,7 @@ import org.json.JSONObject
 import com.google.firebase.messaging.FirebaseMessaging
 
 
-private fun trusted(uri: Uri) = uri.scheme == "https" &&
+internal fun trusted(uri: Uri) = uri.scheme == "https" &&
     uri.encodedAuthority in listOf("chat.efren.org", "chat.efren.org:443")
 
 @Suppress("DEPRECATION")
@@ -28,6 +27,7 @@ class MainActivity : Activity() {
     private var port: WebMessagePort? = null
     private var insets = ""
     private var picker: ValueCallback<Array<Uri>>? = null
+    private val downloads by lazy { Downloads(applicationContext) }
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var target: String? = null
 
@@ -78,7 +78,7 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
-            userAgentString += " HuddleAndroid/1 HuddlePush/1"
+            userAgentString += " HuddleAndroid/1 HuddlePush/1 HuddleDownloads/1"
         }
         web.isVerticalScrollBarEnabled = false
         web.isHorizontalScrollBarEnabled = false
@@ -106,7 +106,15 @@ class MainActivity : Activity() {
                         if (pair[0] !== port) return
                         val value = message.data.orEmpty()
                         if (value.startsWith("{")) {
-                            runCatching { pushRequest(JSONObject(value)) }
+                            val request = runCatching { JSONObject(value) }.getOrNull() ?: return
+                            if (request.optString("action") == "download") {
+                                worker.execute {
+                                    val result = runCatching { downloads.handle(request) }
+                                    val reply = JSONObject().put("type", "download").put("id", request.optString("id"))
+                                        .put("ok", result.isSuccess)
+                                    runOnUiThread { if (port === pair[0]) send(reply.toString()) }
+                                }
+                            } else runCatching { pushRequest(request) }
                             return
                         }
                         target = value.takeIf { it.matches(Regex("[a-f0-9-]{36}")) }
@@ -146,16 +154,11 @@ class MainActivity : Activity() {
         }
         web.setDownloadListener { url, _, disposition, mime, _ ->
             val uri = Uri.parse(url)
-            if (trusted(uri) && uri.path.orEmpty().startsWith("/api/files/")) {
-                val name = URLUtil.guessFileName(url, disposition, if (uri.path?.endsWith(".bin") == true) null else mime)
-                    .substringAfterLast('/').substringAfterLast('\\').takeUnless { it.isBlank() || it == "." || it == ".." } ?: "download"
-                runCatching {
-                    val request = DownloadManager.Request(uri).setTitle(name)
-                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    getSystemService(DownloadManager::class.java).enqueue(request)
-                }.onFailure { toast("Download failed") }
-            } else toast("Open Huddle in a browser to download this file.")
+            val name = URLUtil.guessFileName(url, disposition, if (uri.path?.endsWith(".bin") == true) null else mime)
+            worker.execute {
+                val result = runCatching { downloads.enqueue(uri, name) }
+                runOnUiThread { toast(if (result.isSuccess) "Download started" else "Couldn’t start download") }
+            }
         }
 
         val root = FrameLayout(this)
@@ -307,6 +310,7 @@ class MainActivity : Activity() {
     private fun disconnect() {
         visibleTopic = ""
         target = null
+        if (port != null) worker.execute { downloads.cancel() }
         port?.close()
         port = null
     }
