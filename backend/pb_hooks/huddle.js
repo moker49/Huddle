@@ -555,6 +555,66 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     if (!key || key !== input.key || !row.getBool("linkPreview") || row.getString("deleted")) return {};
     return require(__hooks + "/linkSnapshots.js").read(db,key) || {};
   }
+  if (action === "media-canvas") {
+    const row = getMessage(text(input.messageId));
+    check(!row.getString("deleted") && row.getString("canvasData"),"Canvas unavailable.");
+    return message(row,undefined,new Map());
+  }
+  if (action === "media-page") {
+    // The topic/sequence and media/message indexes let us skip ordinary chat
+    // messages without serializing their bodies, reactions or canvas layers.
+    const before = input.before ?? h.getInt("sequence")+1;
+    check(Number.isSafeInteger(before) && before > 0,"Invalid media cursor.");
+    const limit = Number.isInteger(input.limit) && input.limit>0 ? Math.min(input.limit,16) : 16;
+    function page(filter) {
+      const gallery = filter === "gallery";
+      const files = filter === "files";
+      const condition = gallery
+        ? "(m.canvasData!='' OR EXISTS (SELECT 1 FROM media f WHERE f.message=m.id AND f.kind IN ('photo','video') AND f.original!=''))"
+        : files ? "EXISTS (SELECT 1 FROM media f WHERE f.message=m.id AND f.kind='file' AND f.original!='')"
+        : filter === "gifs" ? "m.giphyIds!=''"
+        : filter === "links" ? "(m.linkedTopics!='' OR m.body LIKE '%http://%' OR m.body LIKE '%https://%' OR m.body LIKE '%www.%')" : "";
+      check(condition,"Invalid media filter.");
+      const found = arrayOf(new DynamicModel({id:"",seq:0}));
+      db.db().newQuery("SELECT m.id,m.seq FROM messages m WHERE m.topic={:topic} AND m.seq < {:before} "+
+        "AND m.deleted='' AND m.activity='' AND "+condition+" ORDER BY m.seq DESC LIMIT {:size}")
+        .bind({topic,before,size:limit+1}).all(found);
+      const ids = Array.from(found).slice(0,limit).map(hit => hit.id);
+      const records = groupRelated("messages","id",ids);
+      const media = gallery || files ? groupRelated("media","message",
+        gallery ? ids.concat(ids.map(id => "remix:"+id)) : ids,"stamp,id") : null;
+      const items = [];
+      let next = null;
+      for (let i=0; i<ids.length; i++) {
+        const row = records.get(ids[i])[0];
+        const meta = {messageId:row.id,target:row.getString("galleryRoot") || row.id,createdAt:row.getString("stamp")};
+        if (gallery && row.getString("canvasData")) {
+          items.push({...meta,type:"remix",...remixPreview(row,media)});
+        } else if (gallery || files) {
+          for (const file of mediaFor(row,media)) {
+            if (!file.expired && (files ? file.type==="file" : ["photo","video"].includes(file.type)))
+              items.push({...meta,...file});
+          }
+        } else if (filter === "gifs") {
+          const sources = JSON.parse(row.getString("giphyMedia") || "[]");
+          JSON.parse(row.getString("giphyIds")).forEach((id,index) =>
+            items.push({...meta,type:"giphy",id,...sources[index]}));
+        } else {
+          const body = row.getString("body");
+          if (body) items.push({...meta,type:"text",body});
+          for (const id of JSON.parse(row.getString("linkedTopics") || "[]"))
+            items.push({...meta,...attachment(id)});
+        }
+        // Keep a message's attachments together even at the page boundary.
+        if (items.length >= limit || i===limit-1) {
+          if (i+1 < found.length) next = row.getInt("seq");
+          break;
+        }
+      }
+      return {items,next};
+    }
+    return input.filter === "previews" ? {gallery:page("gallery"),gifs:page("gifs")} : page(input.filter);
+  }
   if (action === "messages") {
     const limit = Number.isInteger(input.limit) && input.limit > 0 ? input.limit : 0;
     let before = h.getInt("sequence") + 1;

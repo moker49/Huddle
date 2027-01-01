@@ -208,6 +208,24 @@ export async function encodeRemixPreview(bounds) {
   }};
 }
 
+// The media browser requests source layers only when opening or downloading a canvas.
+export function renderComposition(message) {
+  return new Promise((resolve,reject) => {
+    const model = scene(message,draw);
+    function draw() {
+      try {
+        const bounds = model.layout(message.canvas);
+        if (!model.ready) return;
+        if (!bounds.boxes.every(box => box.lines || box.img?.naturalWidth)) throw Error("Canvas unavailable.");
+        const canvas = document.createElement("canvas");
+        render(canvas,bounds,Math.min(3,2048/Math.max(bounds.width,bounds.height)));
+        resolve(canvas);
+      } catch (error) { reject(error); }
+    }
+    draw();
+  });
+}
+
 export function composition(message, signal, previews, key = compositionKey(message)) {
   const canvas = el("canvas","");
   const card = button("", open, null, "composition");

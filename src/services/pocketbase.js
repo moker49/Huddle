@@ -11,6 +11,8 @@ cache.setScope(pb.authStore.isValid ? pb.authStore.record?.id : null);
 pb.authStore.onChange(() => cache.setScope(pb.authStore.isValid ? pb.authStore.record?.id : null));
 const cachedActions = new Set(["profile", "contacts", "topics", "abandoned", "topic", "messages", "reaction-favorites", "notification-preferences"]);
 const invalidatedByAction = {
+  "media-page": [],
+  "media-canvas": [],
   "canvas-open": ["messages"],
   "canvas-release": ["messages"],
   "canvas-save": ["messages"],
@@ -78,7 +80,7 @@ export async function request(action, body = {}, { prefetch = false, fresh = fal
       if (prefetch) options.fetch = (url, init) => fetch(url, { ...init, priority: "low" });
       const path = "/api/huddle/" + action;
       try {
-        return await (cachedActions.has(action) || thumbnail || action.startsWith("canvas-") ? sendWithTimeout(path, options) : pb.send(path, options));
+        return await (cachedActions.has(action) || thumbnail || action.startsWith("canvas-") || action.startsWith("media-") ? sendWithTimeout(path, options) : pb.send(path, options));
       } catch (error) {
         if (error.status === 401 && token === pb.authStore.token) pb.authStore.clear();
         throw error;

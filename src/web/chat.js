@@ -10,6 +10,7 @@ import {
   formatMessageTimestamp,
   getMessageDayKey,
 } from "../features/messages/messageDates.js";
+import { mediaTab } from "./mediaTab.js";
 import { huddleTabs } from "./huddleTabs.js";
 import { createParticipation } from "./participation.js";
 import { pollShortcutTarget } from "../features/messages/pollShortcut.js";
@@ -771,6 +772,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     }
     lastPage = page;
     renderPage(page, older);
+    library.sync(page.messages,older);
     if (!initial) await markRead();
   }
   async function markRead() {
@@ -1178,12 +1180,14 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   tabs = huddleTabs(thread,chatPanel,signal,preparePanel,key => {
     updateAppBar();
     setTab?.(key);
+    library.enter(key);
     setAttachments(false);
     if (key === "chat") {
       clearNotification().catch(() => {});
       markRead().catch(report);
     }
   });
+  const library = mediaTab(tabs.panels.media,{topicId:id,signal,jump,fileCard,linkCard});
   const onBack = () => tabs.active === "chat" ? back() : tabs.select("chat");
   const chatWindow = el("section","chat",header(settings,onBack,pollShortcut,participation.more,search),tabs.pages);
   app.replaceChildren(chatWindow);

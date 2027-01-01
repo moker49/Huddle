@@ -442,8 +442,7 @@ export function progressivePreview(item,card,observer,onImage) {
         if (entry && current()) display(entry.image,high ? 2 : 1);
       } catch { /* Keep the best available tier on failure. */ }
     }
-    if (rank < 1) load(false);
-    if (!background && separate) load(true);
+    return Promise.all([rank < 1 && load(false), !background && separate && rank < 2 && load(true)]);
   };
   observer.observe(card,rank < 1);
 }
@@ -486,8 +485,7 @@ export function mediaCard(item, observer) {
   // A CSS animation would restart when the thread reattaches this card.
   function revealDuration() {
     if (item.type === "video" && item.duration) {
-      const seconds = String(item.duration % 60).padStart(2, "0");
-      card.append(el("span", "media-duration", Math.floor(item.duration / 60) + ":" + seconds));
+      card.append(el("span", "media-duration", videoDuration(item.duration)));
     }
   }
   function reveal() {
@@ -557,6 +555,10 @@ export function mediaCard(item, observer) {
   return card;
 }
 
+export function videoDuration(seconds) {
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2,"0");
+}
+
 function setRatio(card, width, height) {
   if (!width || !height) return;
   card.style.setProperty("--ratio", width / height);
@@ -592,50 +594,54 @@ export function bindMediaViewer(entry, attachments, signal) {
     const card = event.target.closest(".media-card, .giphy-frame");
     if (!card || event.defaultPrevented) return;
     const cards = [...entry.querySelectorAll(".media-card, .giphy-frame")];
-    view(items, cards.indexOf(card), signal, cards);
+    viewMedia(items, cards.indexOf(card), signal, cards);
   });
 }
 
 export function viewComposition(canvas, signal) {
-  if (!signal.aborted) view([{type:"canvas", canvas}], 0, signal, [canvas]);
+  if (!signal.aborted) viewMedia([{type:"canvas", canvas}], 0, signal, [canvas]);
 }
 
-function view(items, index, signal, cards) {
+export async function downloadAsset(item,signal) {
+  if (item.type === "remix") item = {type:"canvas",canvas:await item.render()};
+  if (signal.aborted) return;
+  const link = el("a", "");
+  if (item.type === "canvas") {
+    const blob = await new Promise(resolve => item.canvas.toBlob(resolve));
+    if (!blob || signal.aborted) return;
+    link.href = URL.createObjectURL(blob);
+    link.download = "canvas.png";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    return;
+  }
+  if (item.type === "giphy") {
+    const url = gifMediaUrl(item, "original");
+    try {
+      const response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer" });
+      if (!response.ok) throw Error("GIF download failed.");
+      const blobUrl = URL.createObjectURL(await response.blob());
+      link.href = blobUrl;
+      link.download = item.id + ".gif";
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch {
+      if (signal.aborted) return;
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
+    link.click();
+    return;
+  }
+  await downloadFile(item);
+}
+
+export function viewMedia(items, index, signal, cards) {
   const stage = el("div", "media-stage");
   const counter = el("span", "grow");
   counter.ariaLive = "polite";
-  const download = tool("Download", "download", async () => {
-    const item = items[index];
-    const link = el("a", "");
-    if (item.type === "canvas") {
-      const blob = await new Promise(resolve => item.canvas.toBlob(resolve));
-      if (!blob || signal.aborted) return;
-      link.href = URL.createObjectURL(blob);
-      link.download = "canvas.png";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-      return;
-    }
-    if (item.type === "giphy") {
-      const url = gifMediaUrl(item, "original");
-      try {
-        const response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer" });
-        if (!response.ok) throw Error("GIF download failed.");
-        const blobUrl = URL.createObjectURL(await response.blob());
-        link.href = blobUrl;
-        link.download = item.id + ".gif";
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-      } catch {
-        if (signal.aborted) return;
-        link.href = url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-      }
-      link.click();
-      return;
-    }
-    await downloadFile(item);
-  });
+  const download = tool("Download", "download", () =>
+    downloadAsset(items[index].type === "remix" ? {type:"canvas",canvas:media} : items[index],signal));
   const previous = tool("Previous", "chevron_left", () => show(index - 1));
   const next = tool("Next", "chevron_right", () => show(index + 1));
   const close = () => dialog.close();
@@ -734,6 +740,25 @@ function view(items, index, signal, cards) {
     next.hidden = index === items.length - 1;
     counter.textContent = items.length > 1 ? (index + 1) + " / " + items.length : "";
     const item = items[index];
+    download.disabled = false;
+    if (item.type === "remix") {
+      download.disabled = true;
+      const frame = media = el("div","viewer-photo");
+      frame.style.setProperty("--ratio",item.width/item.height || 1);
+      const preview = cards[index].querySelector("img:last-of-type");
+      frame.append(preview ? preview.cloneNode() : el("p","","Opening canvas…"));
+      stage.replaceChildren(frame);
+      gestures.reset();
+      item.render().then(canvas => {
+        if (media !== frame) return;
+        media = canvas;
+        canvas.className = "viewer-photo";
+        canvas.style.setProperty("--ratio",canvas.width/canvas.height);
+        stage.replaceChildren(canvas);
+        download.disabled = false;
+      }).catch(() => frame.replaceChildren(el("p","","Canvas unavailable.")));
+      return;
+    }
     if (item.type === "canvas") {
       const source = item.canvas;
       const frame = media = el("canvas", "viewer-photo");
