@@ -126,7 +126,12 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   let pollTarget;
   const pollShortcut = tool("Poll",huddleIcon("vote"),() => jump(pollTarget.id));
   pollShortcut.classList.add("poll-shortcut");
-  pollShortcut.hidden = true;
+  function updateAppBar() {
+    const tab = tabs?.active;
+    pollShortcut.hidden = tab !== "chat" || !pollTarget;
+    search.hidden = tab !== "chat" && tab !== "pins";
+    participation.more.hidden = tab !== "participation";
+  }
   let reply,
     highlightedMessageId,
     actionMessageId,
@@ -844,7 +849,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     }
     if (tabs?.panels.pins.hasChildNodes()) drawPinList();
     pollTarget = pollShortcutTarget(topic.activePolls,byId,user.id);
-    pollShortcut.hidden = !pollTarget;
+    updateAppBar();
     if (pollTarget) {
       pollShortcut.title = pollShortcut.ariaLabel = pollTarget.question + (pollTarget.voted ? " · Voted" : " · Not voted");
       pollShortcut.classList.toggle("unvoted",!pollTarget.voted);
@@ -1171,6 +1176,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       participation.mount(tabs.panels.participation,() => people);
   }
   tabs = huddleTabs(thread,chatPanel,signal,preparePanel,key => {
+    updateAppBar();
     setTab?.(key);
     setAttachments(false);
     if (key === "chat") {
@@ -1179,7 +1185,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     }
   });
   const onBack = () => tabs.active === "chat" ? back() : tabs.select("chat");
-  const chatWindow = el("section","chat",header(settings,onBack,pollShortcut,search),tabs.pages);
+  const chatWindow = el("section","chat",header(settings,onBack,pollShortcut,participation.more,search),tabs.pages);
   app.replaceChildren(chatWindow);
   renderPins(new Map());
   tabs.update(!!topic.participation,initialTab);

@@ -54,9 +54,26 @@ function responses(topic,{user,go,signal},draw) {
 
 export function createParticipation(topic,ctx,thread) {
   let panel;
+  const more = tool("Participation options",huddleIcon("dots-vertical"),() => {
+    const round = topic.participation?.id;
+    if (!round) return;
+    const menu = el("dialog","bottom-sheet");
+    menu.ariaLabel = "Participation options";
+    const reset = button("Reset participation",async () => {
+      menu.close();
+      if (await confirmDialog("Reset participation?","Everyone’s responses and notes will be cleared.\nAll members will be asked again.","Reset") &&
+          topic.participation?.id === round) await control.save();
+    },huddleIcon("refresh"),"item sheet-action danger");
+    menu.append(el("div","sheet-handle"),el("div","huddle-group",reset));
+    dismissOnBackdrop(menu);
+    menu.onclose = () => menu.remove();
+    app.append(menu);
+    menu.showModal();
+  });
   const prompt = el("div","participation-prompt",el("span","grow","Are you participating?"),
     button("No",() => control.respond("declined")),button("Yes",() => control.respond("going"),null,"primary"));
   const control = responses(topic,ctx,(answers,busy) => {
+    more.disabled = busy;
     panel?.draw(answers,busy);
     const hide = !answers || !!answers[ctx.user.id];
     if (prompt.hidden !== hide) {
@@ -67,7 +84,7 @@ export function createParticipation(topic,ctx,thread) {
   });
   control.render();
   return {
-    prompt,
+    prompt,more,
     refresh:control.render,
     mount(container,getPeople) {
       panel = participationPanel(ctx,topic,control,getPeople);
@@ -87,21 +104,6 @@ function participationPanel({user,go},topic,control,getPeople) {
   const clearNote = tool("Clear note","close_small",() => control.save("going",""));
   clearNote.classList.add("field-clear");
   const noteField = labeledField("Your note",el("div","clearable-field",note,clearNote),{target:note});
-  const more = tool("Participation options",huddleIcon("dots-vertical"),() => {
-    const menu = el("dialog","bottom-sheet");
-    menu.ariaLabel = "Participation options";
-    const reset = button("Reset participation",async () => {
-      menu.close();
-      const round = topic.participation.id;
-      if (await confirmDialog("Reset participation?","Everyone’s responses and notes will be cleared.\nAll members will be asked again.","Reset") &&
-          topic.participation?.id === round) await control.save();
-    },huddleIcon("refresh"),"item sheet-action danger");
-    menu.append(el("div","sheet-handle"),el("div","huddle-group",reset));
-    dismissOnBackdrop(menu);
-    menu.onclose = () => menu.remove();
-    app.append(menu);
-    menu.showModal();
-  });
   async function editNote() {
     const round = topic.participation;
     const mine = round.answers[user.id];
@@ -135,7 +137,6 @@ function participationPanel({user,go},topic,control,getPeople) {
       option.setAttribute("aria-pressed",String(option.dataset.status === mine?.status));
       option.disabled = busy;
     }
-    more.disabled = busy;
     noteField.hidden = mine?.status !== "going";
     note.disabled = busy;
     clearNote.disabled = busy;
@@ -166,8 +167,6 @@ function participationPanel({user,go},topic,control,getPeople) {
     if (!members.length) list.append(el("p","center","No members in this group"));
   }
   const response = labeledField("Your response",choices,{group:true});
-  const label = response.firstChild;
-  response.prepend(el("div","row",label,more));
   const element = el("section","participation",response,noteField,
     labeledField("Members",filters,{group:true}),list);
   return {element,draw};

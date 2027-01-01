@@ -559,9 +559,6 @@ main:has(.chat) {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   overflow-wrap: anywhere; color: var(--muted-light); font-weight: 400; font-size: .9rem;
 }
-.participation .field:first-child { margin-top: 4px; }
-.participation .field > .row { justify-content: space-between; }
-.participation .row .tool { color: var(--ink); }
 .participation .field[hidden] { display: none; }
 .participation-prompt:not([hidden]) {
   display: flex; align-items: center; flex: none; gap: 4px; margin-block: 6px;
