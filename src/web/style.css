@@ -625,9 +625,10 @@ textarea.auto-grow { field-sizing: content; border-radius: 12px; min-height: 48p
 .poll-option:disabled { opacity: 1; }
 .poll-fill { position: absolute; inset: 0; z-index: -1; transform-origin: left; background: var(--muted-dark); }
 .poll-option[aria-pressed="true"] { color: var(--on-accent); }
-.poll-option[aria-pressed="true"] .poll-fill { background: var(--accent); }
+.poll-option[aria-pressed="true"] .poll-fill,
+.reaction-chip[aria-pressed="true"] { background: var(--accent); }
 /* Keep the selection outline above the bar, independent of its animated width. */
-.poll-option[aria-pressed="true"]::after {
+:is(.poll-option, .reaction-chip)[aria-pressed="true"]::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   border: 1.5px solid var(--primary); border-radius: inherit; opacity: .5;
 }
@@ -1037,9 +1038,9 @@ dialog:is(.canvas-editor, .poll-editor) {
   background: transparent;
 }
 .reaction-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0; }
-.reaction-chip { min-width: 44px; min-height: 32px; padding: 0 8px; gap: 2px; border: 2px solid transparent; border-radius: 12px; background: var(--panel); color: #d3d3d3; font-size: 0.9rem; }
-.reaction-chip[aria-pressed="true"] { border-color: var(--muted-dark); color: var(--primary); }
-.reaction-chip:hover { filter: brightness(1.1); }
+.reaction-chip { position: relative; min-width: 44px; min-height: 32px; padding: 2px 10px; gap: 2px; border-radius: 12px; background: var(--panel); color: #d3d3d3; font-size: 0.9rem; }
+.reaction-chip[aria-pressed="true"] { color: var(--primary); }
+.reaction-chip[aria-pressed="false"]:hover { filter: brightness(1.1); }
 .reaction-overview .sheet-handle:focus { outline: none; }
 .reaction-overview-summary { display: flex; overflow-x: auto; overscroll-behavior-x: contain; gap: 8px; padding: 8px 0; }
 .reaction-overview-total { flex: none; min-height: 48px; padding: 6px 14px; border-radius: 12px; background: var(--sheet-card); color: #d3d3d3; font-size: 1.1rem; white-space: nowrap; }
