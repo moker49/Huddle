@@ -96,7 +96,7 @@ async function checkFrontend(loaded) {
   }
 }
 
-export function openDrawer({ go, signOut, signal, path: currentPath }) {
+export function openDrawer({ go, signOut, signal, path: currentPath, menu }) {
   const drawer = el("dialog", "nav-drawer");
   drawer.setAttribute("aria-label", "Main menu");
   let closing;
@@ -124,6 +124,10 @@ export function openDrawer({ go, signOut, signal, path: currentPath }) {
   }
   function destination(label, glyph, path) {
     const item = button(label, () => navigate(path), glyph);
+    if (path === "/abandoned-huddles") {
+      item.classList.add("abandoned-link");
+      item.classList.toggle("invitation-dot",menu?.classList.contains("invitation-dot"));
+    }
     if (currentPath === path) {
       item.setAttribute("aria-current", "page");
       item.autofocus = true;

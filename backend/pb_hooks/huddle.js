@@ -129,7 +129,31 @@ module.exports = function handle(db, me, action, input, thumbnail) {
       round.revision++;
       h.set("participation",JSON.stringify(round));
     }
-    save("memberships", prior, { topic, person, status, pinned: false });
+    save("memberships", prior, { topic, person, status, pinned: false, returnInvite:"" });
+  }
+  function invitation(row) {
+    return JSON.parse(row.getString("returnInvite") || "{}");
+  }
+  function inviteStatus(row) {
+    const state = invitation(row);
+    if (state.id) return "pending";
+    return state.silent || state.until > Date.now() ? "unavailable" : "invite";
+  }
+  function saveInvitation(row,state) {
+    row.set("returnInvite",JSON.stringify(state));
+    row.set("revision",row.getInt("revision")+1);
+    db.save(row);
+  }
+  if (action === "invitation-badge" || action === "see-invitations") {
+    const pending = rows("memberships","person={:me} && status='left' && returnInvite!=''",{me});
+    const unseen = [];
+    for (const row of pending) {
+      const state = invitation(row);
+      if (!state.id || state.seen) continue;
+      if (action === "see-invitations" && Array.isArray(input.ids) && input.ids.includes(state.id)) saveInvitation(row,{...state,seen:true});
+      else unseen.push(row.getString("topic"));
+    }
+    return {unseen};
   }
   function pinnedMessages(topic, pins) {
     return (pins ?? rows("messages","topic={:topic} && pinSequence>0",{topic},"-pinSequence")).map(row => ({
@@ -188,18 +212,39 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     const huddles = ids.map(id => db.findRecordById("huddles",id));
     const pinnedTopics = status === "active" ? huddles.filter(h => h.getString("pinnedMessage")).map(h => h.id) : [];
     const pins = groupRelated("messages","topic",pinnedTopics,"-pinSequence","pinSequence>0");
-    return memberships.map((m,i) => describe(huddles[i],m,polls.get(ids[i]) || [],pins.get(ids[i]) || []));
+    return memberships.map((m,i) => {
+      const result = describe(huddles[i],m,polls.get(ids[i]) || [],pins.get(ids[i]) || []);
+      if (status === "left") {
+        const state = invitation(m);
+        if (state.id) result.invitation = state;
+      }
+      return result;
+    });
   }
 
   const creating = action === "create-topic";
   let topic = text(input.topicId);
   let mine = creating ? null : membership(topic, me);
   if (!creating) {
-    const required = action === "rejoin" ? "left" : "active";
+    const required = action === "rejoin" || action === "ignore-invitation" ? "left" : "active";
     if (!mine || mine.getString("status") !== required)
       throw new ForbiddenError("This huddle is unavailable.");
   }
   let h = creating ? null : db.findRecordById("huddles", topic);
+  if (action === "ignore-invitation") {
+    const state = invitation(mine);
+    check(state.id && state.id === input.invitationId,"This invitation has changed.");
+    saveInvitation(mine,input.silence === true ? {silent:true} : {until:Date.now()+7*86400000});
+    return;
+  }
+  if (action === "invitation-options") {
+    const options = {};
+    for (const row of rows("memberships","topic={:topic} && status='left'",{topic})) {
+      const person = row.getString("person");
+      if (linked(me,person)) options[person] = inviteStatus(row);
+    }
+    return options;
+  }
   if (action === "set-notification-override") {
     check(input.value === null || input.value === "on" || input.value === "off", "Invalid notification override.");
     mine.set("notificationOverride", input.value || "");
@@ -311,6 +356,18 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     }
     check(ids.length > 1, "Select another member.");
     const previous = creating ? [] : members(topic).map((m) => m.getString("person"));
+    if (!creating) {
+      for (const row of rows("memberships","topic={:topic} && status='left'",{topic})) {
+        const person = row.getString("person");
+        const index = ids.indexOf(person);
+        if (index < 0) continue;
+        check(!input.additions || (Array.isArray(input.additions) && input.additions.includes(person)),
+          "Membership changed. Reopen settings to review members.");
+        check(inviteStatus(row) === "invite","An invitation is pending or unavailable. Reopen settings to refresh.");
+        saveInvitation(row,{id:$security.randomString(20),from:name,at:now(),seen:false});
+        ids.splice(index,1);
+      }
+    }
     if (creating) {
       h = save("huddles", null, { owner: me, title, icon, archive, stamp: now() });
       topic = h.id;

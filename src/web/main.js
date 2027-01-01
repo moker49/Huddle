@@ -4,7 +4,7 @@ import { topicService } from "../services/topicService.js";
 import { messageService, chatPageSize } from "../services/messageService.js";
 import { watchContacts } from "./contacts.js";
 import { connectionService } from "../services/connectionService.js";
-import { pb, sendWithTimeout } from "../services/pocketbase.js";
+import { pb, request, sendWithTimeout } from "../services/pocketbase.js";
 import { clearInvitation, signIn } from "./auth.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import {
@@ -109,7 +109,30 @@ async function render() {
       navigationGuard = guard;
       lifetime.addEventListener("abort", () => { if (navigationGuard === guard) navigationGuard = undefined; }, { once: true });
     };
-    const menuButton = () => tool("Menu", "menu", () => openDrawer({ go, signOut, signal, path }));
+    function menuButton() {
+      const menu = tool("Menu","menu",() => openDrawer({go,signOut,signal,path,menu}));
+      if (path === "/abandoned-huddles") return menu;
+      let version = 0, unseen = [];
+      async function refresh() {
+        if (signal.aborted || document.hidden) return;
+        const token = ++version;
+        const result = await request("invitation-badge",{}, {prefetch:true});
+        if (signal.aborted || token !== version) return;
+        unseen = result.unseen;
+        const unread = unseen.length > 0;
+        menu.classList.toggle("invitation-dot",unread);
+        menu.ariaDescription = unread ? "New huddle invitations" : "";
+        document.querySelector(".nav-drawer .abandoned-link")?.classList.toggle("invitation-dot",unread);
+      }
+      const update = () => refresh().catch(() => {});
+      document.addEventListener("visibilitychange",update,{signal});
+      window.addEventListener("online",update,{signal});
+      update();
+      pb.collection("memberships").subscribe("*",event => {
+        if (event.record.status === "left" || unseen.includes(event.record.topic)) update();
+      }).then(stop => signal.aborted ? stop() : signal.addEventListener("abort",stop,{once:true})).catch(() => {});
+      return menu;
+    }
     // Pop in-app editors so Back does not reopen them. Direct links need a fallback.
     const closeEditor = () => history.state?.editor || history.state?.huddleChild ? history.back() : go(topic ? "/topics/" + topic.id : "/", true);
     const ctx = { user, go, signal, filters, menuButton, closeEditor, setNavigationGuard };

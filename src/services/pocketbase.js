@@ -11,6 +11,10 @@ cache.setScope(pb.authStore.isValid ? pb.authStore.record?.id : null);
 pb.authStore.onChange(() => cache.setScope(pb.authStore.isValid ? pb.authStore.record?.id : null));
 const cachedActions = new Set(["profile", "contacts", "topics", "abandoned", "topic", "messages", "reaction-favorites", "notification-preferences"]);
 const invalidatedByAction = {
+  "invitation-badge": [],
+  "invitation-options": [],
+  "see-invitations": ["abandoned"],
+  "ignore-invitation": ["abandoned"],
   "media-page": [],
   "media-canvas": [],
   "canvas-open": ["messages"],

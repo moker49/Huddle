@@ -1,7 +1,7 @@
 import { watchVisibleChats } from "./chatPrefetch.js";
 import { messageService } from "../services/messageService.js";
 import { memberPicker } from "./memberPicker.js";
-import { onDataUpdate } from "../services/pocketbase.js";
+import { onDataUpdate, request } from "../services/pocketbase.js";
 import { getNotificationPreferences, setNotificationOverride } from "../services/notifications.js";
 import { compareTopics, topicService as topics } from "../services/topicService.js";
 import { getConnectionDisplayName, connectionMatchesText } from "../models/connectionDisplay.js";
@@ -71,7 +71,7 @@ function topicRow(topic, open, members, archived = false, preferences = null, ol
   const row = button("", open, null, "item");
   row.append(
     huddleBadge(topic, archived),
-    el("span", "grow huddle-info", el("span", "huddle-title-line", el("strong", "", topic.title), oldTitle && el("span", "huddle-old-title", " (" + oldTitle + ")")), el("small", "", names.join(", "))),
+    el("span", "grow huddle-info", el("span", "huddle-title-line", el("strong", "", topic.title), oldTitle && el("span", "huddle-old-title", " (" + oldTitle + ")")), el("small", "", topic.invitation ? "Invited back by " + topic.invitation.from : names.join(", "))),
   );
   const trailing = el("span", "huddle-trailing");
   const indicators = el("span", "huddle-indicators");
@@ -370,37 +370,71 @@ export async function pickHuddle(currentId, connections, signal, select) {
 }
 
 export async function abandoned({ go, signal, menuButton }) {
-  let all = await topics.listAbandonedTopics();
-  if (signal.aborted) return;
+  let all = [], version = 0;
   const search = input("Search huddles", "", "search");
   const list = el("div", "huddle-group");
-  refreshHuddleDates(list, signal);
+  async function rejoin(t) {
+    if (!t.invitation && !(await confirmDialog("Rejoin huddle?", "Rejoin “" + t.title + "” and regain access to its messages?", "Rejoin"))) return;
+    await topics.rejoinTopic(t.id);
+    if (!signal.aborted) go("/topics/" + t.id, true);
+  }
+  async function ignore(t,silence) {
+    const invitation = t.invitation;
+    t.invitation = null;
+    all.sort(compareTopics);
+    draw();
+    try {
+      await request("ignore-invitation",{topicId:t.id,invitationId:invitation.id,silence});
+    } catch (error) {
+      t.invitation = invitation;
+      all.sort(compareTopics);
+      if (!signal.aborted) { draw(); refresh().catch(report); }
+      throw error;
+    }
+  }
+  function options(t) {
+    const sheet = el("dialog","bottom-sheet");
+    sheet.ariaLabel = t.title;
+    const action = (label,glyph,run) => button(label,() => { sheet.close(); return run(); },glyph,"item sheet-action");
+    sheet.append(el("div","sheet-handle"),el("div","huddle-group",
+      action("Rejoin","login",() => rejoin(t)),
+      action("Ignore",huddleIcon("close"),() => ignore(t,false)),
+      action("Ignore and silence",huddleIcon("bell-off-outline"),() => ignore(t,true))));
+    dismissOnBackdrop(sheet);
+    sheet.onclose = () => sheet.remove();
+    app.append(sheet);
+    sheet.showModal();
+  }
   function draw() {
     list.replaceChildren();
     const query = search.value.trim().toLocaleLowerCase();
-    const items = all.filter((topic) => topic.title.toLocaleLowerCase().includes(query) || matchingOldTitle(topic, query));
-    if (!items.length) list.append(el("p", "center", all.length ? "No matching huddles" : "No abandoned huddles"));
+    const items = all.filter(t => t.title.toLocaleLowerCase().includes(query) || matchingOldTitle(t,query));
+    if (!items.length) list.append(el("p","center",all.length ? "No matching huddles" : "No abandoned huddles"));
     for (const t of items) {
-      const rejoin = async () => {
-        if (!(await confirmDialog("Rejoin huddle?", "Rejoin “" + t.title + "” and regain access to its messages?", "Rejoin"))) return;
-        await topics.rejoinTopic(t.id);
-        if (!signal.aborted) go("/topics/" + t.id, true);
-      };
-      list.append(el("div", "row huddle-card", topicRow(t, rejoin, [], false, null, matchingOldTitle(t, query)), tool("Rejoin " + t.title, "login", rejoin)));
+      const open = () => t.invitation ? options(t) : rejoin(t);
+      list.append(el("div", "row huddle-card"+(t.invitation ? " invited" : ""),
+        topicRow(t,open,[],false,null,matchingOldTitle(t,query)),
+        t.invitation ? tool("Invitation options",huddleIcon("dots-vertical"),open) : tool("Rejoin "+t.title,"login",open)));
     }
   }
+  async function refresh() {
+    const token = ++version;
+    const items = await topics.listAbandonedTopics();
+    if (signal.aborted || token !== version) return;
+    all = items;
+    draw();
+    if (document.hidden) return;
+    const ids = all.filter(t => t.invitation && !t.invitation.seen).map(t => t.invitation.id);
+    if (ids.length) await request("see-invitations",{ids});
+  }
   search.oninput = draw;
-  draw();
-  app.replaceChildren(header("Abandoned Huddles", menuButton()), clearable(search), list);
-  const stopCache = onDataUpdate((action) => {
-    if (action === "abandoned") topics.listAbandonedTopics().then((items) => {
-      if (!signal.aborted) { all = items; draw(); }
-    }).catch(report);
-  });
-  signal.addEventListener("abort", stopCache, { once: true });
-  topics.listAbandonedTopics().then((items) => {
-    if (!signal.aborted) { all = items; draw(); }
-  }).catch(report);
+  app.replaceChildren(header("Abandoned Huddles",menuButton()),clearable(search),list);
+  const update = () => refresh().catch(report);
+  document.addEventListener("visibilitychange",() => { if (!document.hidden) update(); },{signal});
+  topics.subscribeToTopicChanges(m => {
+    if (m.status === "left" || all.some(t => t.id === m.topic)) update();
+  }).then(stop => signal.aborted ? stop() : signal.addEventListener("abort",stop,{once:true})).catch(report);
+  await refresh();
 }
 
 async function pickIcon(select, signal) {
@@ -485,7 +519,8 @@ export function topicForm({ go, connections, filters, signal, closeEditor, setNa
   guard.hasChanges = changed;
   setNavigationGuard(guard);
 
-  const members = memberPicker(connections, { selected, updateActions, signal, answers:topic?.participation?.answers });
+  const invitations = topic ? request("invitation-options",{topicId:topic.id}) : null;
+  const members = memberPicker(connections, { selected, updateActions, signal, invitations, answers:topic?.participation?.answers });
   const membersField = labeledField("Members", members, { group: true, labelId: "members-label", className: "huddle-field member-section" });
   if (!connections.length) membersField.append(button("Add network members", () => go("/network")));
   const picker = button("", () => pickIcon((name) => {
@@ -507,8 +542,17 @@ export function topicForm({ go, connections, filters, signal, closeEditor, setNa
       if (match?.level === "prevent") throw Error("A similar huddle already exists. Try “" + match.topic.title + "”.");
       if (match && !(await confirmDialog("Similar huddle", "Similar to “" + match.topic.title + "”. Continue?"))) return;
     }
-    if (topic && selected.some((id) => !initialSelected.has(id)) &&
-        !(await confirmDialog("Add members?", "New members can read the message history. Continue?"))) return;
+    const additions = selected.filter(id => !initialSelected.has(id));
+    if (topic && additions.length) {
+      const options = await invitations;
+      if (signal.aborted) return;
+      const invited = connections.filter(c => additions.includes(c.id) && options[c.id] === "invite");
+      const names = invited.map(getConnectionDisplayName).join(", ");
+      const inviteOnly = invited.length === additions.length;
+      const prompt = invited.length ? names + " will receive an invitation to rejoin. They can read the message history once they accept." : "";
+      const details = inviteOnly ? prompt : [prompt,"New members can read the message history immediately."].filter(Boolean).join(" ");
+      if (!(await confirmDialog(inviteOnly ? "Invite back?" : invited.length ? "Add and invite members?" : "Add members?",details,inviteOnly ? "Invite" : "Continue"))) return;
+    }
     if (initialTracking && !tracking.checked &&
         !(await confirmDialog("Stop tracking participation?","Everyone’s responses and notes will be cleared.","Stop tracking"))) return;
     const data = {
@@ -517,6 +561,7 @@ export function topicForm({ go, connections, filters, signal, closeEditor, setNa
       icon: glyph,
       autoArchiveAt: check.parsedAutoArchiveAt,
       memberIds: [...new Set([...selected, ...fixed])],
+      ...(topic ? {additions} : {}),
     };
     const result = topic ? await topics.updateTopic(topic.id, data) : await topics.createTopic(data);
     if (signal.aborted) return;

@@ -350,7 +350,7 @@ export const topicService = {
     return (await request("topics")).sort(compareTopics);
   },
   async listAbandonedTopics() {
-    return (await request("abandoned")).sort(compareTopics);
+    return (await request("abandoned",{}, {fresh:true})).sort(compareTopics);
   },
   async getTopic(id) {
     primeTopicFromList(id);
@@ -372,6 +372,7 @@ export function compareTopics(first, second) {
   const firstDate = Date.parse(first.latestMessageAt || first.createdAt);
   const secondDate = Date.parse(second.latestMessageAt || second.createdAt);
   return (
+    (second.invitation?.at || "").localeCompare(first.invitation?.at || "") ||
     Number(Boolean(second.isPinned)) - Number(Boolean(first.isPinned)) ||
     (Number.isFinite(firstDate) && Number.isFinite(secondDate) ? secondDate - firstDate : 0) ||
     second.createdAt.localeCompare(first.createdAt)

@@ -1,8 +1,8 @@
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { compareParticipation } from "../features/topics/participation.js";
-import { avatar, button, el, tool } from "./ui.js";
+import { avatar, button, el, report, tool } from "./ui.js";
 
-export function memberPicker(connections, { selected = [], updateActions, signal, onOpen, answers }) {
+export function memberPicker(connections, { selected = [], updateActions, signal, onOpen, answers, invitations }) {
   const people = [...connections];
   const samples = new Set();
   if (!onOpen && new URLSearchParams(location.search).get("debug") === "true") {
@@ -62,6 +62,21 @@ export function memberPicker(connections, { selected = [], updateActions, signal
     const chip = chipFor(person);
     originals.set(person, chip);
     grid.append(chip);
+  }
+  if (invitations) {
+    const candidates = people.filter(person => !chosen.has(person));
+    for (const person of candidates) originals.get(person).disabled = true;
+    invitations.then(options => {
+      if (signal.aborted) return;
+      for (const person of candidates) {
+        const chip = originals.get(person);
+        const status = options[person.id];
+        chip.disabled = status === "pending" || status === "unavailable";
+        if (!status) continue;
+        const label = status === "pending" ? "Invited" : status === "invite" ? "Invite back" : "Can’t invite";
+        chip.append(el("small","member-invite",label));
+      }
+    }).catch(error => { if (!signal.aborted) report(error); });
   }
   function renderMembers() {
     if (answers && filter === "Selected") {
