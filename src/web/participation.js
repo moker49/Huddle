@@ -42,7 +42,7 @@ function responses(topic,{user,go,signal},draw) {
     const roundId = topic.participation.id;
     const [,leave] = await Promise.all([
       save("declined"),
-      confirmDialog("Leave this huddle?","You can stay in the conversation even if you’re not going.","Leave","Stay"),
+      confirmDialog("Leave this huddle?","You can stay in the conversation even if you’re out.","Leave","Stay"),
     ]);
     if (leave && !signal.aborted && topic.participation?.id === roundId && topic.participation.answers[user.id]?.status === "declined") {
       await topicService.leaveTopic(topic.id);
@@ -113,7 +113,7 @@ function participationPanel({user,go},topic,control,getPeople) {
         topic.participation.answers[user.id]?.status === "going") await control.save("going",value.trim());
   }
   for (const key of ["going","declined"]) {
-    const option = el("button","",key === "going" ? "Going" : "Not going");
+    const option = el("button","",key === "going" ? "I'm in" : "I'm out");
     option.dataset.status = key;
     option.onclick = () => control.respond(key).catch(report);
     choices.append(option);
