@@ -748,6 +748,12 @@ dialog.media-viewer { width: 100vw; max-width: none; height: 100dvh; max-height:
 .huddle-link > .symbol, .huddle-link.unavailable { color: var(--muted-light); }
 .huddle-link .private-huddle-icon { background: #41484c; color: #d0d9dc; }
 .bubble.link-only { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; }
+.typing-indicator:empty { display: none; }
+.typing-indicator {
+  flex: none; padding: 6px 12px 0; color: var(--muted-medium);
+  font-size: .8125rem; line-height: 18px; overflow-wrap: anywhere;
+}
+.typing-indicator:not(:empty) + .composer { padding-top: 6px; }
 .composer {
   padding: 12px 0;
   align-items: flex-end;

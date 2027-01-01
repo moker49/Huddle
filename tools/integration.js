@@ -90,6 +90,27 @@ try {
   await assert.rejects(a.send("/api/push/subscribe", { method: "POST", body: subscription }), { status: 403 });
   assert.deepEqual(await call(b, "notification-preferences"), { active: true, archived: false });
   const sender = (await call(a,"profile")).id;
+  // Subscribe through PocketBase's actual SSE transport to verify recipient identity.
+  const presence = new AbortController();
+  try {
+    const stream = await fetch(url+"/api/realtime",{signal:presence.signal});
+    const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
+    let events = "";
+    async function untilEvent(pattern) {
+      while (!pattern.test(events)) events += (await reader.read()).value;
+    }
+    const timeout = setTimeout(() => presence.abort(),4000);
+    await untilEvent(/"clientId":"[^"]+"/);
+    const clientId = JSON.parse(events.match(/data:\s*(\{.*\})/)[1]).clientId;
+    const typing = "typing-"+topic.id;
+    await b.send("/api/realtime",{method:"POST",body:{clientId,subscriptions:[typing]}});
+    for (const value of [true,false]) {
+      await a.send("/api/huddle/typing",{method:"POST",body:{topicId:topic.id,typing:value}});
+      await untilEvent(new RegExp('"typing":'+value));
+      assert.ok(events.includes(sender));
+    }
+    clearTimeout(timeout);
+  } finally { presence.abort(); }
   const nextPreview = () => sender + ":" + crypto.randomUUID();
   const previewOptions = { method:"POST", body:{url:"https://example.org/page",key:nextPreview()} };
   await assert.rejects(anon.send("/api/link-preview", previewOptions), { status:401 });
@@ -363,6 +384,7 @@ try {
     const {token,revision} = await call(client,"canvas-open",imageTarget);
     return {...imageTarget,token,revision};
   }
+  await assert.rejects(b.send("/api/huddle/typing",{method:"POST",body:{topicId:another.id,typing:true}}),{status:403});
   await assert.rejects(imageSession(b),{status:403});
   const firstEdit = await imageSession(a);
   await assert.rejects(commit(a,firstEdit,photoLayer,stickerLayer),{status:400});

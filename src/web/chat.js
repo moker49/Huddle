@@ -2,6 +2,7 @@ import { downloadFile, fileSizeLabel, addMedia, bindMediaViewer, chooseMedia, me
 import { messageWindow } from "./messageWindow.js";
 import { composerPreview, messageLinks, prefetchLinkPreview } from "./linkPreview.js";
 import { webLinks } from "../features/messages/webLinks.js";
+import { typingIndicator } from "./typing.js";
 import { createComposer, composerText } from "./composer.js";
 import { onKeyboardImage } from "./native.js";
 import { messageService as messages, chatPageSize } from "../services/messageService.js";
@@ -222,10 +223,12 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }
   let connections = [];
   let people = new Map();
+  const typing = typingIndicator(topic,user,text,thread,() => people,signal);
   function updateContacts(updated) {
     if (!updated) return;
     connections = updated;
     people = new Map(connections.map(person => [person.id, person]));
+    typing.draw();
     for (const refresh of contactUpdates) refresh();
     for (const refresh of historyView?.view.contactUpdates || []) refresh();
     if (pinList.hasChildNodes()) drawPinList();
@@ -417,6 +420,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     const body = composerText(text);
     const linkPreview = draftPreview.send();
     const replyToMessageId = reply;
+    typing.stop();
     text.replaceChildren();
     messages.clearDraft(id).catch(report);
     clearReply();
@@ -442,6 +446,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   text.oninput = () => {
     const value = composerText(text);
     updateComposer(value);
+    typing.input(value);
     messages.saveDraft(id, value).catch(report);
   };
 
@@ -765,6 +770,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     const scroller = el("div","thread");
     const view = createView(scroller,lifetime.signal,"history-");
     const origin = activeScreen;
+    typing.setActive(false);
     screens[origin].inert = true;
     library.setVisible(false);
     chatWindow.append(panel);
@@ -775,6 +781,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       screens[origin].inert = false;
       signal.removeEventListener("abort",cleanup);
       if (!signal.aborted) {
+        typing.setActive(origin === "chat");
         library.setVisible(origin === "media");
         if (origin === "chat") {
           markRead().catch(report);
@@ -1250,7 +1257,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   const conversation = el("section","huddle-screen",
     header(titleButton,back,pollShortcut,menuButton),
     el("div", "thread-container", thread, scrollBottom),
-    participation.prompt, tray,
+    participation.prompt, tray, typing.label,
     el("div", "row composer", el("div", "composer-field", context, text, attach, draftPreview.toggle, menu), composerAction));
   const screens = {
     chat: conversation,
@@ -1273,6 +1280,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       screens.settings.replaceChildren();
     }
     activeScreen = key;
+    typing.setActive(key === "chat");
     for (const [name,screen] of Object.entries(screens)) screen.inert = name !== key;
     library.setVisible(key === "media");
     setAttachments(false);
@@ -1301,6 +1309,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       topic.participation?.revision !== current.participation?.revision ||
       (current.participation && topic.memberIds.join() !== current.memberIds.join());
     Object.assign(topic, current);
+    typing.draw();
     if (pinsChanged) renderPage(lastPage);
     updateTitle(current.title);
     if (participationChanged) {
