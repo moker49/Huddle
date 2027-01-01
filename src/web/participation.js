@@ -1,5 +1,5 @@
-import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, header, huddleIcon, labeledField, personCard, report, tool } from "./ui.js";
-import { onDataUpdate, request, subscribe } from "../services/pocketbase.js";
+import { app, avatar, button, confirmDialog, dismissOnBackdrop, editTextDialog, el, huddleIcon, labeledField, personCard, report, tool } from "./ui.js";
+import { request } from "../services/pocketbase.js";
 import { topicService } from "../services/topicService.js";
 import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { compareParticipation, participationCounts } from "../features/topics/participation.js";
@@ -52,36 +52,33 @@ function responses(topic,{user,go,signal},draw) {
   return {render,respond,save};
 }
 
-export function participationPrompt(topic,ctx,thread) {
-  const shortcut = tool("Participation",huddleIcon("account-multiple"),
-    () => ctx.go("/topics/"+topic.id+"/participation"));
-  shortcut.classList.add("participation-shortcut");
-  const clock = huddleIcon("clock-outline");
-  shortcut.append(clock);
+export function createParticipation(topic,ctx,thread) {
+  let panel;
   const prompt = el("div","participation-prompt",el("span","grow","Are you participating?"),
     button("No",() => control.respond("declined")),button("Yes",() => control.respond("going"),null,"primary"));
-  const control = responses(topic,ctx,answers => {
-    shortcut.hidden = !answers;
+  const control = responses(topic,ctx,(answers,busy) => {
+    panel?.draw(answers,busy);
     const hide = !answers || !!answers[ctx.user.id];
     if (prompt.hidden !== hide) {
       const bottom = thread.scrollHeight - thread.clientHeight - thread.scrollTop <= 1;
       prompt.hidden = hide;
       if (bottom) thread.scrollTop = thread.scrollHeight;
     }
-    if (!answers) return;
-    const totals = participationCounts(topic.memberIds,answers);
-    clock.hidden = !totals.pending;
-    shortcut.title = shortcut.ariaLabel = "Participation · "+totals.going+" going · "+
-      (totals.pending ? totals.pending+" pending" : "Everyone has responded");
   });
   control.render();
-  return {shortcut,prompt,refresh:control.render};
+  return {
+    prompt,
+    refresh:control.render,
+    mount(container,getPeople) {
+      panel = participationPanel(ctx,topic,control,getPeople);
+      container.append(panel.element);
+      control.render();
+    },
+  };
 }
 
-export async function participation(ctx,topic) {
-  const {user,signal,contacts,go,closeEditor} = ctx;
-  if (!topic.participation) return go("/topics/"+topic.id,true);
-  let people = new Map(), filter = "members";
+function participationPanel({user,go},topic,control,getPeople) {
+  let filter = "members";
   const choices = el("div","connected-buttons participation-choices");
   const filters = el("div","connected-buttons participation-filters");
   const list = el("div","huddle-group participation-members");
@@ -105,7 +102,6 @@ export async function participation(ctx,topic) {
     app.append(menu);
     menu.showModal();
   });
-  const control = responses(topic,ctx,draw);
   async function editNote() {
     const round = topic.participation;
     const mine = round.answers[user.id];
@@ -131,7 +127,8 @@ export async function participation(ctx,topic) {
     filters.append(option);
   }
   function draw(answers,busy) {
-    if (!answers) return go("/topics/"+topic.id,true);
+    if (!answers) return;
+    const people = getPeople();
     const mine = answers[user.id];
     const counts = participationCounts(topic.memberIds,answers);
     for (const option of choices.children) {
@@ -168,34 +165,10 @@ export async function participation(ctx,topic) {
     }
     if (!members.length) list.append(el("p","center","No members in this group"));
   }
-  app.replaceChildren(header("Participation",closeEditor,more),
-    el("section","participation",
-      labeledField("Your response",choices,{group:true}),noteField,
-      labeledField("Members",filters,{group:true}),list));
-  control.render();
-  contacts.showWith(entries => {
-    if (entries) people = new Map(entries.map(p => [p.id,p]));
-    control.render();
-  });
-  let version = 0;
-  async function refresh() {
-    const current = ++version;
-    const latest = await topicService.getTopic(topic.id);
-    if (signal.aborted || current !== version) return;
-    if (!latest) return go("/",true);
-    if (latest.memberIds.some(id => !topic.memberIds.includes(id))) contacts.refresh();
-    Object.assign(topic,latest);
-    control.render();
-  }
-  const stopCache = onDataUpdate((action,body) => {
-    if (action === "topic" && body.topicId === topic.id) refresh().catch(report);
-  });
-  signal.addEventListener("abort",stopCache,{once:true});
-  document.addEventListener("visibilitychange",() => {
-    if (!document.hidden) refresh().catch(report);
-  },{signal});
-  const stop = await subscribe(() => refresh().catch(report),topic.id);
-  if (signal.aborted) return stop();
-  signal.addEventListener("abort",stop,{once:true});
-  await refresh();
+  const response = labeledField("Your response",choices,{group:true});
+  const label = response.firstChild;
+  response.prepend(el("div","row",label,more));
+  const element = el("section","participation",response,noteField,
+    labeledField("Members",filters,{group:true}),list);
+  return {element,draw};
 }

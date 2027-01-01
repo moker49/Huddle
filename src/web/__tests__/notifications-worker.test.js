@@ -40,6 +40,14 @@ test("push notifications group by huddle and suppress the visible huddle", async
   assert.equal(w.displayed[0].options.data.path, "/topics/two");
 });
 
+test("viewing other huddle tabs keeps chat notifications enabled", async () => {
+  for (const tab of ["participation","media","pins"]) {
+    const w = worker([{visibilityState:"visible",url:"https://chat.example/topics/one/"+tab}]);
+    await fire(w.handlers.push,{data:{json:() => ({topicId:"one",body:"New message"})}});
+    assert.equal(w.displayed[0].options.tag,"huddle-one");
+  }
+});
+
 test("notification click opens the huddle and does not navigate to an external path", async () => {
   const w = worker();
   await fire(w.handlers.notificationclick, { notification: { close() {}, data: { path: "/topics/abc123" } } });

@@ -10,7 +10,8 @@ import {
   formatMessageTimestamp,
   getMessageDayKey,
 } from "../features/messages/messageDates.js";
-import { participationPrompt } from "./participation.js";
+import { huddleTabs } from "./huddleTabs.js";
+import { createParticipation } from "./participation.js";
 import { pollShortcutTarget } from "../features/messages/pollShortcut.js";
 import { openingMedia } from "../features/messages/openingMedia.js";
 import { groupMessages, groupGalleries } from "../features/messages/messageGrouping.js";
@@ -48,16 +49,15 @@ export function chatThumbnails(topicId) {
   return items;
 }
 
-export async function chat({ user, go, signal, firstPage, contacts, openLinkedHuddle, back, setNavigationGuard }, topic) {
+export async function chat({ user, go, signal, firstPage, contacts, openLinkedHuddle, back, initialTab = "chat", setTab, setNavigationGuard }, topic) {
   const id = topic.id;
   async function clearNotification() {
     if (document.hidden || !("serviceWorker" in navigator)) return;
     const registration = await navigator.serviceWorker.getRegistration("/");
     for (const notification of (await registration?.getNotifications({ tag: `huddle-${id}` })) || []) notification.close();
   }
-  clearNotification().catch(() => { });
   const thread = el("div", "thread");
-  const participation = participationPrompt(topic,{user,signal,go},thread);
+  const participation = createParticipation(topic,{user,signal,go},thread);
   const previews = observeMedia(thread);
   const linkRenderer = messageLinks(thread,signal);
   const mediaCards = new Map();
@@ -101,7 +101,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   const pollStates = new Map();
   const pendingPolls = new Map();
   const pendingPins = new Map();
-  let pins = [], pinSheet;
+  let pins = [], tabs, readThrough;
   const draft = await messages.getDraft(id);
   if (signal.aborted) return;
   const attachFiles = files => addMedia(files, id, selected, drawTray, signal);
@@ -121,8 +121,8 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     settings.ariaLabel = title + " · Huddle settings";
   }
   updateTitle(topic.title);
-  const pin = tool("Pinned message","push_pin",openPins);
-  pin.hidden = true;
+  const search = tool("Search",huddleIcon("magnify"));
+  search.disabled = true;
   let pollTarget;
   const pollShortcut = tool("Poll",huddleIcon("vote"),() => jump(pollTarget.id));
   pollShortcut.classList.add("poll-shortcut");
@@ -190,6 +190,8 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     connections = updated;
     people = new Map(connections.map(person => [person.id, person]));
     for (const refresh of contactUpdates) refresh();
+    if (tabs?.active === "pins") drawPinList();
+    if (tabs?.active === "participation") participation.refresh();
   }
   contacts.showWith(updateContacts);
 
@@ -714,18 +716,21 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }
 
   async function jump(target) {
+    tabs.select("chat");
+    if (historyStatus.isConnected) await historyReady;
+    if (signal.aborted || tabs.active !== "chat") return;
     clearJumpHighlight();
     highlightedMessageId = target;
     let node = document.getElementById("msg-" + target);
     while (!node) {
-      if (signal.aborted || highlightedMessageId !== target) return;
+      if (signal.aborted || tabs.active !== "chat" || highlightedMessageId !== target) return;
       if (!lastPage.hasOlderMessages) throw Error("Original message unavailable.");
       limit += chatPageSize;
       await load({ older: true });
       if (signal.aborted) return;
       node = document.getElementById("msg-" + target);
     }
-    if (highlightedMessageId !== target) return;
+    if (tabs.active !== "chat" || highlightedMessageId !== target) return;
     node.scrollIntoView({ block: "center", behavior: "smooth" });
     node.closest(".message-entry").classList.add("message-highlight");
   }
@@ -754,8 +759,20 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     }
     lastPage = page;
     renderPage(page, older);
-    if (!initial && thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
-      await topics.markTopicRead(id, page.messages.at(-1).id);
+    if (!initial) await markRead();
+  }
+  async function markRead() {
+    const page = lastPage;
+    if (tabs.active === "chat" && thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
+      const latest = page.messages.at(-1).id;
+      if (readThrough === latest) return;
+      readThrough = latest;
+      try {
+        await topics.markTopicRead(id,latest);
+      } catch (error) {
+        if (readThrough === latest) readThrough = undefined;
+        throw error;
+      }
       topic.unreadCount = 0;
       refreshUnreadBadge();
     }
@@ -784,39 +801,30 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     }
   }
 
-  function openPins() {
-    if (pins.length === 1) return jump(pins[0].id);
-    if (!pins.length) return;
-    const sheet = el("dialog","bottom-sheet pinned-messages");
-    pinSheet = sheet;
-    sheet.ariaLabel = "Pinned messages";
-    sheet.append(el("div","sheet-handle"),el("h2","","Pinned messages"),el("div","huddle-group"));
-    drawPinList();
-    dismissOnBackdrop(sheet);
-    sheet.onclose = () => { if (pinSheet === sheet) pinSheet = undefined; sheet.remove(); };
-    app.append(sheet);
-    sheet.showModal();
-  }
-
+  let renderedPins, renderedPeople;
   function drawPinList() {
-    if (!pins.length) return pinSheet.close();
-    const sheet = pinSheet;
-    const cards = pins.map(message => {
+    const list = tabs.panels.pins;
+    if (renderedPins && renderedPeople === people && renderedPins.length === pins.length &&
+        pins.every((message,i) => message === renderedPins[i])) return;
+    renderedPins = pins;
+    renderedPeople = people;
+    if (!pins.length) {
+      list.replaceChildren(el("p","center","No pinned messages"));
+      return;
+    }
+    const cards = [...pins].sort((a,b) => (b.createdAt || "").localeCompare(a.createdAt || "")).map(message => {
       const author = message.authorId === user.id ? user : people.get(message.authorId) ||
-        {id:message.authorId,displayName:message.authorName};
-      const excerpt = message.attachment && !message.body && !message.hasCanvas && !message.expiredAsset
+        {id:message.authorId,displayName:message.authorName || "Pinned message"};
+      const excerpt = !message.authorId ? "Go to message" : message.attachment && !message.body && !message.hasCanvas && !message.expiredAsset
         ? message.attachment : messageLabel(message);
       const info = el("span","grow",el("span","row",
         el("strong","grow",getConnectionDisplayName(author)),
         el("small","",formatMessageDay(message.createdAt))),el("span","pin-excerpt",excerpt));
-      const card = button("",() => {
-        sheet.close();
-        return jump(message.id);
-      },null,"item sheet-action");
+      const card = button("",() => jump(message.id),null,"item");
       card.append(avatar(author),info,icon("chevron_right"));
       return card;
     });
-    sheet.querySelector(".huddle-group").replaceChildren(...cards);
+    list.replaceChildren(el("div","huddle-group",...cards));
   }
 
   function renderPins(byId) {
@@ -827,9 +835,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       const message = byId.get(key);
       if (adding && message && !message.isDeleted && !pins.some(item => item.id === key)) pins.unshift(message);
     }
-    pin.hidden = !pins.length;
-    pin.title = pin.ariaLabel = pins.length > 1 ? "Pinned messages · " + pins.length : "Pinned message";
-    if (pinSheet?.open) drawPinList();
+    if (tabs?.active === "pins") drawPinList();
     pollTarget = pollShortcutTarget(topic.activePolls,byId,user.id);
     pollShortcut.hidden = !pollTarget;
     if (pollTarget) {
@@ -1148,18 +1154,28 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     if (event.key === "Escape" || event.key === "Tab") setAttachments(false);
   }, { signal });
   text.addEventListener("input", () => setAttachments(false));
-  app.replaceChildren(
-    el(
-      "section",
-      "chat",
-      header(settings,back,pin,pollShortcut,participation.shortcut),
-      el("div", "thread-container", thread, scrollBottom),
-      participation.prompt,
-      tray,
-      el("div", "row composer", el("div", "composer-field", context, text, attach, draftPreview.toggle, menu), composerAction),
-    ),
-  );
-  const chatWindow = app.querySelector(".chat");
+  const chatPanel = el("div","chat-panel",
+    el("div", "thread-container", thread, scrollBottom),
+    participation.prompt, tray,
+    el("div", "row composer", el("div", "composer-field", context, text, attach, draftPreview.toggle, menu), composerAction));
+  tabs = huddleTabs(thread,chatPanel,key => {
+    setTab?.(key);
+    setAttachments(false);
+    if (key === "pins") drawPinList();
+    if (key === "participation") {
+      if (!tabs.panels.participation.hasChildNodes()) participation.mount(tabs.panels.participation,() => people);
+      else participation.refresh();
+    }
+    if (key === "chat") {
+      clearNotification().catch(() => {});
+      markRead().catch(report);
+    }
+  });
+  const onBack = () => tabs.active === "chat" ? back() : tabs.select("chat");
+  const chatWindow = el("section","chat",header(settings,onBack,pollShortcut,search),tabs.pages);
+  app.replaceChildren(chatWindow);
+  renderPins(new Map());
+  tabs.update(!!topic.participation,initialTab);
   if (viewport) {
     const resizeChat = () => {
       const height = thread.clientHeight;
@@ -1194,15 +1210,17 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       report(error);
       const retry = button("Retry loading messages", async () => {
         historyStatus.textContent = "Loading messages…";
-        await loadHistory();
+        historyReady = loadHistory();
+        if (await historyReady) await startUpdates();
       });
       historyStatus.replaceChildren(retry);
       return;
     }
     historyStatus.remove();
-    if (!signal.aborted) await startUpdates();
+    if (!signal.aborted) return true;
   }
-  await loadHistory(await firstPage);
+  let historyReady = Promise.resolve(firstPage).then(loadHistory);
+  if (await historyReady) await startUpdates();
 
   async function startUpdates() {
     // Position once, before realtime setup can interrupt scrolling.
@@ -1219,6 +1237,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       Object.assign(topic, current);
       if (pinsChanged) renderPage(lastPage);
       updateTitle(current.title);
+      tabs.update(!!topic.participation);
       participation.refresh();
     }
     const stopCache = onDataUpdate((action, body) => {
@@ -1260,7 +1279,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       "visibilitychange",
       () => {
         if (!document.hidden) {
-          clearNotification().catch(() => { });
+          if (tabs.active === "chat") clearNotification().catch(() => { });
           refresh();
         }
       },

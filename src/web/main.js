@@ -43,7 +43,7 @@ function openLinkedHuddle(id) {
 
 async function go(path, replace = false) {
   if (navigationGuard && !(await navigationGuard())) return;
-  const editor = path === "/profile" || path === "/topics/new" || /^\/topics\/[^/]+\/(?:settings|participation)$/.test(path);
+  const editor = path === "/profile" || path === "/topics/new" || /^\/topics\/[^/]+\/settings$/.test(path);
   history[replace ? "replaceState" : "pushState"](editor && !replace ? { editor: true } : {}, "", path);
   return render();
 }
@@ -61,10 +61,9 @@ async function render() {
     if (!session) return signIn();
     const path = location.pathname;
     const creating = path === "/topics/new";
-    const match = !creating && path.match(/^\/topics\/([^/]+)(\/settings|\/participation)?$/);
-    const openingChat = match && !match[2];
-    const attending = match?.[2] === "/participation";
-    const contacts = (openingChat || attending || path === "/" || path === "/network") && watchContacts(signal);
+    const match = !creating && path.match(/^\/topics\/([^/]+)(\/settings|\/participation|\/media|\/pins)?$/);
+    const openingChat = match && match[2] !== "/settings";
+    const contacts = (openingChat || path === "/" || path === "/network") && watchContacts(signal);
     // Start history immediately without holding up the composer.
     const firstPage = openingChat && messageService.listMessagePage(match[1], { limit: chatPageSize })
       .catch(error => ({ error }));
@@ -73,7 +72,7 @@ async function render() {
       (creating || match?.[2] === "/settings") && connectionService.listConnections(),
       path === "/" && topicService.listTopics(),
       match && topicService.getTopic(match[1]),
-      attending ? import("./participation.js") : openingChat && loadChat(),
+      openingChat && loadChat(),
     ]);
     if (signal.aborted) return;
     if (!hasCompleteLocalIdentity(user) && path !== "/profile") return go("/profile", true);
@@ -98,9 +97,17 @@ async function render() {
     if (creating) return topicForm(ctx);
     if (!match) return go("/", true);
     if (!topic) throw Error("This huddle is no longer available.");
-    if (attending) return await chatModule.participation({...ctx,contacts},topic);
-    if (match[2]) return await topicForm(ctx, topic);
-    await chatModule.chat({ ...ctx, contacts, firstPage, openLinkedHuddle, back: () => linkedFrom ? history.back() : go("/", !!history.state?.linkOrigin) }, topic);
+    if (!openingChat) return await topicForm(ctx, topic);
+    const initialTab = match[2]?.slice(1) || "chat";
+    function setTab(tab) {
+      const path = "/topics/" + topic.id + (tab === "chat" ? "" : "/" + tab);
+      if (signal.aborted || location.pathname === path) return;
+      currentUrl = path;
+      history.replaceState(currentState,"",currentUrl);
+      sessionStorage.setItem(lastHuddleRouteStorageKey,currentUrl);
+      syncVisibleTopic();
+    }
+    await chatModule.chat({ ...ctx, contacts, firstPage, initialTab, setTab, openLinkedHuddle, back: () => linkedFrom ? history.back() : go("/", !!history.state?.linkOrigin) }, topic);
   } catch (error) {
     if (signal.aborted) return;
     route.abort();

@@ -6,5 +6,5 @@ export function getReloadRouteRecovery({ currentPath, lastHuddleRoute }) {
   return lastHuddleRoute;
 }
 function isHuddleRoute(path) {
-  return /^\/topics\/[^/]+(?:\/(?:settings|participation))?$/.test(path);
+  return /^\/topics\/[^/]+(?:\/(?:settings|participation|media|pins))?$/.test(path);
 }
