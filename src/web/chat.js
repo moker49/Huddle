@@ -145,12 +145,14 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       return action;
     }
     const counts = topic.participation && participationCounts(topic.memberIds,topic.participation.answers);
+    const summary = counts && el("small","participation-summary",
+      counts.pending ? huddleIcon("clock-outline") : String(counts.going));
+    if (summary) summary.ariaLabel = counts.pending ? "Responses pending" : counts.going + " going";
     sheet.append(el("div","huddle-group",
-      row("Search",huddleIcon("magnify")),
+      counts && row("Participation",huddleIcon("account-multiple"),"participation",summary),
+      row("Media",huddleIcon("image-multiple"),"media"),
       row("Pinned messages","push_pin",pins.length && "pins",el("small","",String(pins.length))),
-      counts && row("Participation",huddleIcon("account-multiple"),"participation",
-        el("small","row participation-summary",counts.pending ? huddleIcon("clock-outline") : null,counts.going + " going")),
-      row("Media",huddleIcon("image-multiple"),"media")),
+      row("Search",huddleIcon("magnify"))),
       el("div","huddle-group",row("Huddle settings",huddleIcon("cog-outline"),"settings")));
     dismissOnBackdrop(sheet);
     sheet.onclose = () => sheet.remove();

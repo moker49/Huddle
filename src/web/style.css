@@ -534,7 +534,7 @@ main:has(.chat) {
 .huddle-screen[inert] { visibility: hidden; pointer-events: none; }
 .huddle-screen > .composer { flex-shrink: 0; }
 .pinned-messages, .participation-list { flex: 1; overflow-y: auto; }
-.participation-summary { gap: 4px; }
+.participation-summary { display: flex; }
 .participation-summary .mdi { font-size: 16px; }
 .huddle-editor {
   position: fixed;
