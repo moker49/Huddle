@@ -1,3 +1,4 @@
+import { mediaTabs } from "./mediaTabs.js";
 import { request } from "../services/pocketbase.js";
 import { gifMediaUrl } from "../services/giphy.js";
 import { mediaHistoryChanges } from "../features/messages/mediaHistory.js";
@@ -70,13 +71,10 @@ function bindMenu(card,open) {
 }
 
 export function mediaLibrary(panel,{topicId,signal,jump,fileCard,linkCard}) {
-  const buttons = el("div","connected-buttons media-filters");
-  buttons.ariaLabel = "Media type";
-  buttons.setAttribute("role","group");
-  panel.append(buttons);
+  let moving = false;
   let active = false, selected = "gallery", ready = false, warming = false;
   const states = {};
-  const current = state => active && state === states[selected] && !signal.aborted && !document.hidden;
+  const current = state => active && !moving && state === states[selected] && !signal.aborted && !document.hidden;
   // Bound the burst of decodes just after landing. Only queue visible tiles.
   const upgrades = new Set();
   let upgrading = 0;
@@ -126,8 +124,10 @@ export function mediaLibrary(panel,{topicId,signal,jump,fileCard,linkCard}) {
   function observe() {
     visible.disconnect();
     upgrades.clear();
-    for (const card of animations.keys()) stopGif(card);
     const state = states[selected];
+    for (const card of animations.keys()) {
+      if (!current(state) || !state.scroll.contains(card)) stopGif(card);
+    }
     if (!current(state)) return;
     for (const tile of state.tiles) visible.observe(tile);
     if (state.next) visible.observe(state.more);
@@ -272,27 +272,26 @@ export function mediaLibrary(panel,{topicId,signal,jump,fileCard,linkCard}) {
   }
   function choose(key) {
     selected = key;
-    for (const state of Object.values(states)) {
-      state.button.setAttribute("aria-pressed",String(state.key === key));
-      state.scroll.hidden = state.key !== key;
-    }
     const state = states[key];
     if (active && (!state.loaded || state.dirty)) load(state);
-    observe();
+    if (!moving) observe();
   }
   for (const [key,label] of Object.entries(filters)) {
-    const option = button(label,() => choose(key));
-    buttons.append(option);
+    const option = el("button","",label);
     const list = el("div","library-list");
     const more = el("div","center library-status");
     const scroll = el("div","library-scroll",list,more);
     if (key==="gifs") scroll.prepend(Object.assign(el("img","giphy-attribution"),{
       src:"/giphy-attribution.png",alt:"Powered by GIPHY",loading:"lazy",
     }));
-    panel.append(scroll);
     states[key] = {key,button:option,grid:key==="gallery" || key==="gifs",list,more,scroll,items:[],tiles:[]};
   }
-  choose(selected);
+  mediaTabs(panel,Object.values(states),choose,value => {
+    if (moving === value) return;
+    moving = value;
+    if (moving) visible.disconnect();
+    else choose(selected);
+  },signal);
   function setVisible(value) {
     if (active === value) return;
     active = value;
