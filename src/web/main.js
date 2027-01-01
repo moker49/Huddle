@@ -11,6 +11,7 @@ import {
   getReloadRouteRecovery,
   lastHuddleRouteStorageKey,
 } from "../features/app/routeRecovery.js";
+import { transitionPage } from "./motion.js";
 import { app, button, el, report, tool } from "./ui.js";
 import { profile, network, notifications, openDrawer } from "./profile.js";
 import { home, abandoned, topicForm } from "./topics.js";
@@ -29,6 +30,7 @@ let session;
 let route;
 let mountedHuddle;
 let navigationGuard;
+let currentIndex = window.navigation?.currentEntry?.index;
 let currentState = history.state;
 let currentUrl = location.pathname + location.search + location.hash;
 let filters = { query: "", selected: [] };
@@ -39,7 +41,7 @@ function openLinkedHuddle(id) {
   const path = "/topics/" + id;
   if (!linkedFrom) history.replaceState({ linkOrigin: true }, "", currentUrl);
   history[linkedFrom ? "replaceState" : "pushState"]({ linkedFrom: currentUrl }, "", path);
-  return render();
+  return render("forward");
 }
 
 async function go(path, replace = false) {
@@ -48,13 +50,17 @@ async function go(path, replace = false) {
   const child = mountedHuddle && currentUrl === "/topics/" + mountedHuddle.id && path.startsWith(currentUrl + "/");
   const state = child ? { huddleChild: true } : editor ? { editor: true } : {};
   history[replace ? "replaceState" : "pushState"](replace ? {} : state, "", path);
-  return render();
+  const returning = path === "/" || currentUrl.startsWith(path + "/");
+  return render(returning ? "back" : "forward");
 }
 
-async function render() {
+async function render(direction) {
+  currentIndex = window.navigation?.currentEntry?.index;
+  const previousPath = new URL(currentUrl, location.origin).pathname;
   currentState = history.state;
   linkedFrom = currentState?.linkedFrom;
   const path = location.pathname;
+  if (path === previousPath || !app.firstElementChild || !session) direction = undefined;
   const creating = path === "/topics/new";
   const match = !creating && path.match(/^\/topics\/([^/]+)(\/settings|\/participation|\/media|\/pins)?$/);
   const reuse = session && match && mountedHuddle?.id === match[1] && mountedHuddle.account === session.id && !route.signal.aborted;
@@ -65,6 +71,9 @@ async function render() {
   }
   const { signal } = route;
   currentUrl = location.pathname + location.search + location.hash;
+  const navigate = mount => transitionPage(direction, () => {
+    if (!signal.aborted && location.pathname === path) return mount();
+  });
   syncVisibleTopic();
   report();
   try {
@@ -84,8 +93,7 @@ async function render() {
           return;
         }
       }
-      if (!signal.aborted && location.pathname === path) mountedHuddle.show(screen, connections);
-      return;
+      return await navigate(() => mountedHuddle.show(screen, connections));
     }
     const openingChat = match && match[2] !== "/settings";
     const contacts = (openingChat || path === "/" || path === "/network") && watchContacts(signal);
@@ -136,22 +144,24 @@ async function render() {
     // Pop in-app editors so Back does not reopen them. Direct links need a fallback.
     const closeEditor = () => history.state?.editor || history.state?.huddleChild ? history.back() : go(topic ? "/topics/" + topic.id : "/", true);
     const ctx = { user, go, signal, filters, menuButton, closeEditor, setNavigationGuard };
-    if (path === "/profile") return await profile(ctx);
-    if (path === "/notifications") return notifications(ctx);
-    if (path === "/network") return network({ ...ctx, contacts });
-    if (path === "/abandoned-huddles") return await abandoned(ctx);
-    if (path === "/") return await home({ ...ctx, contacts, huddles, loadChat });
-    ctx.connections = connections;
-    if (creating) return topicForm(ctx);
-    if (!match) return go("/", true);
-    if (!topic) throw Error("This huddle is no longer available.");
-    if (!openingChat) return await topicForm(ctx, topic);
-    function registerDestination(show) {
-      if (!signal.aborted) mountedHuddle = { show, contacts, id: topic.id, account: session.id };
-    }
-    const closeDestination = () => history.state?.huddleChild ? history.back() : go("/topics/" + topic.id, true);
-    await chatModule.chat({ ...ctx, contacts, firstPage, initialScreen: match[2]?.slice(1) || "chat",
-      registerDestination, closeDestination, openLinkedHuddle, back: () => linkedFrom ? history.back() : go("/", !!history.state?.linkOrigin) }, topic);
+    return await navigate(() => {
+      if (path === "/profile") return profile(ctx);
+      if (path === "/notifications") return notifications(ctx);
+      if (path === "/network") return network({ ...ctx, contacts });
+      if (path === "/abandoned-huddles") return abandoned(ctx);
+      if (path === "/") return home({ ...ctx, contacts, huddles, loadChat });
+      ctx.connections = connections;
+      if (creating) return topicForm(ctx);
+      if (!match) return go("/", true);
+      if (!topic) throw Error("This huddle is no longer available.");
+      if (!openingChat) return topicForm(ctx, topic);
+      function registerDestination(show) {
+        if (!signal.aborted) mountedHuddle = { show, contacts, id: topic.id, account: session.id };
+      }
+      const closeDestination = () => history.state?.huddleChild ? history.back() : go("/topics/" + topic.id, true);
+      return chatModule.chat({ ...ctx, contacts, firstPage, initialScreen: match[2]?.slice(1) || "chat",
+        registerDestination, closeDestination, openLinkedHuddle, back: () => linkedFrom ? history.back() : go("/", !!history.state?.linkOrigin) }, topic);
+    });
   } catch (error) {
     if (signal.aborted) return;
     route.abort();
@@ -213,7 +223,9 @@ if (performance.getEntriesByType("navigation")[0]?.type === "reload") {
 }
 window.onpopstate = async () => {
   if (linkedFrom && history.state?.linkOrigin) history.replaceState({ linkOrigin: true }, "", linkedFrom);
-  if (!navigationGuard || !navigationGuard.hasChanges()) return render();
+  if (!navigationGuard || !navigationGuard.hasChanges()) {
+    return render(window.navigation?.currentEntry?.index > currentIndex ? "forward" : "back");
+  }
   // Keep the editor entry intact while asking. On discard, return to the
   // actual destination entry so its linked-chat state and Back history survive.
   history.pushState(currentState, "", currentUrl);

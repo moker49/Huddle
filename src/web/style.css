@@ -44,6 +44,28 @@
   background: var(--surface);
   color: var(--ink);
 }
+/* Keep the crossfade short and the travel independent of screen width. */
+:root[data-navigation]::view-transition-group(root) { animation: none; }
+:root[data-navigation]::view-transition-old(root),
+:root[data-navigation]::view-transition-new(root) {
+  mix-blend-mode: plus-lighter;
+  animation: page-recede 150ms cubic-bezier(.2, 0, 0, 1) both;
+}
+:root[data-navigation="forward"]::view-transition-new(root) { animation-name: page-enter; }
+:root[data-navigation="back"]::view-transition-old(root) { animation-name: page-exit; }
+:root[data-navigation="back"]::view-transition-new(root) { animation-name: page-return; }
+@keyframes page-enter {
+  from { transform: translateX(32px); opacity: 0; }
+}
+@keyframes page-recede {
+  to { transform: translateX(-12px); opacity: 0; }
+}
+@keyframes page-exit {
+  to { transform: translateX(32px); opacity: 0; }
+}
+@keyframes page-return {
+  from { transform: translateX(-12px); opacity: 0; }
+}
 body { touch-action: pan-x pan-y; }
 body,
 h1,

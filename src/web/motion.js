@@ -1,3 +1,26 @@
+let currentTransition;
+
+export async function transitionPage(direction, mount) {
+  if (!direction || !document.startViewTransition || document.hidden ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches) return mount();
+
+  // Only capture the screen swap. History, subscriptions and media can finish
+  // independently without holding the old frame on screen.
+  let result;
+  const root = document.documentElement;
+  root.dataset.navigation = direction;
+  const transition = document.startViewTransition(() => { result = mount(); });
+  currentTransition = transition;
+  const cleanup = () => {
+    if (currentTransition !== transition) return;
+    currentTransition = undefined;
+    delete root.dataset.navigation;
+  };
+  transition.finished.then(cleanup, cleanup);
+  await transition.updateCallbackDone;
+  return result;
+}
+
 export function durationMs(variable) {
   // Production CSS may shorten 300ms to .3s. Web Animations always takes milliseconds.
   const value = getComputedStyle(document.documentElement).getPropertyValue(variable).trim();

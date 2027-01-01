@@ -2,7 +2,6 @@ import { connectionService } from "../services/connectionService.js";
 import { userService } from "../services/userService.js";
 import { hasCompleteLocalIdentity } from "../features/users/identity.js";
 import { memberPicker } from "./memberPicker.js";
-import { fadeIn } from "./motion.js";
 import { app, avatar, button, confirmDiscardChanges, dismissOnBackdrop, el, form, header, input, labeledField, personCard, report, showDialog, tool } from "./ui.js";
 import { cachedNotificationState, notificationState, enableNotifications, disableNotifications, getNotificationPreferences, setNotificationPreferences } from "../services/notifications.js";
 import { onDataUpdate } from "../services/pocketbase.js";
@@ -115,12 +114,11 @@ export function openDrawer({ go, signOut, signal, path: currentPath, menu }) {
     });
     return closing;
   }
-  async function navigate(path) {
+  function navigate(path) {
     if (closing || signal.aborted) return;
     if (path === currentPath) return closeDrawer();
     closeDrawer();
-    await go(path);
-    if (location.pathname === path) fadeIn(app);
+    return go(path);
   }
   function destination(label, glyph, path) {
     const item = button(label, () => navigate(path), glyph);
