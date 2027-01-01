@@ -21,7 +21,7 @@ import { getConnectionDisplayName } from "../models/connectionDisplay.js";
 import { copyText } from "./clipboard.js";
 import { createChatRefresh } from "./chatRefresh.js";
 import { refreshUnreadBadge } from "../services/unreadBadge.js";
-import { pickHuddle, topicForm } from "./topics.js";
+import { leaveGroup, pickHuddle, topicForm } from "./topics.js";
 import { isTopicArchived, getNextTopicArchiveTime } from "../features/topics/topicArchive.js";
 import { onDataUpdate, request } from "../services/pocketbase.js";
 import { createOptimisticOutbox } from "../services/optimisticOutbox.js";
@@ -160,7 +160,8 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       row("Media",huddleIcon("image-multiple"),"media"),
       row("Pinned messages","push_pin",pins.length && "pins",el("small","",String(pins.length))),
       row("Search",huddleIcon("magnify"),"search")),
-      el("div","huddle-group",row("Huddle settings",huddleIcon("cog-outline"),"settings")));
+      el("div","huddle-group",row("Huddle settings",huddleIcon("cog-outline"),"settings")),
+      leaveGroup(sheet,topic,() => { if (!signal.aborted) return go("/",true); }));
     dismissOnBackdrop(sheet);
     sheet.onclose = () => sheet.remove();
     app.append(sheet);

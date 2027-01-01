@@ -622,7 +622,7 @@ main:has(.chat) {
 .huddle-settings .checkbox-row { min-height: 44px; }
 .poll-shortcut, .invitation-dot { position: relative; }
 .nav-drawer .abandoned-link.invitation-dot::after { top: calc(50% - 4px); right: 18px; }
-.huddle-group > .huddle-card.invited { background: var(--accent); color: var(--on-accent); }
+.huddle-group > .huddle-card.invited { background: color-mix(in srgb, var(--accent) 33%, var(--panel)); }
 .invited .huddle-info small { color: var(--primary); }
 .member-invite { white-space: normal; font-size: .69rem; line-height: 1.15; color: var(--primary); overflow-wrap: anywhere; }
 .poll-shortcut.unvoted::after, .invitation-dot::after {

@@ -115,6 +115,13 @@ function refreshHuddleDates(list, signal) {
   signal.addEventListener("abort", () => clearInterval(interval), { once: true });
 }
 
+export function leaveGroup(sheet, topic, onLeave) {
+  return el("div", "huddle-group", button("Leave", () => {
+    sheet.close();
+    confirmLeave(topic, onLeave);
+  }, "exit_to_app", "item sheet-action danger"));
+}
+
 function confirmLeave(topic, onLeave) {
   let dialog;
   const error = el("p", "danger");
@@ -175,10 +182,10 @@ export async function home({ go, user, contacts, filters, signal, menuButton, hu
   function showActions(topic) {
     const sheet = el("dialog", "bottom-sheet");
     sheet.setAttribute("aria-label", "Huddle actions");
-    const action = (label, glyph, fn, style = "") => button(label, async () => {
+    const action = (label, glyph, fn) => button(label, async () => {
       sheet.close();
       await fn();
-    }, glyph, "item sheet-action " + style);
+    }, glyph, "item sheet-action");
     const category = isTopicArchived(topic.autoArchiveAt) ? "archived" : "active";
     const enabled = topic.notificationOverride ? topic.notificationOverride === "on" : preferences?.[category];
     const notificationAction = action(enabled ? "Disable notifications" : "Enable notifications", enabled ? "notifications_off" : "notifications", async () => {
@@ -193,16 +200,14 @@ export async function home({ go, user, contacts, filters, signal, menuButton, hu
     sheet.append(
       el("div", "sheet-handle"),
       el("div", "huddle-group",
-      enabled === undefined ? null : notificationRow,
-      action(topic.isPinned ? "Unpin" : "Pin", "push_pin", async () => {
-        const pinned = !topic.isPinned;
-        updateTopicOptimistically(topic, { isPinned: pinned }, () => topics.setTopicPinned(topic.id, pinned));
-      }),
-      action("Settings", "settings", () => go("/topics/" + topic.id + "/settings"))),
+        action(topic.isPinned ? "Unpin" : "Pin", "push_pin", () => {
+          const pinned = !topic.isPinned;
+          updateTopicOptimistically(topic, { isPinned: pinned }, () => topics.setTopicPinned(topic.id, pinned));
+        }),
+        enabled === undefined ? null : notificationRow),
       el("div", "huddle-group",
-      action("Leave", "exit_to_app", () => confirmLeave(topic, async () => {
-        if (!signal.aborted) await load();
-      }), "danger")),
+        action("Huddle settings", huddleIcon("cog-outline"), () => go("/topics/" + topic.id + "/settings"))),
+      leaveGroup(sheet, topic, () => { if (!signal.aborted) return load(); }),
     );
     sheet.onclose = () => sheet.remove();
     dismissOnBackdrop(sheet);
@@ -395,11 +400,12 @@ export async function abandoned({ go, signal, menuButton }) {
   function options(t) {
     const sheet = el("dialog","bottom-sheet");
     sheet.ariaLabel = t.title;
-    const action = (label,glyph,run) => button(label,() => { sheet.close(); return run(); },glyph,"item sheet-action");
+    const action = (label,glyph,run,style = "") => button(label,() => { sheet.close(); return run(); },glyph,"item sheet-action " + style);
     sheet.append(el("div","sheet-handle"),el("div","huddle-group",
       action("Rejoin","login",() => rejoin(t)),
-      action("Ignore",huddleIcon("close"),() => ignore(t,false)),
-      action("Ignore and silence",huddleIcon("bell-off-outline"),() => ignore(t,true))));
+      action("Ignore",huddleIcon("close"),() => ignore(t,false))),
+      el("div","huddle-group",
+        action("Ignore and silence",huddleIcon("bell-off-outline"),() => ignore(t,true),"danger")));
     dismissOnBackdrop(sheet);
     sheet.onclose = () => sheet.remove();
     app.append(sheet);
