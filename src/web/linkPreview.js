@@ -106,7 +106,11 @@ function showCard(a, link, data) {
   if (data.image) a.prepend(Object.assign(el("img",""),{alt:"",src:data.image}));
 }
 
-export function messageLinks(thread, signal) {
+export function cachedLinkTitle(message) {
+  return message.linkPreview && previews.peek(message.linkPreview)?.value?.preview?.title;
+}
+
+export function messageLinks(thread, signal, onPreview) {
   const observer = new IntersectionObserver(entries => {
     for (const {target,isIntersecting} of entries) {
       if (!isIntersecting) continue;
@@ -145,6 +149,7 @@ export function messageLinks(thread, signal) {
         tag.remove();
         if (matches(data)) {
           showCard(a,link,data.preview);
+          onPreview?.(message);
           fadeIn(a);
         }
         if (follow) thread.scrollTop = thread.scrollHeight;

@@ -615,6 +615,53 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     }
     return input.filter === "previews" ? {gallery:page("gallery"),gifs:page("gifs")} : page(input.filter);
   }
+  if (action === "message-search") {
+    const query = text(input.query);
+    check(query && query.length <= 256,"Enter a search up to 256 characters.");
+    const before = input.before ?? h.getInt("sequence")+1;
+    check(Number.isSafeInteger(before) && before > 0,"Invalid search cursor.");
+    // Return identifiers only. Match literal text, never poll voters, preview images or deleted content.
+    const hits = arrayOf(new DynamicModel({id:"",seq:0,total:0}));
+    db.db().newQuery(`SELECT m.id,m.seq,count(*) OVER () AS total FROM messages m
+      WHERE m.topic={:topic} AND m.seq < {:before} AND m.activity='' AND m.deleted=''
+        AND ({:pins}=0 OR m.pinSequence>0)
+        AND (instr(lower(m.body),lower({:query})) OR
+          (m.pollData!='' AND EXISTS (SELECT 1 FROM json_each(NULLIF(m.pollData,''),'$.answers') a
+            WHERE instr(lower(json_extract(a.value,'$.text')),lower({:query})))) OR
+          EXISTS (SELECT 1 FROM media f WHERE f.message=m.id AND f.kind='file'
+            AND instr(lower(f.displayName),lower({:query}))) OR
+          (m.previewId!='' AND EXISTS (SELECT 1 FROM link_preview_cache p WHERE p.key=m.previewId
+            AND instr(lower(json_extract(NULLIF(p.payload,''),'$.preview.title')),lower({:query})))))
+      ORDER BY m.seq DESC LIMIT 250`).bind({topic,before,query,pins:input.pins === true ? 1 : 0}).all(hits);
+    return {ids:Array.from(hits,hit => hit.id),total:hits[0]?.total || 0,
+      next:hits.length && hits[0].total > hits.length ? hits[hits.length-1].seq : null};
+  }
+  if (action === "message-window") {
+    const target = getMessage(text(input.messageId));
+    const seq = target.getInt("seq");
+    const direction = input.direction || "around";
+    check(["around","older","newer"].includes(direction),"Invalid history direction.");
+    // Keep the same descending order as the normal page until serialization.
+    const after = direction === "older" ? [] : Array.from(rows("messages",
+      "topic={:topic} && seq > {:seq}",{topic,seq},"seq",direction === "around" ? 25 : 50)).reverse();
+    const prior = direction === "newer" ? [] : Array.from(rows("messages",
+      "topic={:topic} && seq < {:seq}",{topic,seq},"-seq",direction === "around" ? 25 : 50));
+    const page = after.concat(direction === "around" ? [target] : [],prior);
+    if (!page.length) return {messages:[],older:false,newer:false};
+    // A gallery is one visible message. Never split one across two windows.
+    const first = page[page.length-1];
+    const last = page[0];
+    if (first.getString("galleryRoot")) {
+      const root = getMessage(first.getString("galleryRoot"));
+      page.push(...rows("messages","topic={:topic} && seq >= {:start} && seq < {:end}",
+        {topic,start:root.getInt("seq"),end:first.getInt("seq")},"-seq"));
+    }
+    const tail = rows("messages","topic={:topic} && galleryRoot={:root} && seq > {:seq}",
+      {topic,root:last.getString("galleryRoot") || last.id,seq:last.getInt("seq")},"-seq");
+    page.unshift(...tail);
+    return {older:page[page.length-1].getInt("seq")>1,newer:page[0].getInt("seq")<h.getInt("sequence"),
+      messages:serializePage(page)};
+  }
   if (action === "messages") {
     const limit = Number.isInteger(input.limit) && input.limit > 0 ? input.limit : 0;
     let before = h.getInt("sequence") + 1;
@@ -628,6 +675,9 @@ module.exports = function handle(db, me, action, input, thumbnail) {
     }
     // Copy before reversing. Reversing a Go-backed slice can duplicate records.
     const page = Array.from(rows("messages", "topic={:topic} && seq < {:before}", { topic, before }, "-seq", limit));
+    return serializePage(page);
+  }
+  function serializePage(page) {
     const visibleIds = page.filter(row => !row.getString("deleted") && !row.getString("activity")).map(row => row.id);
     const remixIds = page.filter(row => row.getString("canvasData")).map(row => "remix:" + row.id);
     const media = groupRelated("media", "message", visibleIds.concat(remixIds), "stamp,id");

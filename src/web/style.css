@@ -93,7 +93,7 @@ header button { color: var(--ink); }
   top: var(--safe-top, 0px);
   z-index: 1;
 }
-:is(main, .huddle-editor) > .app-bar::before, .huddle-picker .app-bar::before {
+:is(main, .huddle-editor, .search-mode) > .app-bar::before, .huddle-picker .app-bar::before {
   content: "";
   position: absolute;
   inset: calc(0px - var(--safe-top, 0px)) calc(50% - 50vw) 0;
@@ -545,6 +545,35 @@ main:has(.chat) {
 }
 /* Keep the status inset outside the scroll container's padding so sticky top counts it once. */
 .huddle-editor > .app-bar { margin-top: var(--safe-top, 0px); }
+/* Search keeps the original screen measured underneath the temporary history. */
+.search-mode > .app-bar {
+  position: relative;
+  isolation: isolate;
+}
+.search-mode .app-bar input {
+  display: block;
+  padding: 0;
+  height: 48px;
+  font: inherit;
+  font-size: 1.125rem;
+  border-radius: 0;
+  background: transparent;
+  outline: none;
+  caret-color: var(--primary);
+}
+.search-results {
+  flex: none; min-height: 48px; gap: 0;
+  color: var(--muted-light); font-size: .875rem;
+  margin-inline: calc(var(--safe-side, 0px) - var(--page-inset));
+  padding-inline: 20px 4px;
+  border-bottom: 1px solid var(--muted-darker);
+}
+.search-results .tool { width: 48px; height: 48px; color: inherit; }
+.search-results .tool:disabled { opacity: .35; }
+.search-mode mark { background: var(--accent); color: var(--on-accent); border-radius: 3px; }
+.search-mode .message-highlight mark { background: var(--primary); color: var(--surface); }
+.match-excerpt { overflow-wrap: anywhere; color: var(--muted-light); }
+.history-screen .scroll-bottom-fab { z-index: 1; }
 .thread {
   --thread-inset: calc(max(0px, (100vw - var(--page-width)) / 2) + var(--page-inset) + 4px);
   flex: 1;
@@ -1242,11 +1271,11 @@ main:has(> .login) {
 .archive-date-clear { top: 0; }
 .archive-date-calendar[hidden], .archive-date-clear[hidden] { display: none; }
 /* Match the Remix toolbar and frame the editable workspace with the same surface. */
-:is(main, .huddle-editor):has(> .editor) > .app-bar::before {
+:is(main, .huddle-editor):has(> .editor) > .app-bar::before, .search-mode > .app-bar::before {
   background: var(--panel);
   box-shadow: 0 4px 8px -4px #0007;
 }
-:is(main, .huddle-editor):has(> .editor)::after {
+:is(main, .huddle-editor):has(> .editor)::after, .search-mode::after {
   content: "";
   position: fixed;
   inset: auto 0 0;

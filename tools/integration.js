@@ -304,6 +304,10 @@ try {
   assert.equal((await fetch(await docUrl(a) + "&download=1")).ok, false);
   const docPost = await call(a,"send",{topicId:another.id,mediaIds:[doc.id],clientRequestId:"file-attachment"});
   assert.equal(docPost.attachments[0].name,"Project report.html");
+  const fileSearch = {topicId:another.id,query:"REPORT.html"};
+  assert.deepEqual((await call(c,"message-search",fileSearch)).ids,[docPost.id]);
+  await assert.rejects(call(b,"message-search",fileSearch),{status:403});
+  await assert.rejects(call(b,"message-window",{topicId:another.id,messageId:docPost.id}),{status:403});
   assert.equal(docPost.attachments[0].size,content.length);
   const mediaPage = (filter,before) => call(c,"media-page",{topicId:another.id,filter,before});
   await assert.rejects(call(b,"media-page",{topicId:another.id,filter:"gallery"}),{status:403});
@@ -342,6 +346,7 @@ try {
   assert.ok(!(await fetch(await detailUrl(b))).ok);
   await call(a,"delete-message",{topicId:another.id,messageId:docPost.id});
   assert.equal((await fetch(docLink + "&download=1")).ok,false);
+  assert.equal((await call(c,"message-search",fileSearch)).total,0);
   assert.equal(posted.attachments[0].original,image.original);
   const mediaUrl = async (client) => url + "/api/files/media/" + image.id + "/" + image.original + "?token=" + await client.files.getToken();
   const allowed = await mediaUrl(c);
@@ -432,10 +437,14 @@ try {
   assert.equal(galleryReply.reply_to_message_id,posted.id);
   await call(a,"pin-message",galleryTarget);
   assert.equal((await call(a,"topic",{topicId:another.id})).topic.pinnedMessageId,posted.id);
+  const searchPins = () => call(c,"message-search",{topicId:another.id,query:"nice photos",pins:true});
+  assert.deepEqual((await searchPins()).ids,[]);
+  await assert.rejects(call(c,"message-window",{topicId:another.id,messageId:original.id}),{status:400});
   const replyPin = {topicId:another.id,messageId:galleryReply.id};
   const pinIds = result => result.pinnedMessages.map(pin => pin.id);
   assert.deepEqual(pinIds(await call(c,"pin-message",replyPin)),[galleryReply.id,posted.id]);
   assert.deepEqual(pinIds(await call(a,"pin-message",galleryTarget)),[galleryReply.id,posted.id]);
+  assert.deepEqual((await searchPins()).ids,[galleryReply.id]);
   const fromList = (await call(a,"topics")).find(t => t.id === another.id);
   assert.deepEqual(pinIds(fromList),[galleryReply.id,posted.id]);
   assert.equal(fromList.pinnedMessages[0].body,"Nice photos");
@@ -648,12 +657,25 @@ try {
   assert.deepEqual(history.find(m => m.id === sent.id).reactions, reacted.reactions);
   const previous = await call(b, "messages", { topicId: topic.id, beforeId: history.at(-1).id, limit: 64 });
   assert.deepEqual(previous, history.slice(-65, -1));
+  const search = query => call(b,"message-search",{topicId:topic.id,query});
+  assert.deepEqual((await search("PAGE ")).ids.slice(0,65),history.slice(-65).reverse().map(m=>m.id));
+  assert.equal((await search("Page %_")).total,0);
+  const windowAt = (messageId,direction) => call(b,"message-window",{topicId:topic.id,messageId,direction});
+  const around = await windowAt(history.at(-32).id,"around");
+  assert.deepEqual(around.messages.map(m=>m.id),history.slice(-57,-6).map(m=>m.id));
+  assert.ok(around.older && around.newer);
+  const earlier = await windowAt(around.messages[0].id,"older");
+  const later = await windowAt(around.messages.at(-1).id,"newer");
+  assert.equal(earlier.messages.at(-1).id,history.at(-58).id);
+  assert.deepEqual(later.messages.map(m=>m.id),history.slice(-6).map(m=>m.id));
+  assert.equal(later.newer,false);
   const pollInput = {topicId:topic.id,body:"Dinner?",clientRequestId:crypto.randomUUID(),
     poll:{multiple:false, answers:[{text:"Pizza",emoji:"🍕"},{text:"Tacos"}],votes:{fake:[0]},ended:true}};
   for (const answers of [[{text:"Only"}],[{text:"A"},{text:"  "}],[{text:"A"},{text:"B",emoji:"invalid"}]]) {
     await assert.rejects(call(a,"send",{...pollInput,poll:{multiple:true,answers}}),{status:400});
   }
   const single = await call(a,"send",pollInput);
+  assert.deepEqual((await search("pizza")).ids,[single.id]);
   assert.deepEqual(single.poll.votes,{});
   assert.equal(single.poll.ended,false);
   assert.equal((await call(a,"send",pollInput)).id,single.id);

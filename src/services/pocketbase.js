@@ -80,12 +80,13 @@ export async function request(action, body = {}, { prefetch = false, fresh = fal
       if (prefetch) options.fetch = (url, init) => fetch(url, { ...init, priority: "low" });
       const path = "/api/huddle/" + action;
       try {
-        return await (cachedActions.has(action) || thumbnail || action.startsWith("canvas-") || action.startsWith("media-") ? sendWithTimeout(path, options) : pb.send(path, options));
+        return await (cachedActions.has(action) || thumbnail || action.startsWith("canvas-") || action.startsWith("media-") || action.startsWith("message-") ? sendWithTimeout(path, options) : pb.send(path, options));
       } catch (error) {
         if (error.status === 401 && token === pb.authStore.token) pb.authStore.clear();
         throw error;
       }
     };
+    if (action === "message-search" || action === "message-window") return await fetcher();
     if (cachedActions.has(action)) {
       return await (prefetch ? cache.prefetch : fresh ? cache.refresh : cache.read)(action, body, fetcher);
     }

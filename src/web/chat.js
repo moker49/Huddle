@@ -1,4 +1,5 @@
 import { downloadFile, fileSizeLabel, addMedia, bindMediaViewer, chooseMedia, mediaCard, mediaChip, observeMedia, mediaGallery, cachedThumbnail, prepareInstant, prefetchThumbnail as prefetchMedia, rememberSticker } from "./media.js";
+import { messageWindow } from "./messageWindow.js";
 import { composerPreview, messageLinks, prefetchLinkPreview } from "./linkPreview.js";
 import { webLinks } from "../features/messages/webLinks.js";
 import { createComposer, composerText } from "./composer.js";
@@ -59,23 +60,30 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }
   const thread = el("div", "thread");
   const participation = createParticipation(topic,{user,signal,go},thread);
-  const previews = observeMedia(thread);
-  const linkRenderer = messageLinks(thread,signal);
-  const mediaCards = new Map();
-  const gifPreviews = new IntersectionObserver(entries => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting) continue;
-      gifPreviews.unobserve(target);
-      previews.track(target.loadGif());
-    }
-  }, { root: thread, rootMargin: "400px" });
-  signal.addEventListener("abort", () => gifPreviews.disconnect(), { once: true });
-  window.addEventListener("online", () => {
-    for (const card of mediaCards.values()) {
-      if (card.retryGif) gifPreviews.observe(card);
-    }
-  }, { signal });
-  signal.addEventListener("abort", () => previews.disconnect(), { once: true });
+  function createView(thread,signal,prefix) {
+    const previews = observeMedia(thread);
+    const linkRenderer = messageLinks(thread,signal,prefix === "history-" ? row => historyView?.paint(row) : undefined);
+    const mediaCards = new Map();
+    const gifPreviews = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        gifPreviews.unobserve(target);
+        previews.track(target.loadGif());
+      }
+    }, { root: thread, rootMargin: "400px" });
+    window.addEventListener("online", () => {
+      for (const card of mediaCards.values()) {
+        if (card.retryGif) gifPreviews.observe(card);
+      }
+    }, { signal });
+    signal.addEventListener("abort", () => {
+      previews.disconnect();
+      gifPreviews.disconnect();
+    }, {once:true});
+    return {previews,linkRenderer,mediaCards,gifPreviews,signal,prefix,contactUpdates:[],pollStates:new Map()};
+  }
+  const live = createView(thread,signal,"msg-");
+  const { previews, contactUpdates, pollStates, mediaCards } = live;
   let scrollingToBottom = false;
   const scrollBottom = tool("Scroll to bottom", "expand_more", () => {
     scrollingToBottom = true;
@@ -99,10 +107,9 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }, { passive: true });
   const pendingReactions = new Map();
   const pendingEdits = new Map();
-  const pollStates = new Map();
   const pendingPolls = new Map();
   const pendingPins = new Map();
-  let pins = [], activeScreen, readThrough;
+  let pins = [], activeScreen, readThrough, historyView;
   const pinList = el("div","pinned-messages");
   const peopleList = el("div","participation-list");
   const mediaList = el("div","media-panel");
@@ -124,8 +131,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     titleButton.ariaLabel = title + " · Huddle menu";
   }
   updateTitle(topic.title);
-  const search = tool("Search",huddleIcon("magnify"));
-  search.disabled = true;
+  const search = tool("Search",huddleIcon("magnify"),() => openWindow(null,true));
   let pollTarget;
   const pollShortcut = tool("Poll",huddleIcon("vote"),() => jump(pollTarget.id));
   pollShortcut.classList.add("poll-shortcut");
@@ -138,6 +144,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     function row(label,glyph,destination,detail) {
       const action = button(el("span","grow",label),() => {
         sheet.close();
+        if (destination === "search") return openWindow();
         return go("/topics/" + id + "/" + destination);
       },glyph,"item sheet-action");
       action.disabled = !destination;
@@ -152,7 +159,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       counts && row("Participation",huddleIcon("account-multiple"),"participation",summary),
       row("Media",huddleIcon("image-multiple"),"media"),
       row("Pinned messages","push_pin",pins.length && "pins",el("small","",String(pins.length))),
-      row("Search",huddleIcon("magnify"))),
+      row("Search",huddleIcon("magnify"),"search")),
       el("div","huddle-group",row("Huddle settings",huddleIcon("cog-outline"),"settings")));
     dismissOnBackdrop(sheet);
     sheet.onclose = () => sheet.remove();
@@ -160,7 +167,6 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     sheet.showModal();
   }
   let reply,
-    highlightedMessageId,
     actionMessageId,
     initialUnreadId,
     version = 0,
@@ -168,7 +174,6 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     lastPage = { messages: [], hasOlderMessages: false },
     renderedPage;
   function clearReply() {
-    if (reply && highlightedMessageId === reply) clearJumpHighlight();
     thread.querySelector(".reply-target")?.classList.remove("reply-target");
     reply = undefined;
     context.replaceChildren();
@@ -216,12 +221,12 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }
   let connections = [];
   let people = new Map();
-  const contactUpdates = [];
   function updateContacts(updated) {
     if (!updated) return;
     connections = updated;
     people = new Map(connections.map(person => [person.id, person]));
     for (const refresh of contactUpdates) refresh();
+    for (const refresh of historyView?.view.contactUpdates || []) refresh();
     if (pinList.hasChildNodes()) drawPinList();
     if (peopleList.hasChildNodes()) participation.refresh();
   }
@@ -234,7 +239,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     });
     return labels.join(", ") + (ids.length > 3 ? " +" + (ids.length - 3) : "");
   }
-  function gifCard(attachment) {
+  function gifCard(attachment,gifPreviews) {
     const frame = el("button", "giphy-frame");
     frame.type = "button";
     frame.ariaLabel = "Open GIF";
@@ -280,7 +285,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     return card;
   }
 
-  function linkCard(t) {
+  function linkCard(t,updates = contactUpdates) {
     if (t.backlink) {
       const style = "huddle-link reply-preview backlink";
       const line = t.id ? button("", () => openLinkedHuddle(t.id), null, style) : el("div", style + " unavailable");
@@ -302,7 +307,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       const others = t.memberIds.filter(key => key !== user.id);
       const refresh = () => { detail.textContent = names(others) || "Only you"; };
       refresh();
-      contactUpdates.push(refresh);
+      updates.push(refresh);
     }
     card.append(badge, el("span", "grow huddle-info",
       el("span", "huddle-title-line", el("strong", "", t.title || "Private huddle")), detail),
@@ -480,9 +485,8 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   refreshFavorites();
   function actions(m) {
     if (signal.aborted) return;
-    clearJumpHighlight();
     actionMessageId = m.id;
-    document.getElementById("msg-" + m.id)?.classList.add("message-actions-open");
+    messageNode(m.id)?.classList.add("message-actions-open");
     const dialog = el("dialog", "bottom-sheet");
     dialog.setAttribute("aria-label", "Message actions");
     const reactions = el("div", "reaction-shortcuts");
@@ -493,7 +497,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     dialog.onclose = () => {
       if (actionMessageId === m.id) {
         actionMessageId = undefined;
-        document.getElementById("msg-" + m.id)?.classList.remove("message-actions-open");
+        messageNode(m.id)?.classList.remove("message-actions-open");
       }
       dialog.remove();
     };
@@ -527,6 +531,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         ),
       );
     action("Reply", "reply", () => {
+      historyView?.close(true);
       clearReply();
       reply = m.id;
       document.getElementById("msg-" + reply)?.closest(".message-entry")?.classList.add("reply-target");
@@ -583,10 +588,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         const body = await editTextDialog("Edit message", m.body);
         if (body == null || body === m.body) return;
         pendingEdits.set(m.id, { body: body.trim(), editedAt: new Date().toISOString() });
-        renderPage(lastPage);
-        try { await messages.updateMessage(m.id, body, id); }
-        catch (error) { report(error); }
-        finally { pendingEdits.delete(m.id); if (!signal.aborted) load().catch(report); }
+        await commitEdit(m.id,() => messages.updateMessage(m.id, body, id));
       });
       action("Delete", "delete", async () => {
         const count = m.attachments?.filter(t => t.type !== "huddle").length || 0;
@@ -595,14 +597,26 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
           : await confirmDialog("Delete message?", "Delete this message?", "Delete");
         if (!confirmed) return;
         pendingEdits.set(m.id, { isDeleted: true });
-        renderPage(lastPage);
-        try { await messages.deleteMessage(m.id, id); }
-        catch (error) { report(error); }
-        finally { pendingEdits.delete(m.id); if (!signal.aborted) load().catch(report); }
+        await commitEdit(m.id,() => messages.deleteMessage(m.id, id));
       });
     }
     app.append(dialog);
     dialog.showModal();
+  }
+
+  async function commitEdit(key,save) {
+    renderPage(lastPage);
+    historyView?.refresh();
+    try {
+      await save();
+      const historical = historyView?.rows().find(m => m.id === key);
+      if (historical) Object.assign(historical,pendingEdits.get(key));
+    } catch (error) { report(error); }
+    finally {
+      pendingEdits.delete(key);
+      historyView?.refresh();
+      if (!signal.aborted) load().catch(report);
+    }
   }
 
   function attachMessageActions(entry, message) {
@@ -668,7 +682,9 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }
   function updateOptimisticReactions(messageId, state) {
     state.reactions = state.queue.reduce(applyReactionToggle, state.confirmed);
-    const entry = document.getElementById("msg-" + messageId)?.closest(".message-entry");
+    const row = historyView?.rows().find(m => m.id === messageId);
+    if (row) row.reactions = state.reactions;
+    const entry = messageNode(messageId)?.closest(".message-entry");
     if (entry) renderReactions(entry, state.message, state.reactions);
   }
   function toggleReaction(message, emoji) {
@@ -738,13 +754,60 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     }, true);
   }
 
-  thread.addEventListener("pointerdown", (event) => {
-    if (highlightedMessageId && event.target.closest(".message-entry")) clearJumpHighlight();
-  }, true);
-
-  function clearJumpHighlight() {
-    highlightedMessageId = undefined;
-    thread.querySelector(".message-highlight")?.classList.remove("message-highlight");
+  function messageNode(key) {
+    return document.getElementById((historyView ? "history-" : "msg-") + key);
+  }
+  function openWindow(target,pinsOnly = false) {
+    if (historyView) return historyView.jump(target);
+    const lifetime = new AbortController();
+    const panel = el("section","huddle-screen history-screen");
+    const scroller = el("div","thread");
+    const view = createView(scroller,lifetime.signal,"history-");
+    const origin = activeScreen;
+    screens[origin].inert = true;
+    library.setVisible(false);
+    chatWindow.append(panel);
+    const cleanup = () => {
+      lifetime.abort();
+      panel.remove();
+      historyView = undefined;
+      screens[origin].inert = false;
+      signal.removeEventListener("abort",cleanup);
+      if (!signal.aborted) {
+        library.setVisible(origin === "media");
+        if (origin === "chat") {
+          markRead().catch(report);
+          clearNotification().catch(() => {});
+        }
+      }
+    };
+    signal.addEventListener("abort",cleanup,{once:true});
+    history.pushState({...history.state,messageWindow:true},"",location.href);
+    function close(latest = false) {
+      if (lifetime.signal.aborted) return;
+      cleanup();
+      if (latest && origin !== "chat") {
+        showScreen("chat");
+        if (history.state?.huddleChild) history.go(-2);
+        else {
+          window.addEventListener("popstate",() => { if (!signal.aborted) closeDestination(); },{once:true});
+          history.back();
+        }
+      } else history.back();
+      if (latest) thread.scrollTop = thread.scrollHeight;
+    }
+    const controls = messageWindow({
+      panel,thread:scroller,topicId:id,title:topic.title,target,pinsOnly,close,
+      signal:lifetime.signal,live:() => lastPage,pins:() => pins,
+      draw(rows,fragment) {
+        const grouped = groupGalleries(optimisticRows(rows).map(m => ({...m,isUnread:false})));
+        drawMessages(view,grouped,new Map(grouped.map(m => [m.id,m])),fragment);
+      },
+    });
+    historyView = {...controls,cleanup,close,view};
+  }
+  function jump(target) {
+    return openWindow(target);
   }
 
   function centerMessage(node,behavior) {
@@ -752,29 +815,6 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     const top = thread.scrollTop + rect.top - thread.getBoundingClientRect().top;
     thread.scrollTo({top:top+(rect.height-thread.clientHeight)/2,behavior});
   }
-  async function jump(target) {
-    if (activeScreen !== "chat") {
-      showScreen("chat");
-      closeDestination();
-    }
-    if (historyStatus.isConnected) await historyReady;
-    if (signal.aborted || activeScreen !== "chat") return;
-    clearJumpHighlight();
-    highlightedMessageId = target;
-    let node = document.getElementById("msg-" + target);
-    while (!node) {
-      if (signal.aborted || activeScreen !== "chat" || highlightedMessageId !== target) return;
-      if (!lastPage.hasOlderMessages) throw Error("Original message unavailable.");
-      limit += chatPageSize;
-      await load({ older: true });
-      if (signal.aborted) return;
-      node = document.getElementById("msg-" + target);
-    }
-    if (activeScreen !== "chat" || highlightedMessageId !== target) return;
-    centerMessage(node,"smooth");
-    node.closest(".message-entry").classList.add("message-highlight");
-  }
-
   async function load({ initial = false, older = false, page } = {}) {
     const request = ++version;
     page ??= await messages.listMessagePage(id, { limit, fresh: !initial });
@@ -790,7 +830,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     // Keep the expanded window if the first row was part of a gallery.
     limit = Math.max(limit, page.messages.length);
     // A history read started before a vote may finish after its acknowledgement.
-    if (pollStates.size) {
+    if (pollStates.size || historyView?.view.pollStates.size) {
       const prior = new Map(lastPage.messages.filter(m => m.poll).map(m => [m.id,m.poll]));
       for (const m of page.messages) {
         const known = prior.get(m.id);
@@ -804,7 +844,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }
   async function markRead() {
     const page = lastPage;
-    if (activeScreen === "chat" && thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
+    if (!historyView && activeScreen === "chat" && thread.isConnected && !document.hidden && page.messages.some((message) => message.isUnread)) {
       const latest = page.messages.at(-1).id;
       if (readThrough === latest) return;
       readThrough = latest;
@@ -825,19 +865,24 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     const key = message.id;
     if (pendingPolls.has(key) || signal.aborted) return;
     pendingPolls.set(key,choices);
+    historyView?.refresh();
     renderPage(lastPage);
     try {
       const {poll} = await request(choices ? "vote" : "end-poll",{topicId:id,messageId:key,choices});
+      const historical = historyView?.rows().find(m => m.id === key);
+      if (historical?.poll) historical.poll = poll;
       const current = lastPage.messages.find(m => m.id === key);
       if (current?.poll && !current.isDeleted && current.poll.revision <= poll.revision) current.poll = poll;
     } catch (error) {
-      if (choices && pollStates.has(key)) pollStates.get(key).draft = choices;
+      const state = (historyView?.view.pollStates ?? pollStates).get(key);
+      if (choices && state) state.draft = choices;
       if (!signal.aborted) {
         report(error);
         load().catch(report);
       }
     } finally {
       pendingPolls.delete(key);
+      historyView?.refresh();
       if (!signal.aborted) renderPage(lastPage);
     }
   }
@@ -883,14 +928,18 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       pollShortcut.classList.toggle("unvoted",!pollTarget.voted);
     }
   }
-  function renderPage(sourcePage, older = false) {
-    const page = { ...sourcePage, messages: outbox.merge(user.id, id, sourcePage.messages).map((message) => ({ ...message, ...pendingEdits.get(message.id) })) };
-    for (const m of page.messages) {
+  function optimisticRows(messages) {
+    const rows = messages.map(message => ({...message,...pendingEdits.get(message.id)}));
+    for (const m of rows) {
       if (!m.poll || m.poll.ended || !pendingPolls.has(m.id)) continue;
       const choices = pendingPolls.get(m.id);
       m.pollBusy = true;
       m.poll = choices ? withVote(m.poll,user,choices) : {...m.poll,ended:true};
     }
+    return rows;
+  }
+  function renderPage(sourcePage, older = false) {
+    const page = { ...sourcePage, messages: optimisticRows(outbox.merge(user.id, id, sourcePage.messages)) };
     page.messages.push(...uploadingStickers.values());
     const unreadRoot = page.messages.find(m => m.id === initialUnreadId)?.galleryRoot || initialUnreadId;
     page.messages = groupGalleries(page.messages);
@@ -925,10 +974,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       (node) => node.getBoundingClientRect().bottom > top,
     );
     const offset = anchor && anchor.getBoundingClientRect().top;
-    contactUpdates.length = 0;
-    linkRenderer.reset();
     const contentNodes = document.createDocumentFragment();
-    const currentMedia = new Set();
     if (page.hasOlderMessages)
       contentNodes.append(
         button(
@@ -941,6 +987,29 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         ),
       );
     if (!page.messages.length) contentNodes.append(el("p", "center", "Start the conversation"));
+    drawMessages(live,displayMessages,byId,contentNodes);
+    // Optimistic sends can render before the initial history request succeeds.
+    if (historyStatus.isConnected) contentNodes.prepend(historyStatus);
+    thread.replaceChildren(contentNodes);
+    renderedPage = snapshot;
+    clearTimeout(archiveTimer);
+    const nextArchive = getNextTopicArchiveTime(displayMessages.flatMap((m) => m.attachments || []));
+    if (nextArchive) archiveTimer = setTimeout(() => {
+      renderedPage = undefined;
+      renderPage(lastPage);
+    }, Math.min(2147483647, nextArchive - Date.now() + 1));
+    const replacement = anchor && document.getElementById(anchor.id);
+    if (follow) thread.scrollTop = thread.scrollHeight;
+    else if (replacement) {
+      const delta = replacement.getBoundingClientRect().top - offset;
+      if (delta) thread.scrollTop += delta;
+    } else if (older) thread.scrollTop = thread.scrollHeight - gap;
+  }
+  function drawMessages(view,displayMessages,byId,contentNodes) {
+    const {signal,previews,mediaCards,gifPreviews,contactUpdates,linkRenderer,prefix,pollStates} = view;
+    contactUpdates.length = 0;
+    linkRenderer.reset();
+    const currentMedia = new Set();
     let day, boundary;
     for (const group of groupMessages(displayMessages)) {
       const first = group.messages[0];
@@ -978,7 +1047,6 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       for (const m of group.messages) {
         const entry = el("div", "message-entry");
         if (m.id === reply) entry.classList.add("reply-target");
-        if (m.id === highlightedMessageId) entry.classList.add("message-highlight");
         if (m === first) entry.append(portrait, heading);
         const editing = !m.isDeleted && m.editing?.until > Date.now();
         const inlineEditor = editing && !m.canvas && !m.attachments?.length;
@@ -1010,7 +1078,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
             }
           };
         }
-        bubble.id = "msg-" + m.id;
+        bubble.id = prefix + m.id;
         if (m.id === actionMessageId) bubble.classList.add("message-actions-open");
         bubble.disabled = m.isDeleted || m.status === "sending" || m.status === "failed";
         if (!bubble.disabled) attachMessageActions(entry, m);
@@ -1069,7 +1137,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
               entry.append(fileCard(t, m.status === "sending" || m.status === "failed"));
               continue;
             }
-            if (t.type === "huddle") card = linkCard(t);
+            if (t.type === "huddle") card = linkCard(t,contactUpdates);
             else {
               const key = t.type === "giphy"
                 ? JSON.stringify([t.id, t.type, m.id, t.url, t.poster, t.ratio])
@@ -1077,7 +1145,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
               currentMedia.add(key);
               card = mediaCards.get(key);
               if (!card) {
-                card = t.type === "giphy" ? gifCard(t) : mediaCard(t, previews);
+                card = t.type === "giphy" ? gifCard(t,gifPreviews) : mediaCard(t, previews);
                 mediaCards.set(key, card);
               }
             }
@@ -1115,22 +1183,6 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         mediaCards.delete(key);
       }
     }
-    // Optimistic sends can render before the initial history request succeeds.
-    if (historyStatus.isConnected) contentNodes.prepend(historyStatus);
-    thread.replaceChildren(contentNodes);
-    renderedPage = snapshot;
-    clearTimeout(archiveTimer);
-    const nextArchive = getNextTopicArchiveTime(displayMessages.flatMap((m) => m.attachments || []));
-    if (nextArchive) archiveTimer = setTimeout(() => {
-      renderedPage = undefined;
-      renderPage(lastPage);
-    }, Math.min(2147483647, nextArchive - Date.now() + 1));
-    const replacement = anchor && document.getElementById(anchor.id);
-    if (follow) thread.scrollTop = thread.scrollHeight;
-    else if (replacement) {
-      const delta = replacement.getBoundingClientRect().top - offset;
-      if (delta) thread.scrollTop += delta;
-    } else if (older) thread.scrollTop = thread.scrollHeight - gap;
   }
   const stopOutbox = outbox.subscribe(() => { if (!signal.aborted) renderPage(lastPage); });
   signal.addEventListener("abort", stopOutbox, { once: true });
@@ -1211,6 +1263,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   let editor;
   signal.addEventListener("abort",() => editor?.abort(),{once:true});
   function showScreen(key,settingsConnections) {
+    historyView?.cleanup();
     if (key === "participation" && !topic.participation) return closeDestination();
     if (key === activeScreen) return;
     if (editor) {
@@ -1292,8 +1345,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       report(error);
       const retry = button("Retry loading messages", async () => {
         historyStatus.textContent = "Loading messages…";
-        historyReady = loadHistory();
-        if (await historyReady) await startUpdates();
+        if (await loadHistory()) await startUpdates();
       });
       historyStatus.replaceChildren(retry);
       return;
@@ -1301,8 +1353,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     historyStatus.remove();
     if (!signal.aborted) return true;
   }
-  let historyReady = Promise.resolve(firstPage).then(loadHistory);
-  if (await historyReady) await startUpdates();
+  if (await loadHistory(await firstPage)) await startUpdates();
 
   async function startUpdates() {
     // Position once, before realtime setup can interrupt scrolling.
@@ -1350,7 +1401,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       "visibilitychange",
       () => {
         if (!document.hidden) {
-          if (activeScreen === "chat") clearNotification().catch(() => { });
+          if (!historyView && activeScreen === "chat") clearNotification().catch(() => { });
           refresh();
         }
       },
