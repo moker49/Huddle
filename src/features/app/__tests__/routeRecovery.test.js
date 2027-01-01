@@ -10,9 +10,9 @@ test("a fresh app load at home restores the last huddle route", () => {
     "/topics/huddle-1",
   );
 });
-test("huddle tabs survive reload, including participation notification links", () => {
-  for (const tab of ["participation", "media", "pins"]) {
-    const path = "/topics/huddle-1/" + tab;
+test("huddle destinations survive reload, including participation notification links", () => {
+  for (const destination of ["participation", "media", "pins", "settings"]) {
+    const path = "/topics/huddle-1/" + destination;
     assert.equal(getReloadRouteRecovery({ currentPath: "/", lastHuddleRoute: path }), path);
   }
   assert.equal(getReloadRouteRecovery({ currentPath: "/", lastHuddleRoute: "/topics/huddle-1/unknown" }), null);

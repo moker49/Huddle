@@ -64,7 +64,7 @@ function back(goHome) {
     return true;
   }
   const button = document.querySelector('.attachment-toggle[aria-expanded="true"]') ??
-    document.querySelector('main header button[aria-label="Back"], main > header button[aria-label="Close"]');
+    document.querySelector('main header button:is([aria-label="Back"], [aria-label="Close"]):not([inert] *)');
   if (!button && location.pathname !== "/" && document.querySelector('main > header button[aria-label="Menu"]')) {
     goHome();
     return true;

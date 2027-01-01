@@ -69,31 +69,14 @@ function bindMenu(card,open) {
   },true);
 }
 
-export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
+export function mediaLibrary(panel,{topicId,signal,jump,fileCard,linkCard}) {
   const buttons = el("div","connected-buttons media-filters");
   buttons.ariaLabel = "Media type";
   buttons.setAttribute("role","group");
   panel.append(buttons);
   let active = false, selected = "gallery", ready = false, warming = false;
   const states = {};
-  let paused, release, settleFrame;
-  const current = state => active && !paused && state === states[selected] && !signal.aborted && !document.hidden;
-  // Let in-flight transfers finish, but defer rendering, decoding new tiles,
-  // and starting detail requests until the pager has painted its final frame.
-  function setMoving(moving) {
-    cancelAnimationFrame(settleFrame);
-    if (moving) {
-      paused ??= new Promise(resolve => { release = resolve; });
-      visible.disconnect();
-    } else {
-      settleFrame = requestAnimationFrame(() => {
-        if (signal.aborted) return;
-        paused = null;
-        release();
-        resume();
-      });
-    }
-  }
+  const current = state => active && state === states[selected] && !signal.aborted && !document.hidden;
   // Bound the burst of decodes just after landing. Only queue visible tiles.
   const upgrades = new Set();
   let upgrading = 0;
@@ -150,12 +133,11 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
     if (state.next) visible.observe(state.more);
   }
 
-  // Warm cached tiers in bounded batches. The visibility observer alone
-  // requests the display tier, even when the pager exposes part of a neighbor.
+  // Only visible tiles in the open library request the display tier.
   const queue = [];
   let workers = 0;
   function warm() {
-    while (!paused && workers<3 && queue.length && allowsPrefetch() && !signal.aborted) {
+    while (workers<3 && queue.length && allowsPrefetch() && !signal.aborted) {
       const tile = queue.shift();
       if (!tile.isConnected || !tile.loadPreview) continue;
       workers++;
@@ -182,7 +164,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
       item.duration ? videoDuration(item.duration) : ""));
     if (item.type === "giphy") tile.gif = item;
     if (item.preview || tile.gif) {
-      progressivePreview(item,tile,{observe:() => queue.push(tile),get paused() { return paused; }});
+      progressivePreview(item,tile,{observe:() => queue.push(tile)});
     } else tile.append(el("span","tile-placeholder",kind));
     if (current(state)) visible.observe(tile);
     return tile;
@@ -231,7 +213,6 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
     if (before || !state.loaded) state.more.replaceChildren();
     try {
       const page = await request("media-page",{topicId,filter:state.key,before},{prefetch:!current(state)});
-      if (paused) await paused;
       if (signal.aborted) return;
       if (!before) {
         for (const tile of state.tiles) {
@@ -270,7 +251,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
     if (warming || (!ready && !active)) return;
     warming = true;
     try {
-      while (!paused && !signal.aborted && allowsPrefetch()) {
+      while (!signal.aborted && allowsPrefetch()) {
         const next = Object.values(states).find(state => state.dirty || (!state.loaded && !state.error));
         if (!next) break;
         await load(next);
@@ -296,7 +277,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
       state.scroll.hidden = state.key !== key;
     }
     const state = states[key];
-    if (active && !paused && (!state.loaded || state.dirty)) load(state);
+    if (active && (!state.loaded || state.dirty)) load(state);
     observe();
   }
   for (const [key,label] of Object.entries(filters)) {
@@ -312,10 +293,11 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
     states[key] = {key,button:option,grid:key==="gallery" || key==="gifs",list,more,scroll,items:[],tiles:[]};
   }
   choose(selected);
-  function enter(tab) {
-    active = tab === "media";
-    if (!paused || !active) choose(selected);
-    warmPages();
+  function setVisible(value) {
+    if (active === value) return;
+    active = value;
+    if (active) resume();
+    else observe();
   }
   function resume() {
     if (signal.aborted) return;
@@ -330,12 +312,10 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
   window.addEventListener("online",resume,{signal});
   navigator.connection?.addEventListener("change",() => { warm(); warmPages(); },{signal});
   signal.addEventListener("abort",() => {
-    cancelAnimationFrame(settleFrame);
-    release?.();
     visible.disconnect();
     for (const card of animations.keys()) stopGif(card);
     upgrades.clear();
     queue.length = 0;
   },{once:true});
-  return {enter,sync,setMoving,chatReady() { ready = true; warmPages(); }};
+  return {setVisible,sync,chatReady() { ready = true; warmPages(); }};
 }

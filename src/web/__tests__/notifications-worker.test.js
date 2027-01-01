@@ -40,9 +40,9 @@ test("push notifications group by huddle and suppress the visible huddle", async
   assert.equal(w.displayed[0].options.data.path, "/topics/two");
 });
 
-test("viewing other huddle tabs keeps chat notifications enabled", async () => {
-  for (const tab of ["participation","media","pins"]) {
-    const w = worker([{visibilityState:"visible",url:"https://chat.example/topics/one/"+tab}]);
+test("viewing other huddle destinations keeps chat notifications enabled", async () => {
+  for (const destination of ["participation","media","pins","settings"]) {
+    const w = worker([{visibilityState:"visible",url:"https://chat.example/topics/one/"+destination}]);
     await fire(w.handlers.push,{data:{json:() => ({topicId:"one",body:"New message"})}});
     assert.equal(w.displayed[0].options.tag,"huddle-one");
   }

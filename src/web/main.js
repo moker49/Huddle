@@ -27,6 +27,7 @@ document.addEventListener("touchmove", event => {
 const loadChat = () => import("./chat.js");
 let session;
 let route;
+let mountedHuddle;
 let navigationGuard;
 let currentState = history.state;
 let currentUrl = location.pathname + location.search + location.hash;
@@ -44,24 +45,48 @@ function openLinkedHuddle(id) {
 async function go(path, replace = false) {
   if (navigationGuard && !(await navigationGuard())) return;
   const editor = path === "/profile" || path === "/topics/new" || /^\/topics\/[^/]+\/settings$/.test(path);
-  history[replace ? "replaceState" : "pushState"](editor && !replace ? { editor: true } : {}, "", path);
+  const child = mountedHuddle && currentUrl === "/topics/" + mountedHuddle.id && path.startsWith(currentUrl + "/");
+  const state = child ? { huddleChild: true } : editor ? { editor: true } : {};
+  history[replace ? "replaceState" : "pushState"](replace ? {} : state, "", path);
   return render();
 }
 
 async function render() {
   currentState = history.state;
   linkedFrom = currentState?.linkedFrom;
-  route?.abort();
-  route = new AbortController();
+  const path = location.pathname;
+  const creating = path === "/topics/new";
+  const match = !creating && path.match(/^\/topics\/([^/]+)(\/settings|\/participation|\/media|\/pins)?$/);
+  const reuse = session && match && mountedHuddle?.id === match[1] && mountedHuddle.account === session.id && !route.signal.aborted;
+  if (!reuse) {
+    mountedHuddle = undefined;
+    route?.abort();
+    route = new AbortController();
+  }
   const { signal } = route;
   currentUrl = location.pathname + location.search + location.hash;
   syncVisibleTopic();
   report();
   try {
     if (!session) return signIn();
-    const path = location.pathname;
-    const creating = path === "/topics/new";
-    const match = !creating && path.match(/^\/topics\/([^/]+)(\/settings|\/participation|\/media|\/pins)?$/);
+    if (reuse) {
+      sessionStorage.setItem(lastHuddleRouteStorageKey, path);
+      const screen = match[2]?.slice(1) || "chat";
+      let connections;
+      if (screen === "settings") {
+        try {
+          connections = mountedHuddle.contacts.current ?? await connectionService.listConnections();
+        } catch (error) {
+          if (!signal.aborted && location.pathname === path) {
+            history.back();
+            report(error);
+          }
+          return;
+        }
+      }
+      if (!signal.aborted && location.pathname === path) mountedHuddle.show(screen, connections);
+      return;
+    }
     const openingChat = match && match[2] !== "/settings";
     const contacts = (openingChat || path === "/" || path === "/network") && watchContacts(signal);
     // Start history immediately without holding up the composer.
@@ -80,13 +105,13 @@ async function render() {
     if (path.startsWith("/topics/")) sessionStorage.setItem(lastHuddleRouteStorageKey, path);
     else sessionStorage.removeItem(lastHuddleRouteStorageKey);
 
-    const setNavigationGuard = (guard) => {
+    const setNavigationGuard = (guard, lifetime = signal) => {
       navigationGuard = guard;
-      signal.addEventListener("abort", () => { if (navigationGuard === guard) navigationGuard = undefined; }, { once: true });
+      lifetime.addEventListener("abort", () => { if (navigationGuard === guard) navigationGuard = undefined; }, { once: true });
     };
     const menuButton = () => tool("Menu", "menu", () => openDrawer({ go, signOut, signal, path }));
     // Pop in-app editors so Back does not reopen them. Direct links need a fallback.
-    const closeEditor = () => history.state?.editor ? history.back() : go(topic ? "/topics/" + topic.id : "/", true);
+    const closeEditor = () => history.state?.editor || history.state?.huddleChild ? history.back() : go(topic ? "/topics/" + topic.id : "/", true);
     const ctx = { user, go, signal, filters, menuButton, closeEditor, setNavigationGuard };
     if (path === "/profile") return await profile(ctx);
     if (path === "/notifications") return notifications(ctx);
@@ -98,16 +123,12 @@ async function render() {
     if (!match) return go("/", true);
     if (!topic) throw Error("This huddle is no longer available.");
     if (!openingChat) return await topicForm(ctx, topic);
-    const initialTab = match[2]?.slice(1) || "chat";
-    function setTab(tab) {
-      const path = "/topics/" + topic.id + (tab === "chat" ? "" : "/" + tab);
-      if (signal.aborted || location.pathname === path) return;
-      currentUrl = path;
-      history.replaceState(currentState,"",currentUrl);
-      sessionStorage.setItem(lastHuddleRouteStorageKey,currentUrl);
-      syncVisibleTopic();
+    function registerDestination(show) {
+      if (!signal.aborted) mountedHuddle = { show, contacts, id: topic.id, account: session.id };
     }
-    await chatModule.chat({ ...ctx, contacts, firstPage, initialTab, setTab, openLinkedHuddle, back: () => linkedFrom ? history.back() : go("/", !!history.state?.linkOrigin) }, topic);
+    const closeDestination = () => history.state?.huddleChild ? history.back() : go("/topics/" + topic.id, true);
+    await chatModule.chat({ ...ctx, contacts, firstPage, initialScreen: match[2]?.slice(1) || "chat",
+      registerDestination, closeDestination, openLinkedHuddle, back: () => linkedFrom ? history.back() : go("/", !!history.state?.linkOrigin) }, topic);
   } catch (error) {
     if (signal.aborted) return;
     route.abort();

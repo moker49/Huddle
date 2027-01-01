@@ -455,7 +455,6 @@ export function progressivePreview(item,card,observer,onImage) {
         let entry = await loadThumbnail(item,background,current,high);
         // The home screen may have cancelled a shared request before it started.
         if (!entry && !background && current()) entry = await loadThumbnail(item,false,current,high);
-        if (observer.paused) await observer.paused;
         if (entry && current()) display(entry.image,high ? 2 : 1);
       } catch { /* Keep the best available tier on failure. */ }
     }

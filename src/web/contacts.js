@@ -29,6 +29,7 @@ export function watchContacts(signal) {
   refresh();
   return {
     refresh,
+    get current() { return latest; },
     showWith(render) {
       display = render;
       if (latest !== undefined) display(latest);

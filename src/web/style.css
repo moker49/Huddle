@@ -88,12 +88,12 @@ header button { color: var(--ink); }
   padding-inline: 4px;
 }
 /* Chat and Remix already scroll only their content. */
-main > .app-bar, .huddle-picker .app-bar {
+:is(main, .huddle-editor) > .app-bar, .huddle-picker .app-bar {
   position: sticky;
   top: var(--safe-top, 0px);
   z-index: 1;
 }
-main > .app-bar::before, .huddle-picker .app-bar::before {
+:is(main, .huddle-editor) > .app-bar::before, .huddle-picker .app-bar::before {
   content: "";
   position: absolute;
   inset: calc(0px - var(--safe-top, 0px)) calc(50% - 50vw) 0;
@@ -364,11 +364,11 @@ textarea {
 .emoji-picker[open], .gif-picker[open] { height: 90dvh; max-height: 90dvh; display: flex; flex-direction: column; gap: 8px; }
 .emoji-scroll, .gif-scroll { flex: 1; min-height: 0; overflow: auto; }
 .gif-scroll { overscroll-behavior: contain; }
-.gif-picker .sheet-handle { outline: 0; }
+.bottom-sheet .sheet-handle { outline: 0; }
 .gif-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; align-items: start; }
 .gif-tile { display: block; width: 100%; min-height: 0; aspect-ratio: var(--ratio, 1); margin: 0 0 6px; padding: 0; border-radius: 12px; overflow: hidden; background: var(--sheet-card); }
 .gif-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.huddle-strip > .media-panel { display: flex; flex-direction: column; overflow: hidden; }
+.media-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .media-filters { margin: 12px 0 4px; flex: none; }
 .media-panel .media-filters button { flex: 1; min-width: 0; padding-inline: 2px; }
 .library-scroll { overflow-y: auto; flex: 1; min-height: 0; overscroll-behavior-y: contain; touch-action: pan-y; }
@@ -507,68 +507,42 @@ main:has(.chat) {
 }
 .chat {
   height: 100dvh;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template: minmax(0,1fr) / minmax(0,1fr);
 }
-.huddle-pages {
-  --tabs-height: 48px;
-  position: relative; flex: 1; min-height: 0; clip-path: inset(0 -100vw);
+/* Preserve the thread's measured height and scroll position behind destinations. */
+.huddle-screen { grid-area: 1/1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.huddle-screen[inert] { visibility: hidden; pointer-events: none; }
+.huddle-screen > .composer { flex-shrink: 0; }
+.pinned-messages, .participation-list { flex: 1; overflow-y: auto; }
+.participation-summary { gap: 4px; }
+.participation-summary .mdi { font-size: 16px; }
+.huddle-editor {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  display: block;
+  padding: 0 calc(max(0px, (100vw - var(--page-width)) / 2) + var(--page-inset)) calc(24px + var(--safe-bottom, 0px));
 }
-.huddle-pager {
-  position: absolute; inset: 0 calc(50% - 50vw);
-  overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
-}
-.huddle-strip { display: flex; height: 100%; }
-.huddle-pager.paging { scroll-snap-type: none; }
-.huddle-pager, .huddle-strip > [role="tabpanel"], .thread { touch-action: pan-y; }
-.huddle-strip > [role="tabpanel"] {
-  flex: 0 0 100%; min-width: 0; overflow-y: auto; scroll-snap-align: start;
-  padding-inline: calc(max(0px, (100vw - var(--page-width)) / 2) + var(--page-inset));
-  margin-top: var(--tabs-height);
-}
-.huddle-strip > .chat-panel { margin-top: 0; display: flex; flex-direction: column; overflow: clip; }
-.huddle-tabs {
-  position: absolute; inset: 0 0 auto; height: var(--tabs-height); z-index: 3;
-  display: flex; background: var(--surface);
-}
-.huddle-tabs::before {
-  content: ""; position: absolute; inset: 0 calc(50% - 50vw); z-index: -1;
-  background: var(--surface); border-bottom: 1px solid var(--panel);
-}
-.huddle-tabs.collapsed { transform: translateY(-100%); }
-.huddle-tabs button { flex: 1; min-width: 0; padding: 0; font-size: .875rem; color: var(--muted-light); outline-offset: -3px; }
-.huddle-tabs button[hidden] { display: none; }
-.huddle-tabs button[aria-selected="true"] { color: var(--primary); }
-.tab-indicator { position: absolute; bottom: 0; width: calc(100% / var(--tab-count)); pointer-events: none; }
-.tab-indicator::after {
-  content: ""; display: block; width: 48px; height: 3px; margin: auto;
-  border-radius: 3px 3px 0 0; background: var(--primary);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .huddle-tabs { transition: transform 180ms ease-out; }
-}
-.chat-panel > .composer {
-  flex-shrink: 0;
-}
+/* Keep the status inset outside the scroll container's padding so sticky top counts it once. */
+.huddle-editor > .app-bar { margin-top: var(--safe-top, 0px); }
 .thread {
   --thread-inset: calc(max(0px, (100vw - var(--page-width)) / 2) + var(--page-inset) + 4px);
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: calc(var(--tabs-height) + 4px) var(--thread-inset) 4px;
-  scroll-padding-top: var(--tabs-height);
+  padding: 4px var(--thread-inset);
   overflow-anchor: none;
 }
 .date-divider { display: flex; align-items: center; gap: 10px; margin: 12px 0; color: var(--muted-dark); font-size: 0.8rem; }
 .date-divider::before, .date-divider::after { content: ""; flex: 1; height: 1px; background: var(--muted-darker); }
 .unread-divider { display: flex; align-items: center; gap: 8px; margin: 12px 0; color: var(--primary); font-size: 0.75rem; }
 .unread-divider::before, .unread-divider::after { content: ""; flex: 1; height: 1px; background: currentColor; }
-.chat-title { max-width: 100%; min-height: 48px; padding: 0; gap: 2px; font: inherit; outline-offset: -2px; }
+.chat-title { max-width: 100%; min-height: 48px; padding: 0; font: inherit; outline-offset: -2px; }
 .chat-title span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Center on the cap height and keep accents and descenders inside the ellipsis clip. */
 :root:not([data-native]) .chat-title span:first-child { text-box: trim-both cap alphabetic; padding-block: .4em; }
-.chat-title .symbol { font-size: 18px; color: var(--muted-medium); }
-.chat > .app-bar > .tool[hidden] { display: none; }
+.huddle-screen > .app-bar > .tool[hidden] { display: none; }
 .pinned-messages > p { margin-top: 24px; }
 .pinned-messages .huddle-group { grid-template-columns: minmax(0, 1fr); }
 .pinned-messages strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1249,11 +1223,11 @@ main:has(> .login) {
 .archive-date-clear { top: 0; }
 .archive-date-calendar[hidden], .archive-date-clear[hidden] { display: none; }
 /* Match the Remix toolbar and frame the editable workspace with the same surface. */
-main:has(> .editor) > .app-bar::before {
+:is(main, .huddle-editor):has(> .editor) > .app-bar::before {
   background: var(--panel);
   box-shadow: 0 4px 8px -4px #0007;
 }
-main:has(> .editor)::after {
+:is(main, .huddle-editor):has(> .editor)::after {
   content: "";
   position: fixed;
   inset: auto 0 0;

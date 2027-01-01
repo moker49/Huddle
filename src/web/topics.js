@@ -448,7 +448,7 @@ async function pickIcon(select, signal) {
   search.oninput();
 }
 
-export function topicForm({ go, connections, filters, signal, closeEditor, setNavigationGuard }, topic) {
+export function topicForm({ go, connections, filters, signal, closeEditor, setNavigationGuard, onSaved }, topic, container = app) {
   const title = input("Huddle title", topic?.title ?? filters.query.trim());
   title.required = true;
   title.maxLength = maxTopicTitleLength;
@@ -523,7 +523,8 @@ export function topicForm({ go, connections, filters, signal, closeEditor, setNa
     saved = true;
     filters.selected = [];
     filters.query = "";
-    go("/topics/" + result.id, true);
+    if (onSaved) onSaved(result);
+    else go("/topics/" + result.id, true);
   }
   const save = button(topic ? "Save" : "Create", saveChanges);
   function updateActions() {
@@ -540,8 +541,8 @@ export function topicForm({ go, connections, filters, signal, closeEditor, setNa
   date.oninput = updateDateField;
   date.onchange = updateDateField;
   updateDateField();
-  app.replaceChildren(
-    header(topic ? topic.title : "New huddle", tool("Close", "close", closeEditor), save),
+  container.replaceChildren(
+    header(topic ? "Huddle settings" : "New huddle", tool("Close", "close", closeEditor), save),
     el("div", "stack huddle-settings editor",
       el("div", "huddle-fields-row",
         labeledField("Icon and title", el("div", "huddle-title-control", picker, title), { target: title, className: "huddle-field" }),
