@@ -66,7 +66,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting) continue;
       gifPreviews.unobserve(target);
-      target.loadGif();
+      previews.track(target.loadGif());
     }
   }, { root: thread, rootMargin: "400px" });
   signal.addEventListener("abort", () => gifPreviews.disconnect(), { once: true });
@@ -1244,6 +1244,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     const unread = thread.querySelector(".unread-divider");
     if (unread) centerMessage(unread,"instant");
     else thread.scrollTop = thread.scrollHeight;
+    previews.initialPreviews().then(library.chatReady);
     let lastRevision;
     function applyTopicUpdate(current) {
       if (signal.aborted) return;

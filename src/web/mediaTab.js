@@ -74,7 +74,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
   buttons.ariaLabel = "Media type";
   buttons.setAttribute("role","group");
   panel.append(buttons);
-  let active = false, selected = "gallery", started = false;
+  let active = false, selected = "gallery", ready = false, warming = false;
   const states = {};
   const current = state => active && state === states[selected] && !signal.aborted && !document.hidden;
   const animations = new Map();
@@ -181,16 +181,24 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
     bindMenu(card,() => itemMenu(item,card,jump,signal));
   }
 
-  async function load(state,source) {
-    if (state.loading || signal.aborted) return;
-    state.loading = true;
+  function load(state) {
+    if (signal.aborted) return;
+    // A tap during warmup shares the existing request for that filter.
+    state.loading ??= fetchPage(state).finally(() => {
+      state.loading = null;
+      if (state.dirty && current(state)) load(state);
+    });
+    return state.loading;
+  }
+  async function fetchPage(state) {
     const before = state.dirty ? null : state.next;
     state.dirty = false;
     state.error = false;
     visible.unobserve(state.more);
-    state.more.textContent = "Loading…";
+    state.scroll.ariaBusy = "true";
+    if (before || !state.loaded) state.more.replaceChildren();
     try {
-      const page = await (source || request("media-page",{topicId,filter:state.key,before}));
+      const page = await request("media-page",{topicId,filter:state.key,before},{prefetch:!current(state)});
       if (signal.aborted) return;
       if (!before) {
         for (const tile of state.tiles) {
@@ -210,7 +218,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
       state.loaded = true;
       state.next = page.next;
       const empty = state.key === "gallery" ? "No photos, videos, or canvases yet" : "No "+filters[state.key].toLowerCase()+" yet";
-      state.more.textContent = page.next ? "Loading…" : state.items.length ? "" : empty;
+      state.more.textContent = page.next || state.items.length ? "" : empty;
       if (state.next && current(state)) visible.observe(state.more);
       warm();
     } catch {
@@ -219,8 +227,23 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
       if (!before) state.next = null;
       state.more.replaceChildren(button("Retry loading "+filters[state.key].toLowerCase(),() => load(state)));
     } finally {
-      state.loading = false;
-      if (state.dirty && current(state)) load(state);
+      state.scroll.ariaBusy = "false";
+    }
+  }
+
+  // The order of the buttons is also the priority of the first-page cache.
+  // Keep pagination on demand, and let a selected filter skip the queue.
+  async function warmPages() {
+    if (warming || (!ready && !active)) return;
+    warming = true;
+    try {
+      while (!signal.aborted && allowsPrefetch()) {
+        const next = Object.values(states).find(state => state.dirty || (!state.loaded && !state.error));
+        if (!next) break;
+        await load(next);
+      }
+    } finally {
+      warming = false;
     }
   }
   const changes = mediaHistoryChanges();
@@ -231,6 +254,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
       state.dirty = true;
       if (current(state)) load(state);
     }
+    warmPages();
   }
   function choose(key) {
     selected = key;
@@ -257,21 +281,25 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
   choose(selected);
   function enter(tab) {
     active = tab === "media";
-    if (!started && (active || (tab === "chat" && allowsPrefetch()))) {
-      started = true;
-      const first = request("media-page",{topicId,filter:"previews"},{prefetch:!active});
-      for (const key of ["gallery","gifs"]) load(states[key],first.then(result => result[key]));
-    }
     choose(selected);
+    warmPages();
+  }
+  function resume() {
+    if (signal.aborted) return;
+    choose(selected);
+    warm();
+    warmPages();
   }
   document.addEventListener("visibilitychange",() => {
-    if (!document.hidden) { choose(selected); warm(); }
-    else observe();
+    if (document.hidden) observe();
+    else resume();
   },{signal});
+  window.addEventListener("online",resume,{signal});
+  navigator.connection?.addEventListener("change",() => { warm(); warmPages(); },{signal});
   signal.addEventListener("abort",() => {
     visible.disconnect();
     for (const card of animations.keys()) stopGif(card);
     queue.length = 0;
   },{once:true});
-  return {enter,sync};
+  return {enter,sync,chatReady() { ready = true; warmPages(); }};
 }

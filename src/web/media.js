@@ -280,6 +280,13 @@ export async function fileUrl(item, name, download = false) {
 export function observeMedia(thread) {
   // Both observers can queue an entry for the same card in one frame.
   const waiting = new WeakSet();
+  const foreground = new Set();
+  function track(task) {
+    if (!task) return;
+    foreground.add(task);
+    const done = () => foreground.delete(task);
+    task.then(done,done);
+  }
   function load(entries, background) {
     for (const { target, isIntersecting, boundingClientRect } of entries) {
       if (!isIntersecting || !target.isConnected || !waiting.has(target)) continue;
@@ -288,7 +295,8 @@ export function observeMedia(thread) {
       // A warm fetch further ahead must not cancel the near-viewport upgrade.
       if (background && target.progressive) ahead.unobserve(target);
       else unobserve(target);
-      target.loadPreview(background);
+      const task = target.loadPreview(background);
+      if (!background) track(task);
     }
   }
   const near = new IntersectionObserver(entries => load(entries, false), { root: thread, rootMargin: "500px" });
@@ -307,6 +315,14 @@ export function observeMedia(thread) {
       if (thumbnail) ahead.observe(card);
     },
     unobserve,
+    track,
+    async initialPreviews() {
+      // Let the first intersection pass run after positioning at the unread
+      // divider or bottom. Snapshot it so later scrolling doesn't starve warmup.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      load(near.takeRecords(),false);
+      await Promise.allSettled(foreground);
+    },
     disconnect() { near.disconnect(); ahead.disconnect(); },
   };
 }

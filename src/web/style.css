@@ -377,7 +377,7 @@ textarea {
 .library-list .huddle-group { grid-template-columns: minmax(0,1fr); }
 .library-list a.item { text-decoration: none; }
 .library-status { color: var(--muted-light); font-size: .875rem; padding-block: 20px; }
-.library-status:empty { display: none; }
+.library-status:empty { height: 1px; padding: 0; }
 .library-tile { position: relative; }
 .library-tile .media-duration { display: flex; align-items: center; gap: 4px; }
 .library-tile .media-duration :is(.symbol,.mdi) { font-size: 16px; }
