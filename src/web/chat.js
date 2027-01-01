@@ -190,8 +190,8 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     connections = updated;
     people = new Map(connections.map(person => [person.id, person]));
     for (const refresh of contactUpdates) refresh();
-    if (tabs?.active === "pins") drawPinList();
-    if (tabs?.active === "participation") participation.refresh();
+    if (tabs?.panels.pins.hasChildNodes()) drawPinList();
+    if (tabs?.panels.participation.hasChildNodes()) participation.refresh();
   }
   contacts.showWith(updateContacts);
 
@@ -715,6 +715,13 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     thread.querySelector(".message-highlight")?.classList.remove("message-highlight");
   }
 
+  // Center only the vertical thread. scrollIntoView would also move the pager.
+  function centerMessage(node,behavior) {
+    const rect = node.getBoundingClientRect();
+    const inset = parseFloat(getComputedStyle(thread).scrollPaddingTop) || 0;
+    const top = thread.scrollTop + rect.top - thread.getBoundingClientRect().top;
+    thread.scrollTo({top:top+(rect.height-thread.clientHeight-inset)/2,behavior});
+  }
   async function jump(target) {
     tabs.select("chat");
     if (historyStatus.isConnected) await historyReady;
@@ -731,7 +738,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       node = document.getElementById("msg-" + target);
     }
     if (tabs.active !== "chat" || highlightedMessageId !== target) return;
-    node.scrollIntoView({ block: "center", behavior: "smooth" });
+    centerMessage(node,"smooth");
     node.closest(".message-entry").classList.add("message-highlight");
   }
 
@@ -835,7 +842,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       const message = byId.get(key);
       if (adding && message && !message.isDeleted && !pins.some(item => item.id === key)) pins.unshift(message);
     }
-    if (tabs?.active === "pins") drawPinList();
+    if (tabs?.panels.pins.hasChildNodes()) drawPinList();
     pollTarget = pollShortcutTarget(topic.activePolls,byId,user.id);
     pollShortcut.hidden = !pollTarget;
     if (pollTarget) {
@@ -1158,14 +1165,14 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     el("div", "thread-container", thread, scrollBottom),
     participation.prompt, tray,
     el("div", "row composer", el("div", "composer-field", context, text, attach, draftPreview.toggle, menu), composerAction));
-  tabs = huddleTabs(thread,chatPanel,key => {
+  function preparePanel(key) {
+    if (key === "pins") drawPinList();
+    if (key === "participation" && !tabs.panels.participation.hasChildNodes())
+      participation.mount(tabs.panels.participation,() => people);
+  }
+  tabs = huddleTabs(thread,chatPanel,signal,preparePanel,key => {
     setTab?.(key);
     setAttachments(false);
-    if (key === "pins") drawPinList();
-    if (key === "participation") {
-      if (!tabs.panels.participation.hasChildNodes()) participation.mount(tabs.panels.participation,() => people);
-      else participation.refresh();
-    }
     if (key === "chat") {
       clearNotification().catch(() => {});
       markRead().catch(report);
@@ -1225,7 +1232,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   async function startUpdates() {
     // Position once, before realtime setup can interrupt scrolling.
     const unread = thread.querySelector(".unread-divider");
-    if (unread) unread.scrollIntoView({ block: "center" });
+    if (unread) centerMessage(unread,"instant");
     else thread.scrollTop = thread.scrollHeight;
     let lastRevision;
     function applyTopicUpdate(current) {

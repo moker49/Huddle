@@ -498,9 +498,18 @@ main:has(.chat) {
   --tabs-height: 48px;
   position: relative; flex: 1; min-height: 0; clip-path: inset(0 -100vw);
 }
-.huddle-pages > [role="tabpanel"] { position: absolute; inset: var(--tabs-height) 0 0; overflow-y: auto; }
-.huddle-pages > [inert] { visibility: hidden; }
-.huddle-pages > .chat-panel { inset: 0; display: flex; flex-direction: column; overflow: visible; }
+.huddle-pager {
+  position: absolute; inset: 0 calc(50% - 50vw); display: flex;
+  overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
+}
+.huddle-pager.paging { scroll-snap-type: none; }
+.huddle-pager, .huddle-pager > [role="tabpanel"], .thread { touch-action: pan-y; }
+.huddle-pager > [role="tabpanel"] {
+  flex: 0 0 100%; min-width: 0; overflow-y: auto; scroll-snap-align: start;
+  padding-inline: calc(max(0px, (100vw - var(--page-width)) / 2) + var(--page-inset));
+  margin-top: var(--tabs-height);
+}
+.huddle-pager > .chat-panel { margin-top: 0; display: flex; flex-direction: column; overflow: clip; }
 .huddle-tabs {
   position: absolute; inset: 0 0 auto; height: var(--tabs-height); z-index: 3;
   display: flex; background: var(--surface);
@@ -519,7 +528,7 @@ main:has(.chat) {
   border-radius: 3px 3px 0 0; background: var(--primary);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .huddle-tabs, .tab-indicator { transition: transform 180ms ease-out; }
+  .huddle-tabs { transition: transform 180ms ease-out; }
 }
 .chat-panel > .composer {
   flex-shrink: 0;
