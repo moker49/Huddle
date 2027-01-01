@@ -1186,7 +1186,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       clearNotification().catch(() => {});
       markRead().catch(report);
     }
-  });
+  },moving => library.setMoving(moving));
   const library = mediaTab(tabs.panels.media,{topicId:id,signal,jump,fileCard,linkCard});
   const onBack = () => tabs.active === "chat" ? back() : tabs.select("chat");
   const chatWindow = el("section","chat",header(settings,onBack,pollShortcut,participation.more,search),tabs.pages);
@@ -1252,11 +1252,16 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       const pinsChanged = topic.pinnedMessageId !== current.pinnedMessageId ||
         JSON.stringify(topic.pinnedMessages) !== JSON.stringify(current.pinnedMessages) ||
         JSON.stringify(topic.activePolls) !== JSON.stringify(current.activePolls);
+      const participationChanged = topic.participation?.id !== current.participation?.id ||
+        topic.participation?.revision !== current.participation?.revision ||
+        (current.participation && topic.memberIds.join() !== current.memberIds.join());
       Object.assign(topic, current);
       if (pinsChanged) renderPage(lastPage);
       updateTitle(current.title);
-      tabs.update(!!topic.participation);
-      participation.refresh();
+      if (participationChanged) {
+        tabs.update(!!topic.participation);
+        participation.refresh();
+      }
     }
     const stopCache = onDataUpdate((action, body) => {
       if (action === "topic" && body.topicId === id) {

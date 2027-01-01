@@ -8,7 +8,7 @@ import { copyText } from "./clipboard.js";
 import { downloadAsset, progressivePreview, videoDuration, viewMedia } from "./media.js";
 import { app, button, dismissOnBackdrop, el, huddleIcon, icon, toast } from "./ui.js";
 
-const filters = {gallery:"Gallery",gifs:"GIFs",files:"Files",links:"Links"};
+const filters = {gallery:"Gallery",gifs:"GIFs",links:"Links",files:"Files"};
 const month = new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric"});
 
 function linkRow(item) {
@@ -76,7 +76,36 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
   panel.append(buttons);
   let active = false, selected = "gallery", ready = false, warming = false;
   const states = {};
-  const current = state => active && state === states[selected] && !signal.aborted && !document.hidden;
+  let paused, release, settleFrame;
+  const current = state => active && !paused && state === states[selected] && !signal.aborted && !document.hidden;
+  // Let in-flight transfers finish, but defer rendering, decoding new tiles,
+  // and starting detail requests until the pager has painted its final frame.
+  function setMoving(moving) {
+    cancelAnimationFrame(settleFrame);
+    if (moving) {
+      paused ??= new Promise(resolve => { release = resolve; });
+      visible.disconnect();
+    } else {
+      settleFrame = requestAnimationFrame(() => {
+        if (signal.aborted) return;
+        paused = null;
+        release();
+        resume();
+      });
+    }
+  }
+  // Bound the burst of decodes just after landing. Only queue visible tiles.
+  const upgrades = new Set();
+  let upgrading = 0;
+  function upgradeVisible() {
+    while (upgrading < 2 && upgrades.size && current(states[selected])) {
+      const tile = upgrades.values().next().value;
+      upgrades.delete(tile);
+      if (!tile.isConnected) continue;
+      upgrading++;
+      tile.loadPreview(false).finally(() => { upgrading--; upgradeVisible(); });
+    }
+  }
   const animations = new Map();
   function stopGif(card) {
     const image = animations.get(card);
@@ -89,6 +118,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
     for (const {target:card,isIntersecting} of entries) {
       const state = states[selected];
       if (!isIntersecting || !current(state) || !state.scroll.contains(card)) {
+        upgrades.delete(card);
         stopGif(card);
         continue;
       }
@@ -96,7 +126,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
         if (state.next && !state.error) load(state);
         continue;
       }
-      card.loadPreview?.(false);
+      if (card.loadPreview) upgrades.add(card);
       if (card.gif && !animations.has(card) && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         const image = el("img","gif-animation");
         image.alt = "";
@@ -108,9 +138,11 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
         card.append(image);
       }
     }
+    upgradeVisible();
   });
   function observe() {
     visible.disconnect();
+    upgrades.clear();
     for (const card of animations.keys()) stopGif(card);
     const state = states[selected];
     if (!current(state)) return;
@@ -123,7 +155,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
   const queue = [];
   let workers = 0;
   function warm() {
-    while (workers<3 && queue.length && allowsPrefetch() && !signal.aborted) {
+    while (!paused && workers<3 && queue.length && allowsPrefetch() && !signal.aborted) {
       const tile = queue.shift();
       if (!tile.isConnected || !tile.loadPreview) continue;
       workers++;
@@ -150,7 +182,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
       item.duration ? videoDuration(item.duration) : ""));
     if (item.type === "giphy") tile.gif = item;
     if (item.preview || tile.gif) {
-      progressivePreview(item,tile,{observe:() => queue.push(tile)});
+      progressivePreview(item,tile,{observe:() => queue.push(tile),get paused() { return paused; }});
     } else tile.append(el("span","tile-placeholder",kind));
     if (current(state)) visible.observe(tile);
     return tile;
@@ -199,6 +231,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
     if (before || !state.loaded) state.more.replaceChildren();
     try {
       const page = await request("media-page",{topicId,filter:state.key,before},{prefetch:!current(state)});
+      if (paused) await paused;
       if (signal.aborted) return;
       if (!before) {
         for (const tile of state.tiles) {
@@ -237,7 +270,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
     if (warming || (!ready && !active)) return;
     warming = true;
     try {
-      while (!signal.aborted && allowsPrefetch()) {
+      while (!paused && !signal.aborted && allowsPrefetch()) {
         const next = Object.values(states).find(state => state.dirty || (!state.loaded && !state.error));
         if (!next) break;
         await load(next);
@@ -263,7 +296,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
       state.scroll.hidden = state.key !== key;
     }
     const state = states[key];
-    if (active && (!state.loaded || state.dirty)) load(state);
+    if (active && !paused && (!state.loaded || state.dirty)) load(state);
     observe();
   }
   for (const [key,label] of Object.entries(filters)) {
@@ -281,7 +314,7 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
   choose(selected);
   function enter(tab) {
     active = tab === "media";
-    choose(selected);
+    if (!paused || !active) choose(selected);
     warmPages();
   }
   function resume() {
@@ -297,9 +330,12 @@ export function mediaTab(panel,{topicId,signal,jump,fileCard,linkCard}) {
   window.addEventListener("online",resume,{signal});
   navigator.connection?.addEventListener("change",() => { warm(); warmPages(); },{signal});
   signal.addEventListener("abort",() => {
+    cancelAnimationFrame(settleFrame);
+    release?.();
     visible.disconnect();
     for (const card of animations.keys()) stopGif(card);
+    upgrades.clear();
     queue.length = 0;
   },{once:true});
-  return {enter,sync,chatReady() { ready = true; warmPages(); }};
+  return {enter,sync,setMoving,chatReady() { ready = true; warmPages(); }};
 }

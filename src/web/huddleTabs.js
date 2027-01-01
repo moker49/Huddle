@@ -1,7 +1,7 @@
 import { pager } from "./pager.js";
 import { el } from "./ui.js";
 
-export function huddleTabs(thread,chatPanel,signal,prepare,onChange) {
+export function huddleTabs(thread,chatPanel,signal,prepare,onChange,onMotion) {
   const bar = el("div","huddle-tabs");
   bar.setAttribute("role","tablist");
   bar.ariaLabel = "Huddle";
@@ -13,7 +13,8 @@ export function huddleTabs(thread,chatPanel,signal,prepare,onChange) {
     media:el("div","media-panel"),
     pins:el("div","pinned-messages"),
   };
-  const viewport = el("div","huddle-pager",...Object.values(panels));
+  const strip = el("div","huddle-strip",...Object.values(panels));
+  const viewport = el("div","huddle-pager",strip);
   const pages = el("div","huddle-pages",bar,viewport);
   const tabs = {};
   let active;
@@ -39,14 +40,19 @@ export function huddleTabs(thread,chatPanel,signal,prepare,onChange) {
     bar.append(tab);
   }
   bar.append(indicator);
-  const moveTo = pager(viewport,indicator,index => select(visible()[index]),signal);
+  let moving = false;
+  const moveTo = pager(viewport,strip,indicator,index => select(visible()[index]),signal,value => {
+    moving = value;
+    onMotion(value);
+    if (!moving) prepareNeighbors();
+  });
   function select(key,animate = true) {
     if (!tabs[key] || tabs[key].hidden) key = "chat";
     const keys = visible();
     bar.style.setProperty("--tab-count",keys.length);
     const index = keys.indexOf(key);
     moveTo(index,keys.length,animate);
-    if (key === active) return prepareNeighbors();
+    if (key === active) return;
     active = key;
     bar.classList.remove("collapsed");
     for (const name of Object.keys(tabs)) {
@@ -59,9 +65,13 @@ export function huddleTabs(thread,chatPanel,signal,prepare,onChange) {
     onChange(key);
     prepareNeighbors();
   }
+  let scheduled = false;
   function prepareNeighbors() {
+    if (moving || scheduled) return;
+    scheduled = true;
     requestAnimationFrame(() => {
-      if (signal.aborted) return;
+      scheduled = false;
+      if (moving || signal.aborted) return;
       const keys = visible();
       const i = keys.indexOf(active);
       if (i > 0) prepare(keys[i-1]);
@@ -72,6 +82,7 @@ export function huddleTabs(thread,chatPanel,signal,prepare,onChange) {
     if (active && tabs.participation.hidden === !tracking) return;
     tabs.participation.hidden = panels.participation.hidden = !tracking;
     select(key,false);
+    prepareNeighbors();
   }
 
   // Overlay the thread so animating the tabs never changes its scroll height.

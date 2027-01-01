@@ -8,9 +8,10 @@ export function releasePage(start,offset,width,velocity,count) {
   return Math.max(0,Math.min(count-1,target));
 }
 
-export function pager(viewport,indicator,select,signal) {
+export function pager(viewport,strip,indicator,select,signal,onMotion) {
   let index = 0, count = 0, width = 0;
-  let gesture, frame, settleTimer;
+  let gesture, slide, underline, settleTimer;
+  let moving = false;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   function indicate(offset) {
     indicator.style.transform = "translateX(" + 100*offset/width + "%)";
@@ -25,45 +26,68 @@ export function pager(viewport,indicator,select,signal) {
     indicate(bounded);
   }
 
-  // Suspend native snapping while driving the scroll position, then hand it
-  // back to the browser for trackpads and other native scroll inputs.
+  function motion(value) {
+    if (value === moving) return;
+    moving = value;
+    onMotion(value);
+  }
+
+  // An interrupted slide must pick up at the visible position, even though
+  // the native scroll container is already at the destination.
+  function stopSlide() {
+    const offset = slide
+      ? viewport.getBoundingClientRect().left - strip.getBoundingClientRect().left
+      : viewport.scrollLeft - (parseFloat(viewport.style.translate) || 0);
+    if (slide) {
+      slide.onfinish = null;
+      slide.cancel();
+      underline.cancel();
+      slide = underline = undefined;
+    }
+    return offset;
+  }
   function moveTo(next,total,animate = true) {
     clearTimeout(settleTimer);
-    cancelAnimationFrame(frame);
-    frame = undefined;
     gesture = undefined;
     count = total;
     index = next;
     width = viewport.clientWidth;
-    if (!width) return;
-    const from = viewport.scrollLeft - (parseFloat(viewport.style.translate) || 0);
+    const from = stopSlide();
     const to = index*width;
     const distance = Math.abs(to-from);
     function finish() {
-      frame = undefined;
-      position(to);
+      if (slide && Math.abs(viewport.scrollLeft-to)>1) position(to);
+      slide = underline = undefined;
       viewport.classList.remove("paging");
+      motion(false);
     }
-    if (!animate || reducedMotion.matches || distance < 1) return finish();
+    if (!width) return finish();
     viewport.classList.add("paging");
-    const start = performance.now();
-    const duration = Math.min(360,150+120*distance/width);
-    function tick(now) {
-      const t = Math.max(0,(now-start)/duration);
-      if (t >= 1) return finish();
-      position(to+(from-to)*(1-t)**3);
-      frame = requestAnimationFrame(tick);
-    }
-    frame = requestAnimationFrame(tick);
+    position(to);
+    if (!animate || reducedMotion.matches || distance < 1) return finish();
+
+    // Commit scrollLeft once. The browser can animate both transforms without
+    // waiting on JS, layout or a scroll event for every frame.
+    motion(true);
+    const timing = {duration:Math.min(360,150+120*distance/width),easing:"cubic-bezier(.22,.68,.32,1)"};
+    slide = strip.animate([{transform:"translateX("+(to-from)+"px)"},{transform:"translateX(0)"}],timing);
+    underline = indicator.animate([
+      {transform:"translateX("+100*bound(from)/width+"%)"},
+      {transform:indicator.style.transform},
+    ],timing);
+    slide.onfinish = finish;
   }
 
   function settle() {
-    if (!width || frame || gesture?.dragging) return;
+    if (!width || slide || gesture?.dragging) return;
     const page = Math.round(viewport.scrollLeft/width);
-    if (page !== index && Math.abs(page*width-viewport.scrollLeft)<1) select(page);
+    if (Math.abs(page*width-viewport.scrollLeft)>1) return;
+    if (page !== index) select(page);
+    else motion(false);
   }
   viewport.addEventListener("scroll",() => {
-    if (!width || frame || gesture?.dragging) return;
+    if (!width || slide || gesture?.dragging) return;
+    if (Math.abs(viewport.scrollLeft-index*width)>1) motion(true);
     indicate(viewport.scrollLeft);
     clearTimeout(settleTimer);
     settleTimer = setTimeout(settle,120);
@@ -89,10 +113,9 @@ export function pager(viewport,indicator,select,signal) {
         gesture = undefined;
         return;
       }
-      cancelAnimationFrame(frame);
-      frame = undefined;
       gesture.dragging = true;
-      gesture.from = viewport.scrollLeft;
+      gesture.from = stopSlide();
+      motion(true);
       gesture.start = Math.round(gesture.from/width);
       viewport.classList.add("paging");
       viewport.setPointerCapture(event.pointerId);
@@ -129,7 +152,7 @@ export function pager(viewport,indicator,select,signal) {
   observer.observe(viewport);
   signal.addEventListener("abort",() => {
     observer.disconnect();
-    cancelAnimationFrame(frame);
+    stopSlide();
     clearTimeout(settleTimer);
   },{once:true});
   return moveTo;
