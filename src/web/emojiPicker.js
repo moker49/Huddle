@@ -17,7 +17,6 @@ export async function openEmojiPicker(onSelect, signal, label = 'Choose a reacti
   dialog.onclose = () => {
     signal.removeEventListener('abort', close);
     observer.disconnect();
-    dialog.remove();
   };
   signal.addEventListener('abort', close, { once: true });
   dismissOnBackdrop(dialog);

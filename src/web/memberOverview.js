@@ -48,7 +48,6 @@ export function memberOverview(label, emptyText, title = "") {
     });
     drawMembers();
   };
-  sheet.addEventListener("close",() => sheet.remove(),{once:true});
   dismissOnBackdrop(sheet);
   app.append(sheet);
   return sheet;

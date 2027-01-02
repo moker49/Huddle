@@ -103,7 +103,6 @@ export function openGifPicker(attach, signal) {
   dialog.onclose = () => {
     cancel();
     signal.removeEventListener("abort", close);
-    dialog.remove();
   };
   dismissOnBackdrop(dialog);
   app.append(dialog);

@@ -164,7 +164,6 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       el("div","huddle-group",row("Huddle settings",huddleIcon("cog-outline"),"settings")),
       leaveGroup(sheet,topic,() => { if (!signal.aborted) return go("/",true); }));
     dismissOnBackdrop(sheet);
-    sheet.onclose = () => sheet.remove();
     app.append(sheet);
     sheet.showModal();
   }
@@ -508,7 +507,6 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         actionMessageId = undefined;
         messageNode(m.id)?.classList.remove("message-actions-open");
       }
-      dialog.remove();
     };
     dismissOnBackdrop(dialog);
     function react(emoji) { toggleReaction(m, emoji); }

@@ -66,7 +66,6 @@ export function createParticipation(topic,ctx,thread) {
     },huddleIcon("refresh"),"item sheet-action danger");
     menu.append(el("div","sheet-handle"),el("div","huddle-group",reset));
     dismissOnBackdrop(menu);
-    menu.onclose = () => menu.remove();
     app.append(menu);
     menu.showModal();
   });

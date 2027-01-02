@@ -1,3 +1,4 @@
+import { prepareBottomSheet } from "./bottomSheet.js";
 import { copyText } from "./clipboard.js";
 import { isTopicArchived } from "../features/topics/topicArchive.js";
 import { topicService } from "../services/topicService.js";
@@ -145,6 +146,7 @@ export function avatar(person) {
 }
 
 export function dismissOnBackdrop(dialog, dismiss = () => dialog.close()) {
+  if (dialog.classList.contains("bottom-sheet")) prepareBottomSheet(dialog);
   let startedOutside = false;
   function outside(event) {
     const box = dialog.getBoundingClientRect();
@@ -264,7 +266,6 @@ export async function personCard(person, go) {
     identity.append(el("div", "member-phone", number, copy));
   }
   dismissOnBackdrop(sheet);
-  sheet.onclose = () => sheet.remove();
   app.append(sheet);
   sheet.showModal();
 

@@ -37,7 +37,6 @@ function itemMenu(item,card,jump,signal) {
   else if (item.type !== "huddle") action("Download","download",() => downloadAsset(item,signal));
   sheet.append(el("div","sheet-handle"),actions);
   dismissOnBackdrop(sheet);
-  sheet.onclose = () => sheet.remove();
   app.append(sheet);
   sheet.showModal();
 }

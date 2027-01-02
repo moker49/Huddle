@@ -740,7 +740,6 @@ export async function editCanvas(target, user, route, refresh, setNavigationGuar
     render();
     dismissOnBackdrop(sheet);
     dialog.append(sheet);
-    sheet.onclose = () => sheet.remove();
     sheet.showModal();
   }
   async function renew(reclaim = false) {

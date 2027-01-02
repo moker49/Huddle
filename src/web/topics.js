@@ -209,7 +209,6 @@ export async function home({ go, user, contacts, filters, signal, menuButton, hu
         action("Huddle settings", huddleIcon("cog-outline"), () => go("/topics/" + topic.id + "/settings"))),
       leaveGroup(sheet, topic, () => { if (!signal.aborted) return load(); }),
     );
-    sheet.onclose = () => sheet.remove();
     dismissOnBackdrop(sheet);
     app.append(sheet);
     sheet.showModal();
@@ -407,7 +406,6 @@ export async function abandoned({ go, signal, menuButton }) {
       el("div","huddle-group",
         action("Ignore and silence",huddleIcon("bell-off-outline"),() => ignore(t,true),"danger")));
     dismissOnBackdrop(sheet);
-    sheet.onclose = () => sheet.remove();
     app.append(sheet);
     sheet.showModal();
   }
