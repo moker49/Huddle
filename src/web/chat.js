@@ -3,6 +3,7 @@ import { messageWindow } from "./messageWindow.js";
 import { composerPreview, messageLinks, prefetchLinkPreview } from "./linkPreview.js";
 import { webLinks } from "../features/messages/webLinks.js";
 import { typingIndicator } from "./typing.js";
+import { removeClosingSheets } from "./bottomSheet.js";
 import { createComposer, composerText } from "./composer.js";
 import { onKeyboardImage } from "./native.js";
 import { messageService as messages, chatPageSize } from "../services/messageService.js";
@@ -775,6 +776,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     const covered = searching ? screens[origin] : liveThread;
     covered.inert = true;
     if (searching) {
+      removeClosingSheets();
       typing.setActive(false);
       chatWindow.append(panel);
       history.pushState({...history.state,messageWindow:true},"",location.href);

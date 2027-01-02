@@ -12,6 +12,7 @@ import {
   lastHuddleRouteStorageKey,
 } from "../features/app/routeRecovery.js";
 import { transitionPage } from "./motion.js";
+import { removeClosingSheets } from "./bottomSheet.js";
 import { app, button, el, report, tool } from "./ui.js";
 import { profile, network, notifications, openDrawer } from "./profile.js";
 import { home, abandoned, topicForm } from "./topics.js";
@@ -72,7 +73,10 @@ async function render(direction) {
   const { signal } = route;
   currentUrl = location.pathname + location.search + location.hash;
   const navigate = mount => transitionPage(direction, () => {
-    if (!signal.aborted && location.pathname === path) return mount();
+    if (signal.aborted || location.pathname !== path) return;
+    // The outgoing snapshot owns the sheet. Keep it out of the new page.
+    removeClosingSheets();
+    return mount();
   });
   syncVisibleTopic();
   report();

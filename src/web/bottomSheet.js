@@ -1,3 +1,7 @@
+export function removeClosingSheets() {
+  for (const sheet of document.querySelectorAll("dialog.bottom-sheet:not([open])")) sheet.remove();
+}
+
 // Let the browser handle scrolling and momentum whenever the content can
 // move in the requested direction. Only take over at a scroll boundary.
 function canScroll(target, sheet, down) {
