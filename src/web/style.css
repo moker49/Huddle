@@ -596,6 +596,11 @@ main:has(.chat) {
 .search-mode .message-highlight mark { background: var(--primary); color: var(--surface); }
 .match-excerpt { overflow-wrap: anywhere; color: var(--muted-light); }
 .history-screen .scroll-bottom-fab { z-index: 1; }
+.thread-stack { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); flex: 1; min-height: 0; }
+.thread-stack > * { grid-area: 1/1; }
+.thread-stack > .thread-container { place-self: stretch center; }
+.thread-container[inert] { visibility: hidden; }
+.inline-history { display: flex; flex-direction: column; min-height: 0; }
 .thread {
   --thread-inset: calc(max(0px, (100vw - var(--page-width)) / 2) + var(--page-inset) + 4px);
   flex: 1;
@@ -615,7 +620,8 @@ main:has(.chat) {
 .huddle-screen > .app-bar > .tool[hidden] { display: none; }
 .pinned-messages > p { margin-top: 24px; }
 .pinned-messages .huddle-group { grid-template-columns: minmax(0, 1fr); }
-.pinned-messages strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pinned-messages strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pinned-messages small { white-space: nowrap; }
 .pin-excerpt {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   overflow-wrap: anywhere; color: var(--muted-light); font-weight: 400; font-size: .9rem;

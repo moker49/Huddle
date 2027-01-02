@@ -88,22 +88,22 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   let scrollingToBottom = false;
   const scrollBottom = tool("Scroll to bottom", "expand_more", () => {
     scrollingToBottom = true;
-    scrollBottom.classList.remove("visible");
-    scrollBottom.tabIndex = -1;
+    showScrollBottom(false);
     thread.scrollTo({ top: thread.scrollHeight, behavior: "smooth" });
   });
   scrollBottom.classList.add("scroll-bottom-fab");
   scrollBottom.tabIndex = -1;
+  function showScrollBottom(show) {
+    scrollBottom.classList.toggle("visible", show);
+    scrollBottom.tabIndex = show ? 0 : -1;
+  }
   let lastScrollTop = 0;
   thread.addEventListener("scroll", () => {
     const current = thread.scrollTop;
     const away = thread.scrollHeight - current - thread.clientHeight > (thread.clientHeight / 3);
     if (!away || current < lastScrollTop) scrollingToBottom = false;
     const show = !scrollingToBottom && current > lastScrollTop && away;
-    if (current !== lastScrollTop || !away) {
-      scrollBottom.classList.toggle("visible", show);
-      scrollBottom.tabIndex = show ? 0 : -1;
-    }
+    if (current !== lastScrollTop || !away) showScrollBottom(show);
     lastScrollTop = current;
   }, { passive: true });
   const pendingReactions = new Map();
@@ -366,6 +366,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         image.src = item.url;
         card.append(image);
         mediaCards.set(mediaKey(attachment), card);
+        historyView?.close(true);
         uploadingStickers.set(item.key, {
           id:item.key, kind:"user", status:"sending", body:"", createdAt:new Date().toISOString(),
           authorId:user.id, authorName:user.displayName, replyToMessageId:replyTo, attachments:[attachment],
@@ -429,6 +430,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     enqueue(body, attachments, replyToMessageId, linkPreview);
   };
   function enqueue(body, attachments, replyToMessageId, linkPreview = false, poll) {
+    historyView?.close(true);
     const ready = attachments.map(t => {
       if (t.type === "giphy") return t;
       if (!t.key) return t;
@@ -474,6 +476,7 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
   }
   function refreshCanvas(sent) {
     if (sent) {
+      historyView?.close(true);
       if (sent.replyToMessageId) clearReply();
       if (!lastPage.messages.some(m => m.id === sent.id)) {
         lastPage = {...lastPage, messages:[...lastPage.messages, sent]};
@@ -764,25 +767,28 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     return document.getElementById((historyView ? "history-" : "msg-") + key);
   }
   function openWindow(target,pinsOnly = false) {
-    if (historyView) return historyView.jump(target);
+    const searching = !target;
+    historyView?.cleanup();
     const lifetime = new AbortController();
-    const panel = el("section","huddle-screen history-screen");
+    const panel = el("section",searching ? "huddle-screen history-screen" : "history-screen inline-history");
     const scroller = el("div","thread");
     const view = createView(scroller,lifetime.signal,"history-");
     const origin = activeScreen;
-    typing.setActive(false);
-    screens[origin].inert = true;
-    library.setVisible(false);
-    chatWindow.append(panel);
+    const covered = searching ? screens[origin] : liveThread;
+    covered.inert = true;
+    if (searching) {
+      typing.setActive(false);
+      chatWindow.append(panel);
+      history.pushState({...history.state,messageWindow:true},"",location.href);
+    } else liveThread.after(panel);
     const cleanup = () => {
       lifetime.abort();
       panel.remove();
       historyView = undefined;
-      screens[origin].inert = false;
+      covered.inert = false;
       signal.removeEventListener("abort",cleanup);
       if (!signal.aborted) {
         typing.setActive(origin === "chat");
-        library.setVisible(origin === "media");
         if (origin === "chat") {
           markRead().catch(report);
           clearNotification().catch(() => {});
@@ -790,7 +796,6 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       }
     };
     signal.addEventListener("abort",cleanup,{once:true});
-    history.pushState({...history.state,messageWindow:true},"",location.href);
     function close(latest = false) {
       if (lifetime.signal.aborted) return;
       cleanup();
@@ -801,21 +806,41 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
           window.addEventListener("popstate",() => { if (!signal.aborted) closeDestination(); },{once:true});
           history.back();
         }
-      } else history.back();
+      } else if (searching) history.back();
       if (latest) thread.scrollTop = thread.scrollHeight;
     }
     const controls = messageWindow({
-      panel,thread:scroller,topicId:id,title:topic.title,target,pinsOnly,close,
+      panel,thread:scroller,topicId:id,target,pinsOnly,close,
       signal:lifetime.signal,live:() => lastPage,pins:() => pins,
       draw(rows,fragment) {
         const grouped = groupGalleries(optimisticRows(rows).map(m => ({...m,isUnread:false})));
         drawMessages(view,grouped,new Map(grouped.map(m => [m.id,m])),fragment);
       },
     });
-    historyView = {...controls,cleanup,close,view};
+    historyView = {...controls,cleanup,close,view,searching};
   }
+  let pendingJump, highlighted, highlightTimer;
   function jump(target) {
-    return openWindow(target);
+    if (historyView?.searching) return historyView.jump(target);
+    if (activeScreen !== "chat") {
+      // Wait for the pins/media route to return to chat before measuring the target.
+      pendingJump = target;
+      return closeDestination();
+    }
+    clearTimeout(highlightTimer);
+    highlighted?.classList.remove("message-highlight");
+    const entry = document.getElementById("msg-"+target)?.closest(".message-entry");
+    if (!entry) return historyView ? historyView.jump(target) : openWindow(target);
+    historyView?.cleanup();
+    centerMessage(entry,"instant");
+    highlighted = entry;
+    entry.classList.add("message-highlight");
+    highlightTimer = setTimeout(() => {
+      entry.classList.remove("message-highlight");
+      highlighted = undefined;
+    },1800);
+    lastScrollTop = thread.scrollTop;
+    showScrollBottom(thread.scrollHeight-thread.scrollTop-thread.clientHeight > thread.clientHeight/3);
   }
 
   function centerMessage(node,behavior) {
@@ -910,11 +935,11 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
         {id:message.authorId,displayName:message.authorName || "Pinned message"};
       const excerpt = !message.authorId ? "Go to message" : message.attachment && !message.body && !message.hasCanvas && !message.expiredAsset
         ? message.attachment : messageLabel(message);
-      const info = el("span","grow",el("span","row",
-        el("strong","grow",getConnectionDisplayName(author)),
-        el("small","",formatMessageDay(message.createdAt))),el("span","pin-excerpt",excerpt));
+      const info = el("span","grow",el("strong","",getConnectionDisplayName(author)),
+        el("span","pin-excerpt",excerpt));
+      const date = el("small","",formatMessageDay(message.createdAt));
       const card = button("",() => jump(message.id),null,"item");
-      card.append(avatar(author),info,icon("chevron_right"));
+      card.append(avatar(author),info,date,icon("chevron_right"));
       return card;
     });
     pinList.replaceChildren(el("div","huddle-group",...cards));
@@ -1254,9 +1279,10 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
     if (event.key === "Escape" || event.key === "Tab") setAttachments(false);
   }, { signal });
   text.addEventListener("input", () => setAttachments(false));
+  const liveThread = el("div", "thread-container", thread, scrollBottom);
   const conversation = el("section","huddle-screen",
     header(titleButton,back,pollShortcut,menuButton),
-    el("div", "thread-container", thread, scrollBottom),
+    el("div","thread-stack",liveThread),
     participation.prompt, tray, typing.label,
     el("div", "row composer", el("div", "composer-field", context, text, attach, draftPreview.toggle, menu), composerAction));
   const screens = {
@@ -1295,6 +1321,11 @@ export async function chat({ user, go, signal, firstPage, contacts, openLinkedHu
       },{...topic},screens.settings);
     }
     if (key === "chat") {
+      if (pendingJump) {
+        const target = pendingJump;
+        pendingJump = undefined;
+        jump(target);
+      }
       clearNotification().catch(() => {});
       markRead().catch(report);
     }

@@ -42,7 +42,7 @@ function highlight(entry,message,pattern) {
   }
 }
 
-export function messageWindow({panel,thread,topicId,title,target,pinsOnly,close,signal,live,pins,draw}) {
+export function messageWindow({panel,thread,topicId,target,pinsOnly,close,signal,live,pins,draw}) {
   const searching = !target;
   const field = input(pinsOnly ? "Search pinned messages" : "Search messages");
   field.maxLength = 256;
@@ -60,7 +60,7 @@ export function messageWindow({panel,thread,topicId,title,target,pinsOnly,close,
   if (searching) {
     panel.classList.add("search-mode");
     panel.append(header(field,tool("Close","close",() => close())),el("div","row search-results",status,older,newer));
-  } else panel.append(header(title,() => close()));
+  }
   panel.append(el("div","thread-container",thread,latest));
 
   let rows = [], hasOlder = false, hasNewer = false, selected;
@@ -283,12 +283,12 @@ export function messageWindow({panel,thread,topicId,title,target,pinsOnly,close,
   panel.onkeydown = event => {
     if (event.key === "Escape" && !document.querySelector("dialog[open]")) close();
   };
-  const resize = new ResizeObserver(() => { if (selected && !signal.aborted) center(); });
-  resize.observe(thread);
-  signal.addEventListener("abort",() => { clearTimeout(timer); resize.disconnect(); },{once:true});
-  updateStatus();
   updateLatest();
   if (searching) {
+    const resize = new ResizeObserver(() => { if (selected && !signal.aborted) center(); });
+    resize.observe(thread);
+    signal.addEventListener("abort",() => { clearTimeout(timer); resize.disconnect(); },{once:true});
+    updateStatus();
     if (!pinsOnly) recent();
     field.focus({preventScroll:true});
   } else jump(target);
